@@ -37,6 +37,10 @@ import {
   productName,
 } from '../ts/util/packageJson.node.js';
 import * as GlobalErrors from './global_errors.main.js';
+// rinq-desktop-plugin-runtime-contract D1–D4: generic plugin host bootstrap.
+// No-op when no plugins are discovered (preserves identical pre-existing
+// behavior per closure plan §8 rollback clause).
+import { setupRinqPluginHost } from './setupRinqPluginHost.main.js';
 import { setup as setupCrashReports } from './crashReports.main.js';
 import { setup as setupSpellChecker } from './spell_check.main.js';
 import { getDNSFallback } from './dns-fallback.node.js';
@@ -2078,6 +2082,12 @@ app.on('ready', async () => {
   ]);
 
   updateDefaultSession(session.defaultSession, log);
+
+  // rinq-desktop-plugin-runtime-contract D1–D4: fire-and-forget; no-op
+  // unless a plugin manifest is discovered under
+  // <app.getAppPath()>/plugins or <app.getPath('userData')>/plugins. See
+  // Signal-plugin/docs/rinq-desktop-plugin-runtime-contract.md.
+  setupRinqPluginHost();
 
   if (getEnvironment() !== Environment.Test) {
     installFileHandler({
