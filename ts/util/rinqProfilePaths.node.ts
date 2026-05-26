@@ -28,15 +28,24 @@ export interface RinqProfilePaths {
   runtimeRoot: string;
   defaultProfilePath: string;
   profilesDir: string;
+  /** Per-profile donor runtime resource dir under `<profilesDir>/<id>/donor-runtime/`.
+   *  Added by closure rinq-desktop-remount-substrate-extension-required v2 §1.5.3
+   *  for the Option β `RinqDonorAuditWriter` concrete resource. Pure path
+   *  resolution — no multi-profile product policy. */
+  donorRuntimeDir(profileId: string): string;
 }
 
 export function resolveRinqProfilePaths(): RinqProfilePaths {
   const root = process.env.RINQ_DESKTOP_RUNTIME_ROOT
     ?? path.join(getUserDataDir(), 'multi-profile');
+  const profilesDir = path.join(root, 'profiles');
   return {
     runtimeRoot: root,
     defaultProfilePath: path.join(root, 'runtime', 'default_profile'),
-    profilesDir: path.join(root, 'profiles'),
+    profilesDir,
+    donorRuntimeDir(profileId: string): string {
+      return path.join(profilesDir, profileId, 'donor-runtime');
+    },
   };
 }
 

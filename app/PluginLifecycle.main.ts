@@ -22,7 +22,7 @@ import { discoverPlugins } from './PluginDiscovery.main.js';
 import { spawnPlugin, verifyPluginIntegrity } from './PluginHost.main.js';
 import { GrantStore } from './GrantStore.main.js';
 import { PluginAuditLog } from './PluginAuditLog.main.js';
-import { SPPDispatcher, type SignalHandlerMap } from './SPPDispatcher.main.js';
+import { SPPDispatcher, type JsonValue, type SignalHandlerMap } from './SPPDispatcher.main.js';
 
 const log = createLogger('PluginLifecycle');
 
@@ -231,6 +231,30 @@ export class PluginLifecycle {
       entry.dispatcher
         ?.sendToPlugin('plugin/onResume', {})
         .catch((err) => log.warn(`plugin/onResume ${entry.manifest.manifest.plugin.id}: ${String(err)}`));
+    }
+  }
+
+  /** Generic broadcast notification to all running plugins (no response).
+   *
+   *  Closure: rinq-desktop-remount-substrate-extension-required v2 §1.5.0.
+   *  Added for the precursor closure to support outbound
+   *  plugin/onProfileRemountComplete fanout from the signal/remountProfile
+   *  host handler. Mirrors the existing suspend()/resume() iteration
+   *  pattern but uses the per-plugin SPPDispatcher.notifyPlugin best-effort
+   *  primitive (no Promise; one-way notification per protocol-v2 §2). Catches
+   *  per-plugin errors so a single failing plugin does not block fanout to
+   *  the rest. ZERO new SPP methods / capabilities / grants / manifest
+   *  declarations — generic helper layered over existing per-plugin
+   *  notifyPlugin primitive. */
+  notifyAllPlugins(method: string, params: JsonValue = {}): void {
+    for (const entry of this.#plugins.values()) {
+      try {
+        entry.dispatcher?.notifyPlugin(method, params);
+      } catch (err) {
+        log.warn(
+          `notifyAllPlugins ${method} → ${entry.manifest.manifest.plugin.id}: ${String(err)}`,
+        );
+      }
     }
   }
 
