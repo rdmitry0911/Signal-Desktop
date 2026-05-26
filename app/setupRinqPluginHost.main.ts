@@ -187,6 +187,66 @@ export function setupRinqPluginHost(): void {
               return null;
             }
           },
+          // MP-004 v3 §1.5.2: signal/setDefaultProfile — atomic pointer-only
+          // write of `<root>/runtime/default_profile`. Canonical snake_case
+          // `profile_id` parameter per parent contract §4
+          // C-DESKTOP-MP004-CANONICAL-PARAM-NAMES.
+          'signal/setDefaultProfile': async (_pluginId, params) => {
+            const id = (params as { profile_id?: unknown })?.profile_id;
+            if (!id || typeof id !== 'string') {
+              throw { code: -32602, message: 'profile_id required' };
+            }
+            const tmp = paths.defaultProfilePath + '.tmp';
+            await fs.writeFile(tmp, id, 'utf-8');
+            await fs.rename(tmp, paths.defaultProfilePath);
+            auditMirroringLogger.info(`signal/setDefaultProfile: pointer set profile_id=${id}`);
+            return { ok: true };
+          },
+          // MP-004 v3 §1.5.2: signal/importPendingProfileEvents — drain the
+          // per-profile pending dir resolved via paths.pendingDir(profile_id).
+          // Idempotent on absent dir (ENOENT → {imported:0, remaining:0}).
+          // No DB copy/move/migration; the drain unlinks each `*.json` file
+          // after sanity-read.
+          'signal/importPendingProfileEvents': async (_pluginId, params) => {
+            const id = (params as { profile_id?: unknown })?.profile_id;
+            const rawLimit = (params as { limit?: unknown })?.limit;
+            const limit = typeof rawLimit === 'number' && rawLimit > 0
+              ? rawLimit : Number.POSITIVE_INFINITY;
+            if (!id || typeof id !== 'string') {
+              throw { code: -32602, message: 'profile_id required' };
+            }
+            const pdir = paths.pendingDir(id);
+            let imported = 0;
+            let remaining = 0;
+            try {
+              const entries = await fs.readdir(pdir, { withFileTypes: true });
+              const eventFiles = entries
+                .filter((e) => e.isFile() && e.name.endsWith('.json'))
+                .sort((a, b) => a.name.localeCompare(b.name));
+              remaining = eventFiles.length;
+              for (const ent of eventFiles) {
+                if (imported >= limit) break;
+                const fp = path.join(pdir, ent.name);
+                try {
+                  await fs.readFile(fp, 'utf-8'); // sanity-read; no use at v3 scope.
+                  await fs.unlink(fp);
+                  imported += 1;
+                  remaining -= 1;
+                } catch (err) {
+                  log.warn(`signal/importPendingProfileEvents: drain ${ent.name} failed: ${String(err)}`);
+                }
+              }
+            } catch (err) {
+              const code = (err as NodeJS.ErrnoException)?.code;
+              if (code !== 'ENOENT') {
+                log.warn(`signal/importPendingProfileEvents: ${String(err)}`);
+              }
+            }
+            auditMirroringLogger.info(
+              `signal/importPendingProfileEvents: profile_id=${id} imported=${imported} remaining=${remaining}`,
+            );
+            return { imported, remaining };
+          },
           // remount-substrate v2: NEW signal/remountProfile handler.
           //
           // The handler emits the substrate markers via auditMirroringLogger
