@@ -186,7 +186,14 @@ export type SendDataMessageToSecondaryResult = Readonly<{
   timestamp: number;
 }>;
 
-class PrimaryIdentityKeyStore extends IdentityKeyStore {
+/**
+ * MP-007 S5.2 - exported so the sibling call-message sender can
+ * reuse the same primary-side libsignal store without duplicating
+ * the implementation.
+ *
+ * @internal
+ */
+export class PrimaryIdentityKeyStore extends IdentityKeyStore {
   readonly #identityKeyPair: IdentityKeyPair;
   readonly #registrationId: number;
   readonly #peers = new Map<string, PublicKey>();
@@ -242,7 +249,13 @@ class PrimaryIdentityKeyStore extends IdentityKeyStore {
   }
 }
 
-class PrimarySessionStore extends SessionStore {
+/**
+ * MP-007 S5.2 - exported so the sibling call-message sender can
+ * share the same in-memory session store.
+ *
+ * @internal
+ */
+export class PrimarySessionStore extends SessionStore {
   readonly #sessions = new Map<string, SessionRecord>();
 
   async saveSession(
@@ -288,6 +301,15 @@ function padToBucket(plaintext: Uint8Array): Uint8Array {
   padded[plaintext.length] = 0x80;
   return padded;
 }
+
+/**
+ * MP-007 S5.2 - exported so the sibling call-message sender can
+ * reuse the exact same 160-byte padding bucket used by the data
+ * message sender.
+ *
+ * @internal
+ */
+export { padToBucket };
 
 function emptyDataMessage(body: string): Proto.DataMessage.Params {
   return {
