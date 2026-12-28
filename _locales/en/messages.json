@@ -483,6 +483,14 @@
     "messageformat": "Stories",
     "description": "Nav Tabs > Stories Button > Label & Accessibility Text"
   },
+  "icu:PluginPanel__failed": {
+    "messageformat": "The plugin did not give a valid answer.",
+    "description": "Shown in place of the content of an installed plugin when the plugin failed without giving a reason"
+  },
+  "icu:PluginPanel__retry": {
+    "messageformat": "Try again",
+    "description": "Button to ask a plugin for its content again after it failed"
+  },
   "icu:NavTabs__ItemLabel--Settings": {
     "messageformat": "Settings",
     "description": "Nav Tabs > Settings Button > Label & Accessibility Text"

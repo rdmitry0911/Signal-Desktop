@@ -126,6 +126,18 @@ const IPC: IPCType = {
       connectTime: preloadConnectTime - window.preloadEndTime,
       processedCount,
     }),
+  plugins: {
+    getSurfaces: () => ipc.invoke('plugins:get-surfaces'),
+    render: request => ipc.invoke('plugins:render', request),
+    runAction: request => ipc.invoke('plugins:action', request),
+    onChanged: callback => {
+      const listener = () => callback();
+      ipc.on('plugins:changed', listener);
+      return () => {
+        ipc.off('plugins:changed', listener);
+      };
+    },
+  },
   readyForUpdates: () => ipc.send('ready-for-updates'),
   removeSetupMenuItems: () => ipc.send('remove-setup-menu-items'),
   setAutoHideMenuBar: autoHide => ipc.send('set-auto-hide-menu-bar', autoHide),

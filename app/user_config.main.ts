@@ -9,6 +9,14 @@ import { start } from './base_config.node.js';
 import config from './config.main.js';
 import * as Errors from '../ts/types/errors.std.js';
 import OS from '../ts/util/os/osMain.node.js';
+import {
+  PRIMARY_PROFILE_ID,
+  beginRemount,
+  getProfilesRoot,
+  selectProfile,
+  setMountedProfile,
+  usesProfiles,
+} from '../ts/util/rinqProfileSelection.node.js';
 
 let userData: string | undefined;
 // Use separate data directory for benchmarks & development
@@ -31,6 +39,29 @@ if (userData !== undefined) {
   }
 
   app.setPath('userData', userData);
+}
+
+// A plugin may have selected another profile. Everything below, and the rest of
+// the app, only sees the data directory of that one profile.
+const baseUserData = app.getPath('userData');
+setMountedProfile(baseUserData, PRIMARY_PROFILE_ID);
+if (
+  usesProfiles(baseUserData, [
+    join(app.getAppPath(), 'plugins'),
+    join(baseUserData, 'plugins'),
+  ]) &&
+  // Take the lock while still in the shared directory, so that there is one
+  // running instance for all profiles. `main` asks again: it then keeps this
+  // lock, or quits if we did not get it.
+  (process.mas || app.requestSingleInstanceLock())
+) {
+  beginRemount(getProfilesRoot(baseUserData));
+  const { id, userDataPath } = selectProfile(baseUserData);
+  setMountedProfile(baseUserData, id);
+  if (id !== PRIMARY_PROFILE_ID) {
+    mkdirSync(userDataPath, { recursive: true, mode: 0o700 });
+    app.setPath('userData', userDataPath);
+  }
 }
 
 // Use console.log because logger isn't fully initialized yet

@@ -215,6 +215,7 @@ export type PropsDataType = {
 
 type PropsFunctionType = {
   // Render props
+  pluginSettings?: { title: string; contents: React.JSX.Element } | null;
   renderDonationsPane: (options: {
     contentsRef: MutableRefObject<HTMLDivElement | null>;
     settingsLocation: SettingsLocation;
@@ -514,6 +515,7 @@ export function Preferences({
   refreshBackupSubscriptionStatus,
   removeCustomColor,
   removeCustomColorOnConversations,
+  pluginSettings,
   renderDonationsPane,
   renderNotificationProfilesCreateFlow,
   renderNotificationProfilesHome,
@@ -2319,6 +2321,14 @@ export function Preferences({
       setSettingsLocation,
       contentsRef: settingsPaneRef,
     });
+  } else if (settingsLocation.page === SettingsPage.Plugins) {
+    content = (
+      <PreferencesContent
+        contents={pluginSettings?.contents}
+        contentsRef={settingsPaneRef}
+        title={pluginSettings?.title}
+      />
+    );
   } else if (settingsLocation.page === SettingsPage.Internal) {
     content = (
       <PreferencesContent
@@ -2568,6 +2578,22 @@ export function Preferences({
               >
                 {i18n('icu:Preferences__button--donate')}
               </button>
+              {pluginSettings ? (
+                <button
+                  type="button"
+                  className={classNames({
+                    Preferences__button: true,
+                    'Preferences__button--plugins': true,
+                    'Preferences__button--selected':
+                      settingsLocation.page === SettingsPage.Plugins,
+                  })}
+                  onClick={() =>
+                    setSettingsLocation({ page: SettingsPage.Plugins })
+                  }
+                >
+                  {pluginSettings.title}
+                </button>
+              ) : null}
               {isInternalUser ? (
                 <button
                   type="button"

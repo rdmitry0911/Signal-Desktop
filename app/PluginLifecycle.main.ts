@@ -8,61 +8,125 @@
 // Reference doc: Signal-plugin/docs/rinq-desktop-plugin-runtime-contract.md.
 //
 // For each discovered plugin: spawn via PluginHost, wire the SPPDispatcher
-// to its port, send plugin/initialize with a fresh grant token, subscribe
-// to Electron app suspend/resume/before-quit, and honor the manifest's
-// restart_on_crash + max_restart_attempts. Sustained failure -> mark the
-// plugin disabled, emit a host-side audit entry, and surface the failure
-// via */error per protocol-v2 §2.3.
+// to its port, send plugin/initialize with one grant token per requested
+// capability, renew those tokens before they expire, stop everything on
+// will-quit, and honor the manifest's restart_on_crash + max_restart_attempts.
+// Sustained failure -> mark the plugin disabled and emit a host-side audit
+// entry.
 
 import { app } from 'electron';
 
 import { createLogger } from '../ts/logging/log.std.js';
+import * as Errors from '../ts/types/errors.std.js';
+import {
+  PluginSlot,
+  parsePluginUi,
+  type PluginActionRequest,
+  type PluginActionResult,
+  type PluginFailure,
+  type PluginRenderResult,
+  type PluginSurface,
+  type PluginSurfaceRequest,
+} from '../ts/types/PluginSurface.std.js';
 import type { DiscoveredPlugin } from './PluginDiscovery.main.js';
-import { discoverPlugins } from './PluginDiscovery.main.js';
 import { spawnPlugin, verifyPluginIntegrity } from './PluginHost.main.js';
 import { GrantStore } from './GrantStore.main.js';
 import { PluginAuditLog } from './PluginAuditLog.main.js';
-import { SPPDispatcher, type JsonValue, type SignalHandlerMap } from './SPPDispatcher.main.js';
+import {
+  RpcError,
+  SPPDispatcher,
+  type JsonValue,
+  type SignalHandlerMap,
+} from './SPPDispatcher.main.js';
 
 const log = createLogger('PluginLifecycle');
 
-const GRACEFUL_SHUTDOWN_MS = 5000;
+const GRANT_TTL_MS = 60 * 60 * 1000;
+const PRE_MOUNT_TIMEOUT_MS = 5000;
+const MAX_REASON_LENGTH = 500;
 
 type RegisteredPlugin = {
   manifest: DiscoveredPlugin;
   dispatcher: SPPDispatcher | null;
+  grants: GrantRenewal | null;
   dispose: () => void;
   status: 'starting' | 'running' | 'disabled' | 'crashed';
   restartCount: number;
 };
+
+export type GrantRenewal = Readonly<{
+  /** Issue new tokens, for example after the computer was asleep. */
+  renew: () => void;
+  stop: () => void;
+  tokens: Record<string, string>;
+}>;
+
+/**
+ * Issues one token per capability that the manifest requests and sends new
+ * ones twice per lifetime. The plugin attaches the token of the method it calls.
+ */
+export function startGrantRenewal({
+  grants,
+  plugin,
+  send,
+  ttlMs = GRANT_TTL_MS,
+}: {
+  grants: GrantStore;
+  plugin: DiscoveredPlugin['manifest'];
+  send: (method: string, params: JsonValue) => void;
+  ttlMs?: number;
+}): GrantRenewal {
+  const issue = () =>
+    Object.fromEntries(
+      Object.keys(plugin.requests).map(key => {
+        const capability = key.startsWith('signal/') ? key : `signal/${key}`;
+        const grant = grants.issue(plugin.plugin.id, capability, { ttlMs });
+        return [capability, grant.token];
+      })
+    );
+  const renew = () => send('plugin/grantsRenewed', { grantTokens: issue() });
+  const timer = setInterval(renew, ttlMs / 2);
+  return { renew, stop: () => clearInterval(timer), tokens: issue() };
+}
+
+function toFailure(error: unknown): PluginFailure {
+  if (!(error instanceof RpcError)) {
+    return { ok: false, reason: null };
+  }
+  const detail = (error.data as { detail?: unknown } | undefined)?.detail;
+  const reason = typeof detail === 'string' ? detail : error.message;
+  return { ok: false, reason: reason.slice(0, MAX_REASON_LENGTH) };
+}
 
 export class PluginLifecycle {
   #plugins = new Map<string, RegisteredPlugin>();
   #grants: GrantStore;
   #audit: PluginAuditLog;
   #signalHandlers: SignalHandlerMap;
+  #onSurfacesChanged: () => void;
+  #isShuttingDown = false;
 
   constructor(args: {
     grants?: GrantStore;
     audit?: PluginAuditLog;
     signalHandlers: SignalHandlerMap;
+    onSurfacesChanged?: () => void;
   }) {
     this.#grants = args.grants ?? new GrantStore();
     this.#audit = args.audit ?? new PluginAuditLog();
     this.#signalHandlers = args.signalHandlers;
+    this.#onSurfacesChanged = args.onSurfacesChanged ?? (() => undefined);
   }
 
-  /** Discover + spawn + initialize all plugins (call from app.whenReady). */
-  async startAll(): Promise<void> {
-    const found = await discoverPlugins();
-    for (const plugin of found) {
-      await this.#start(plugin);
-    }
-    app.on('before-quit', () => { void this.#shutdownAll(); });
+  /** Spawn + initialize the discovered plugins (call from app.whenReady). */
+  async startAll(plugins: ReadonlyArray<DiscoveredPlugin>): Promise<void> {
+    // Not `before-quit`: quitting can still be cancelled at that point.
+    app.on('will-quit', () => this.#shutdownAll());
+    await Promise.all(plugins.map(plugin => this.#start(plugin)));
   }
 
   async #start(plugin: DiscoveredPlugin): Promise<void> {
-    const id = plugin.manifest.plugin.id;
+    const { id } = plugin.manifest.plugin;
     const pluginVersion = plugin.manifest.plugin.version;
     // Closure rinq-desktop-plugin-user-install-esm U4 / C-ESM-AUDIT-DISCOVERED-FROM:
     // map the discovery origin into the closed audit enum. The DiscoveredPlugin
@@ -80,15 +144,16 @@ export class PluginLifecycle {
     // this closure landed), the check is skipped silently and we proceed
     // to spawn — preserving the bundled-asar lane validated by the parent
     // closure.
-    const entrypointRel = (
+    const entrypointRel =
       process.platform === 'darwin'
         ? plugin.manifest.transport?.desktop?.macos?.in_process_module
-        : plugin.manifest.transport?.desktop?.linux?.in_process_module
-    );
+        : plugin.manifest.transport?.desktop?.linux?.in_process_module;
     if (entrypointRel) {
       const integrity = verifyPluginIntegrity(plugin.pluginDir, entrypointRel);
       if (!integrity.ok) {
-        log.warn(`plugin ${id} integrity check FAILED: ${integrity.reason}: ${integrity.detail}`);
+        log.warn(
+          `plugin ${id} integrity check FAILED: ${integrity.reason}: ${integrity.detail}`
+        );
         this.#audit.append({
           plugin_id: id,
           outcome: 'error',
@@ -104,7 +169,9 @@ export class PluginLifecycle {
 
     const runtime = await spawnPlugin(plugin);
     if (!runtime) {
-      log.warn(`plugin ${id} could not be spawned (no in_process_module for ${process.platform})`);
+      log.warn(
+        `plugin ${id} could not be spawned (no in_process_module for ${process.platform})`
+      );
       return;
     }
     const dispatcher = new SPPDispatcher({
@@ -115,15 +182,24 @@ export class PluginLifecycle {
       signalHandlers: this.#signalHandlers,
       isolationMode: runtime.isolationMode,
     });
+    const grants = startGrantRenewal({
+      grants: this.#grants,
+      plugin: plugin.manifest,
+      send: (method, params) => dispatcher.notifyPlugin(method, params),
+    });
 
     const entry: RegisteredPlugin = {
       manifest: plugin,
       dispatcher,
+      grants,
       dispose: runtime.dispose,
       status: 'starting',
       restartCount: this.#plugins.get(id)?.restartCount ?? 0,
     };
     this.#plugins.set(id, entry);
+    runtime.onExit(code => {
+      void this.#onPluginExit(plugin, code);
+    });
 
     this.#audit.append({
       plugin_id: id,
@@ -134,21 +210,9 @@ export class PluginLifecycle {
       detail: `origin=${plugin.origin}`,
     });
 
-    // Issue a grant token scoped to the plugin's manifest-declared requests.
-    // The token is delivered once at initialize; the plugin echoes it back
-    // on every signal/* call (protocol-v2 §3.4).
-    const requestKeys = Object.keys(plugin.manifest.requests);
-    const grantTokens: Record<string, string> = {};
-    for (const key of requestKeys) {
-      const fullCap = key.startsWith('signal/') ? key : `signal/${key}`;
-      grantTokens[fullCap] = this.#grants.issue(id, fullCap, {
-        ttlMs: 60 * 60 * 1000,
-      }).token;
-    }
-
     try {
       const result = await dispatcher.sendToPlugin('plugin/initialize', {
-        grantTokens,
+        grantTokens: grants.tokens,
         config: {},
       });
       entry.status = 'running';
@@ -172,39 +236,37 @@ export class PluginLifecycle {
         detail: err instanceof Error ? err.message : String(err),
       });
     }
-
-    runtime.onExit((code) => {
-      void this.#onPluginExit(plugin, code);
-    });
-
-    // Suspend / resume hooks (D4): wired once per Electron app; safe to
-    // attach the same listener multiple times because the dispatcher target
-    // is per-plugin.
-    app.on('before-quit', () => {
-      // graceful shutdown is delegated to shutdownAll().
-    });
+    this.#onSurfacesChanged();
   }
 
-  async #onPluginExit(plugin: DiscoveredPlugin, code: number | null): Promise<void> {
-    const id = plugin.manifest.plugin.id;
+  async #onPluginExit(
+    plugin: DiscoveredPlugin,
+    code: number | null
+  ): Promise<void> {
+    const { id } = plugin.manifest.plugin;
     const entry = this.#plugins.get(id);
-    if (!entry) return;
+    if (!entry || this.#isShuttingDown) {
+      return;
+    }
     this.#audit.append({
       plugin_id: id,
       outcome: 'plugin_crash',
       detail: `exit_code=${code ?? 'null'}`,
     });
+    entry.grants?.stop();
+    entry.dispatcher?.close();
+    entry.grants = null;
     entry.dispatcher = null;
     entry.status = 'crashed';
+    this.#onSurfacesChanged();
 
-    const lifecycle = plugin.manifest.lifecycle ?? {};
-    const maxRestarts =
-      typeof lifecycle.max_restart_attempts === 'number'
-        ? lifecycle.max_restart_attempts
-        : 3;
+    const { lifecycle } = plugin.manifest;
+    const maxRestarts = lifecycle.max_restart_attempts ?? 3;
     if (lifecycle.restart_on_crash && entry.restartCount < maxRestarts) {
       entry.restartCount += 1;
-      log.info(`restarting plugin ${id} (attempt ${entry.restartCount}/${maxRestarts})`);
+      log.info(
+        `restarting plugin ${id} (attempt ${entry.restartCount}/${maxRestarts})`
+      );
       await this.#start(plugin);
       return;
     }
@@ -216,57 +278,137 @@ export class PluginLifecycle {
     });
   }
 
-  /** Tell each running plugin to suspend (D4 — Electron app 'suspend'). */
+  /** The places in the app where running plugins show their UI. */
+  getSurfaces(): Array<PluginSurface> {
+    return [...this.#plugins.values()]
+      .filter(entry => entry.status === 'running')
+      .flatMap(({ manifest: { manifest } }) =>
+        Object.values(manifest.provides)
+          .filter(({ method }) => method === 'plugin/renderUI')
+          .flatMap(({ slot, title }) => {
+            const known = Object.values(PluginSlot).find(it => it === slot);
+            return known
+              ? [
+                  {
+                    pluginId: manifest.plugin.id,
+                    slot: known,
+                    title: (title ?? manifest.plugin.name).slice(0, 64),
+                  },
+                ]
+              : [];
+          })
+      );
+  }
+
+  #requireSurface({ pluginId, slot }: PluginSurfaceRequest): SPPDispatcher {
+    const dispatcher = this.#plugins.get(pluginId)?.dispatcher;
+    const isDeclared = this.getSurfaces().some(
+      surface => surface.pluginId === pluginId && surface.slot === slot
+    );
+    if (!dispatcher || !isDeclared) {
+      throw new Error('no such plugin surface');
+    }
+    return dispatcher;
+  }
+
+  async renderSurface(
+    request: PluginSurfaceRequest
+  ): Promise<PluginRenderResult> {
+    try {
+      const result = await this.#requireSurface(request).sendToPlugin(
+        'plugin/renderUI',
+        { slot: request.slot }
+      );
+      const ui = parsePluginUi(
+        (result as { ui_descriptor?: unknown } | null)?.ui_descriptor
+      );
+      if (ui == null) {
+        log.warn(`renderSurface ${request.pluginId}: invalid descriptor`);
+        return { ok: false, reason: null };
+      }
+      return { ok: true, ui };
+    } catch (error) {
+      log.warn(`renderSurface ${request.pluginId}`, Errors.toLogFormat(error));
+      return toFailure(error);
+    }
+  }
+
+  async runSurfaceAction({
+    method,
+    params,
+    ...request
+  }: PluginActionRequest): Promise<PluginActionResult> {
+    try {
+      await this.#requireSurface(request).sendToPlugin('plugin/onUIAction', {
+        slot: request.slot,
+        action_method: method,
+        params,
+      });
+      return { ok: true };
+    } catch (error) {
+      log.warn(
+        `runSurfaceAction ${request.pluginId}/${method}`,
+        Errors.toLogFormat(error)
+      );
+      return toFailure(error);
+    }
+  }
+
+  /** Lets plugins that declare it check the profile pointer before mounting. */
+  async preMountProfile(currentProfileId: string): Promise<void> {
+    await Promise.all(
+      [...this.#plugins.values()].map(async ({ manifest, dispatcher }) => {
+        const isDeclared = Object.values(manifest.manifest.provides).some(
+          ({ method }) => method === 'plugin/preMountProfile'
+        );
+        if (!isDeclared || !dispatcher) {
+          return;
+        }
+        try {
+          await dispatcher.sendToPlugin(
+            'plugin/preMountProfile',
+            { current_profile_id: currentProfileId, reason: 'app_start' },
+            PRE_MOUNT_TIMEOUT_MS
+          );
+        } catch (error) {
+          log.warn('preMountProfile', Errors.toLogFormat(error));
+        }
+      })
+    );
+  }
+
+  /** The computer is going to sleep. */
   suspend(): void {
-    for (const entry of this.#plugins.values()) {
-      entry.dispatcher
-        ?.sendToPlugin('plugin/onSuspend', {})
-        .catch((err) => log.warn(`plugin/onSuspend ${entry.manifest.manifest.plugin.id}: ${String(err)}`));
-    }
+    this.notifyAllPlugins('plugin/onSuspend');
   }
 
-  /** Tell each running plugin to resume (D4 — Electron app 'resume'). */
+  /** The computer woke up; the tokens may have expired in the meantime. */
   resume(): void {
-    for (const entry of this.#plugins.values()) {
-      entry.dispatcher
-        ?.sendToPlugin('plugin/onResume', {})
-        .catch((err) => log.warn(`plugin/onResume ${entry.manifest.manifest.plugin.id}: ${String(err)}`));
+    for (const { grants } of this.#plugins.values()) {
+      grants?.renew();
     }
+    this.notifyAllPlugins('plugin/onResume');
   }
 
-  /** Generic broadcast notification to all running plugins (no response).
-   *
-   *  Closure: rinq-desktop-remount-substrate-extension-required v2 §1.5.0.
-   *  Added for the precursor closure to support outbound
-   *  plugin/onProfileRemountComplete fanout from the signal/remountProfile
-   *  host handler. Mirrors the existing suspend()/resume() iteration
-   *  pattern but uses the per-plugin SPPDispatcher.notifyPlugin best-effort
-   *  primitive (no Promise; one-way notification per protocol-v2 §2). Catches
-   *  per-plugin errors so a single failing plugin does not block fanout to
-   *  the rest. ZERO new SPP methods / capabilities / grants / manifest
-   *  declarations — generic helper layered over existing per-plugin
-   *  notifyPlugin primitive. */
+  /** Generic broadcast notification to all running plugins (no response). */
   notifyAllPlugins(method: string, params: JsonValue = {}): void {
     for (const entry of this.#plugins.values()) {
       try {
         entry.dispatcher?.notifyPlugin(method, params);
       } catch (err) {
         log.warn(
-          `notifyAllPlugins ${method} → ${entry.manifest.manifest.plugin.id}: ${String(err)}`,
+          `notifyAllPlugins ${method}, ${entry.manifest.manifest.plugin.id}: ${String(err)}`
         );
       }
     }
   }
 
-  async #shutdownAll(): Promise<void> {
-    const closes: Array<Promise<unknown>> = [];
+  #shutdownAll(): void {
+    this.#isShuttingDown = true;
+    this.notifyAllPlugins('plugin/shutdown');
     for (const entry of this.#plugins.values()) {
-      if (!entry.dispatcher) continue;
-      closes.push(Promise.race([
-        entry.dispatcher.sendToPlugin('plugin/shutdown', {}),
-        new Promise((res) => setTimeout(res, GRACEFUL_SHUTDOWN_MS)),
-      ]).finally(() => entry.dispose()));
+      entry.grants?.stop();
+      entry.dispose();
     }
-    await Promise.allSettled(closes);
   }
 }

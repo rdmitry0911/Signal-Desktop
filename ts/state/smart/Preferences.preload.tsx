@@ -122,6 +122,12 @@ import type { SmartPreferencesEditChatFolderPageProps } from './PreferencesEditC
 import type { ExternalProps as SmartNotificationProfilesProps } from './PreferencesNotificationProfiles.preload.js';
 import { useMegaphonesActions } from '../ducks/megaphones.preload.js';
 
+import { PluginSlot } from '../../types/PluginSurface.std.js';
+import {
+  SmartPluginPanels,
+  usePluginSurfaces,
+} from './PluginSurfaces.preload.js';
+
 const DEFAULT_NOTIFICATION_SETTING = 'message';
 
 function renderUpdateDialog(
@@ -208,6 +214,7 @@ function getSystemTraySettingValues(
 }
 
 export function SmartPreferences(): React.JSX.Element | null {
+  const pluginSurfaces = usePluginSurfaces(PluginSlot.SettingsPage);
   const {
     addCustomColor,
     editCustomColor,
@@ -949,6 +956,14 @@ export function SmartPreferences(): React.JSX.Element | null {
           refreshBackupSubscriptionStatus={refreshBackupSubscriptionStatus}
           removeCustomColorOnConversations={removeCustomColorOnConversations}
           removeCustomColor={removeCustomColor}
+          pluginSettings={
+            pluginSurfaces.length > 0
+              ? {
+                  title: pluginSurfaces.map(({ title }) => title).join(', '),
+                  contents: <SmartPluginPanels surfaces={pluginSurfaces} />,
+                }
+              : null
+          }
           renderDonationsPane={renderDonationsPane}
           renderNotificationProfilesHome={renderNotificationProfilesHome}
           renderNotificationProfilesCreateFlow={

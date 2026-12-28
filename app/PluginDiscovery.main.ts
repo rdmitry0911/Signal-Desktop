@@ -25,6 +25,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 
 import { createLogger } from '../ts/logging/log.std.js';
+import { getBaseUserDataPath } from '../ts/util/rinqProfileSelection.node.js';
 
 const log = createLogger('PluginDiscovery');
 
@@ -42,41 +43,57 @@ const PluginMetaSchema = z.object({
   icon: z.string().optional(),
 });
 
-const RequestSchema = z.object({
-  description: z.string().optional(),
-  reason: z.string().optional(),
-  required: z.boolean().optional(),
-}).passthrough();
+const RequestSchema = z
+  .object({
+    description: z.string().optional(),
+    reason: z.string().optional(),
+    required: z.boolean().optional(),
+  })
+  .passthrough();
 
-const ProvideSchema = z.object({
-  method: z.string().min(1),
-  description: z.string().optional(),
-  slot: z.string().optional(),
-}).passthrough();
+const ProvideSchema = z
+  .object({
+    method: z.string().min(1),
+    description: z.string().optional(),
+    slot: z.string().optional(),
+    title: z.string().optional(),
+  })
+  .passthrough();
 
-const LifecycleSchema = z.object({
-  start_on: z.array(z.string()).optional(),
-  keep_alive: z.boolean().optional(),
-  restart_on_crash: z.boolean().optional(),
-  max_restart_attempts: z.number().int().nonnegative().optional(),
-}).passthrough();
+const LifecycleSchema = z
+  .object({
+    start_on: z.array(z.string()).optional(),
+    keep_alive: z.boolean().optional(),
+    restart_on_crash: z.boolean().optional(),
+    max_restart_attempts: z.number().int().nonnegative().optional(),
+  })
+  .passthrough();
 
-const DesktopPlatformSchema = z.object({
-  in_process_module: z.string().endsWith('.mjs').optional(),
-  socket: z.string().optional(),
-  command: z.string().optional(),
-  args: z.array(z.string()).optional(),
-}).refine(
-  (v) => v.in_process_module != null || v.socket != null || v.command != null,
-  { message: 'must declare at least one of in_process_module / socket / command' },
-);
+const DesktopPlatformSchema = z
+  .object({
+    in_process_module: z.string().endsWith('.mjs').optional(),
+    socket: z.string().optional(),
+    command: z.string().optional(),
+    args: z.array(z.string()).optional(),
+  })
+  .refine(
+    v => v.in_process_module != null || v.socket != null || v.command != null,
+    {
+      message:
+        'must declare at least one of in_process_module / socket / command',
+    }
+  );
 
-const TransportSchema = z.object({
-  desktop: z.object({
-    linux: DesktopPlatformSchema.optional(),
-    macos: DesktopPlatformSchema.optional(),
-  }).optional(),
-}).optional();
+const TransportSchema = z
+  .object({
+    desktop: z
+      .object({
+        linux: DesktopPlatformSchema.optional(),
+        macos: DesktopPlatformSchema.optional(),
+      })
+      .optional(),
+  })
+  .optional();
 
 const PluginManifestSchema = z.object({
   plugin: PluginMetaSchema,
@@ -90,14 +107,14 @@ export type PluginManifest = z.infer<typeof PluginManifestSchema>;
 
 export type DiscoveredPlugin = Readonly<{
   manifest: PluginManifest;
-  pluginDir: string;     // absolute path to the plugin's directory
-  manifestPath: string;  // absolute path to signal_plugin.json
+  pluginDir: string; // absolute path to the plugin's directory
+  manifestPath: string; // absolute path to signal_plugin.json
   origin: 'bundled' | 'user-install';
 }>;
 
 async function readManifestFromDir(
   pluginDir: string,
-  origin: DiscoveredPlugin['origin'],
+  origin: DiscoveredPlugin['origin']
 ): Promise<DiscoveredPlugin | null> {
   const manifestPath = join(pluginDir, 'signal_plugin.json');
   let raw: string;
@@ -120,8 +137,9 @@ async function readManifestFromDir(
   const result = PluginManifestSchema.safeParse(parsed);
   if (!result.success) {
     log.warn(
-      `manifest schema violation in ${manifestPath}: ` +
-      result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '),
+      `manifest schema violation in ${manifestPath}: ${result.error.issues
+        .map(i => `${i.path.join('.')}: ${i.message}`)
+        .join('; ')}`
     );
     return null;
   }
@@ -135,9 +153,9 @@ async function readManifestFromDir(
 
 async function scanRoot(
   root: string,
-  origin: DiscoveredPlugin['origin'],
-): Promise<DiscoveredPlugin[]> {
-  let entries: string[];
+  origin: DiscoveredPlugin['origin']
+): Promise<Array<DiscoveredPlugin>> {
+  let entries: Array<string>;
   try {
     entries = await readdir(root);
   } catch (err) {
@@ -147,11 +165,12 @@ async function scanRoot(
     log.warn(`cannot enumerate plugin root ${root}: ${String(err)}`);
     return [];
   }
-  const out: DiscoveredPlugin[] = [];
+  const out: Array<DiscoveredPlugin> = [];
   for (const name of entries) {
     const dir = join(root, name);
     let st;
     try {
+      // eslint-disable-next-line no-await-in-loop
       st = await stat(dir);
     } catch {
       continue;
@@ -159,6 +178,7 @@ async function scanRoot(
     if (!st.isDirectory()) {
       continue;
     }
+    // eslint-disable-next-line no-await-in-loop
     const found = await readManifestFromDir(dir, origin);
     if (found) {
       out.push(found);
@@ -182,9 +202,12 @@ async function scanRoot(
  * reproducible across runs (matters for the release-packaging verifier's
  * evidence anchor).
  */
-export async function discoverPlugins(): Promise<DiscoveredPlugin[]> {
+export async function discoverPlugins(): Promise<Array<DiscoveredPlugin>> {
   const bundledRoot = join(app.getAppPath(), 'plugins');
-  const userInstallRoot = join(app.getPath('userData'), 'plugins');
+  const userInstallRoot = join(
+    getBaseUserDataPath() ?? app.getPath('userData'),
+    'plugins'
+  );
 
   const [bundled, userInstall] = await Promise.all([
     scanRoot(bundledRoot, 'bundled'),
@@ -206,11 +229,11 @@ export async function discoverPlugins(): Promise<DiscoveredPlugin[]> {
     byId.set(p.manifest.plugin.id, p);
   }
   const merged = Array.from(byId.values()).sort((a, b) =>
-    a.manifest.plugin.id.localeCompare(b.manifest.plugin.id),
+    a.manifest.plugin.id.localeCompare(b.manifest.plugin.id)
   );
 
   log.info(
-    `discovered ${merged.length} plugin(s): bundled=${bundled.length} userInstall=${userInstall.length} userInstall_override_of_bundled=${overridden}`,
+    `discovered ${merged.length} plugin(s): bundled=${bundled.length} userInstall=${userInstall.length} userInstall_override_of_bundled=${overridden}`
   );
   return merged;
 }

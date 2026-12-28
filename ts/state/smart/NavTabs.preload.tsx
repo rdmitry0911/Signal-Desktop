@@ -29,6 +29,8 @@ import { Environment } from '../../environment.std.js';
 import { useItemsActions } from '../ducks/items.preload.js';
 
 import type { Location } from '../../types/Nav.std.js';
+import { PluginSlot } from '../../types/PluginSurface.std.js';
+import { SmartPluginTab, usePluginSurfaces } from './PluginSurfaces.preload.js';
 
 export type SmartNavTabsProps = Readonly<{
   navTabsCollapsed: boolean;
@@ -60,6 +62,7 @@ export const SmartNavTabs = memo(function SmartNavTabs({
   const hasPendingUpdate = useSelector(getHasPendingUpdate);
   const profileMovedModalNeeded = useSelector(getProfileMovedModalNeeded);
   const isNightly = useSelector(getIsNightly);
+  const pluginSurfaces = usePluginSurfaces(PluginSlot.NavigationTab);
 
   const { changeLocation } = useNavActions();
   const { putItem } = useItemsActions();
@@ -84,8 +87,19 @@ export const SmartNavTabs = memo(function SmartNavTabs({
     [changeLocation, selectedNavTab]
   );
 
+  const renderPluginTab = useCallback(
+    () => <SmartPluginTab surfaces={pluginSurfaces} />,
+    [pluginSurfaces]
+  );
+
   return (
     <NavTabs
+      pluginTabLabel={
+        pluginSurfaces.length > 0
+          ? pluginSurfaces.map(({ title }) => title).join(', ')
+          : null
+      }
+      renderPluginTab={renderPluginTab}
       badge={badge}
       hasFailedStorySends={hasFailedStorySends}
       hasPendingUpdate={hasPendingUpdate}

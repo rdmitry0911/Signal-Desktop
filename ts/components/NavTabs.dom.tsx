@@ -202,9 +202,12 @@ export type NavTabsProps = Readonly<{
   onChangeLocation: (location: Location) => void;
   onDismissProfileMovedModal: () => void;
   onToggleNavTabsCollapse: (collapsed: boolean) => void;
+  /** Shows a tab for plugins; null or missing without plugins. */
+  pluginTabLabel?: string | null;
   profileMovedModalNeeded: boolean;
   renderCallsTab: () => ReactNode;
   renderChatsTab: () => ReactNode;
+  renderPluginTab?: () => ReactNode;
   renderStoriesTab: () => ReactNode;
   renderSettingsTab: () => ReactNode;
   selectedNavTab: NavTab;
@@ -226,9 +229,11 @@ export function NavTabs({
   onChangeLocation,
   onDismissProfileMovedModal,
   onToggleNavTabsCollapse,
+  pluginTabLabel,
   profileMovedModalNeeded,
   renderCallsTab,
   renderChatsTab,
+  renderPluginTab,
   renderStoriesTab,
   renderSettingsTab,
   selectedNavTab,
@@ -334,6 +339,16 @@ export function NavTabs({
               }}
             />
           )}
+          {pluginTabLabel != null && (
+            <NavTabsItem
+              i18n={i18n}
+              id={NavTab.Plugins}
+              label={pluginTabLabel}
+              iconClassName="NavTabs__ItemIcon--Plugins"
+              navTabClassName="NavTabs__Item--Plugins"
+              unreadStats={null}
+            />
+          )}
           <NavTabsItem
             i18n={i18n}
             id={NavTab.Settings}
@@ -397,6 +412,11 @@ export function NavTabs({
       <TabPanel id={NavTab.Stories} className="NavTabs__TabPanel">
         {renderStoriesTab}
       </TabPanel>
+      {pluginTabLabel != null && (
+        <TabPanel id={NavTab.Plugins} className="NavTabs__TabPanel">
+          {renderPluginTab}
+        </TabPanel>
+      )}
       <TabPanel id={NavTab.Settings} className="NavTabs__TabPanel">
         {renderSettingsTab}
       </TabPanel>

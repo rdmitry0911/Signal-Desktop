@@ -28,19 +28,20 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createLogger } from '../ts/logging/log.std.js';
+import { getBaseUserDataPath } from '../ts/util/rinqProfileSelection.node.js';
 
 const log = createLogger('GrantStore');
 
 type GrantClaim = Readonly<{
   pluginId: string;
-  capability: string;          // e.g. 'signal/listProfiles'
-  expiryEpochMs: number;       // short TTL per protocol-v2 §3.4
+  capability: string; // e.g. 'signal/listProfiles'
+  expiryEpochMs: number; // short TTL per protocol-v2 §3.4
   nonce: string;
   rateLimitPerMinute?: number; // optional per-capability cap
 }>;
 
 export type IssuedGrant = Readonly<{
-  token: string;               // base64url(`${b64(claim)}.${b64(hmac)}`)
+  token: string; // base64url(`${b64(claim)}.${b64(hmac)}`)
   claim: GrantClaim;
 }>;
 
@@ -59,7 +60,7 @@ function b64urlDecode(s: string): Buffer {
 export class GrantStore {
   #key: Buffer;
   // Sliding-window rate-limit state per (pluginId, capability).
-  #rate = new Map<string, number[]>();
+  #rate = new Map<string, Array<number>>();
 
   constructor(key?: Buffer) {
     if (key) {
@@ -73,7 +74,7 @@ export class GrantStore {
   issue(
     pluginId: string,
     capability: string,
-    options: { ttlMs?: number; rateLimitPerMinute?: number } = {},
+    options: { ttlMs?: number; rateLimitPerMinute?: number } = {}
   ): IssuedGrant {
     const ttlMs = options.ttlMs ?? 60 * 60 * 1000; // 1h default
     const claim: GrantClaim = {
@@ -97,7 +98,7 @@ export class GrantStore {
   validate(
     token: unknown,
     pluginId: string,
-    capability: string,
+    capability: string
   ): ValidationResult {
     if (typeof token !== 'string' || !token.includes('.')) {
       return { ok: false, reason: 'malformed token' };
@@ -113,7 +114,10 @@ export class GrantStore {
     } catch {
       return { ok: false, reason: 'unparseable token' };
     }
-    if (macBuf.length !== expected.length || !timingSafeEqual(macBuf, expected)) {
+    if (
+      macBuf.length !== expected.length ||
+      !timingSafeEqual(macBuf, expected)
+    ) {
       return { ok: false, reason: 'bad signature' };
     }
     let claim: GrantClaim;
@@ -140,7 +144,7 @@ export class GrantStore {
   #rateLimitOk(
     pluginId: string,
     capability: string,
-    perMinute: number | undefined,
+    perMinute: number | undefined
   ): boolean {
     if (!perMinute || perMinute <= 0) {
       return true;
@@ -148,7 +152,7 @@ export class GrantStore {
     const key = `${pluginId}::${capability}`;
     const now = Date.now();
     const windowStart = now - 60_000;
-    const samples = (this.#rate.get(key) ?? []).filter((t) => t >= windowStart);
+    const samples = (this.#rate.get(key) ?? []).filter(t => t >= windowStart);
     if (samples.length >= perMinute) {
       this.#rate.set(key, samples);
       return false;
@@ -159,7 +163,10 @@ export class GrantStore {
   }
 
   #loadOrCreateKey(): Buffer {
-    const dir = join(app.getPath('userData'), 'plugins');
+    const dir = join(
+      getBaseUserDataPath() ?? app.getPath('userData'),
+      'plugins'
+    );
     mkdirSync(dir, { recursive: true });
     const keyPath = join(dir, 'grants.key');
     if (existsSync(keyPath)) {
@@ -171,7 +178,9 @@ export class GrantStore {
     }
     const key = randomBytes(64);
     writeFileSync(keyPath, key, { mode: 0o600 });
-    log.info(`provisioned new grants.key (sha256=${createHash('sha256').update(key).digest('hex')})`);
+    log.info(
+      `provisioned new grants.key (sha256=${createHash('sha256').update(key).digest('hex')})`
+    );
     return key;
   }
 }

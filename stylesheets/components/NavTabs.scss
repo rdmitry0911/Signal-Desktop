@@ -206,6 +206,10 @@ $NavTabs__ProfileAvatar__size: 28px;
   }
 }
 
+.NavTabs__ItemIcon--Plugins {
+  @include NavTabs__Icon('../images/icons/v3/group/group.svg');
+}
+
 .NavTabs__ItemIconLabel {
   @include mixins.sr-only;
 }
@@ -216,6 +220,7 @@ $NavTabs__ProfileAvatar__size: 28px;
     [Chats] auto
     [Calls] auto
     [Stories] auto
+    [Plugins] auto
     1fr
     [Settings] auto;
   align-items: center;
@@ -231,6 +236,9 @@ $NavTabs__ProfileAvatar__size: 28px;
 }
 .NavTabs__Item--Stories {
   grid-row: Stories;
+}
+.NavTabs__Item--Plugins {
+  grid-row: Plugins;
 }
 .NavTabs__Item--Settings {
   grid-row: Settings;

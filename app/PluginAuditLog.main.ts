@@ -46,6 +46,7 @@ import {
 import { join } from 'node:path';
 
 import { createLogger } from '../ts/logging/log.std.js';
+import { getBaseUserDataPath } from '../ts/util/rinqProfileSelection.node.js';
 
 const log = createLogger('PluginAuditLog');
 
@@ -94,20 +95,25 @@ export class PluginAuditLog {
       // tmpdir (verifier asserts grep markers against the captured file).
       // Production keeps the existing `<userData>/plugins/audit.log` path
       // when the env var is absent.
-      const dir = process.env.RINQ_PLUGIN_AUDIT_DIR
-        ?? join(app.getPath('userData'), 'plugins');
+      const dir =
+        process.env.RINQ_PLUGIN_AUDIT_DIR ??
+        join(getBaseUserDataPath() ?? app.getPath('userData'), 'plugins');
       mkdirSync(dir, { recursive: true });
       this.#path = join(dir, 'audit.log');
     }
   }
 
-  get path(): string { return this.#path; }
+  get path(): string {
+    return this.#path;
+  }
 
   append(entry: Omit<AuditEntry, 'ts'>): void {
     let discoveredFrom = entry.discovered_from;
     if (
       discoveredFrom == null &&
-      (entry.outcome === 'plugin_load' || entry.outcome === 'plugin_init' || entry.outcome === 'error') &&
+      (entry.outcome === 'plugin_load' ||
+        entry.outcome === 'plugin_init' ||
+        entry.outcome === 'error') &&
       typeof entry.detail === 'string'
     ) {
       if (entry.detail.includes('origin=user-install')) {
@@ -121,7 +127,7 @@ export class PluginAuditLog {
       ...entry,
       ...(discoveredFrom != null ? { discovered_from: discoveredFrom } : {}),
     };
-    const line = JSON.stringify(full) + '\n';
+    const line = `${JSON.stringify(full)}\n`;
     try {
       this.#rotateIfNeeded();
       appendFileSync(this.#path, line);
@@ -135,7 +141,11 @@ export class PluginAuditLog {
       return;
     }
     let size = 0;
-    try { size = statSync(this.#path).size; } catch { return; }
+    try {
+      size = statSync(this.#path).size;
+    } catch {
+      return;
+    }
     if (size <= MAX_BYTES) {
       return;
     }

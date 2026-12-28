@@ -2083,11 +2083,8 @@ app.on('ready', async () => {
 
   updateDefaultSession(session.defaultSession, log);
 
-  // rinq-desktop-plugin-runtime-contract D1–D4: fire-and-forget; no-op
-  // unless a plugin manifest is discovered under
-  // <app.getAppPath()>/plugins or <app.getPath('userData')>/plugins. See
-  // Signal-plugin/docs/rinq-desktop-plugin-runtime-contract.md.
-  setupRinqPluginHost();
+  // Does nothing unless a plugin is installed.
+  const pluginHostPromise = setupRinqPluginHost();
 
   if (getEnvironment() !== Environment.Test) {
     installFileHandler({
@@ -2133,7 +2130,16 @@ app.on('ready', async () => {
     });
   }
 
+  // A plugin may still change which profile has to be opened.
+  const onProfileMounted = await pluginHostPromise;
   sqlInitPromise = initializeSQL(userDataPath);
+  drop(
+    (async () => {
+      if ((await sqlInitPromise)?.ok) {
+        onProfileMounted();
+      }
+    })()
+  );
 
   // First run: configure Signal to minimize to tray. Additionally, on Windows
   // enable auto-start with start-in-tray so that starting from a Desktop icon

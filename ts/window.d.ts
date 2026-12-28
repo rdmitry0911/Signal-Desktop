@@ -24,6 +24,13 @@ import type { PropsPreloadType as PreferencesPropsType } from './components/Pref
 import type { WindowsNotificationData } from './services/notifications.preload.js';
 import type { QueryStatsOptions } from './sql/main.main.js';
 import type { SocketStatuses } from './textsecure/SocketManager.preload.js';
+import type {
+  PluginActionRequest,
+  PluginActionResult,
+  PluginRenderResult,
+  PluginSurface,
+  PluginSurfaceRequest,
+} from './types/PluginSurface.std.js';
 
 export type IPCType = {
   addSetupMenuItems: () => void;
@@ -46,6 +53,12 @@ export type IPCType = {
   getMediaPermissions: () => Promise<boolean | undefined>;
   whenWindowVisible: () => Promise<void>;
   logAppLoadedEvent?: (options: { processedCount?: number }) => void;
+  plugins: {
+    getSurfaces: () => Promise<ReadonlyArray<PluginSurface>>;
+    render: (request: PluginSurfaceRequest) => Promise<PluginRenderResult>;
+    runAction: (request: PluginActionRequest) => Promise<PluginActionResult>;
+    onChanged: (callback: () => void) => () => void;
+  };
   readyForUpdates: () => void;
   removeSetupMenuItems: () => unknown;
   setAutoHideMenuBar: (value: boolean) => void;

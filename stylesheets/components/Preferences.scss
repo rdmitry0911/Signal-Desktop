@@ -295,6 +295,9 @@ $secondary-text-color: light-dark(
       @include preferences-icon('../images/icons/v3/heart/heart.svg');
     }
 
+    &--plugins {
+      @include preferences-icon('../images/icons/v3/group/group.svg');
+    }
     &--internal {
       @include preferences-icon('../images/icons/v3/internal/internal.svg');
     }

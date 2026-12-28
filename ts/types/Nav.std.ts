@@ -61,6 +61,7 @@ export enum NavTab {
   Chats = 'Chats',
   Calls = 'Calls',
   Stories = 'Stories',
+  Plugins = 'Plugins',
   Settings = 'Settings',
 }
 
@@ -76,6 +77,7 @@ export enum SettingsPage {
   Privacy = 'Privacy',
   DataUsage = 'DataUsage',
   Backups = 'Backups',
+  Plugins = 'Plugins',
   Internal = 'Internal',
 
   // Sub pages

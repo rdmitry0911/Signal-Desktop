@@ -1,0 +1,204 @@
+// Copyright 2026 Signal Messenger, LLC
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// Declarative UI that a plugin may show inside the app. Plugin data is
+// untrusted: `parsePluginUi` runs in the main process on everything a plugin
+// returns, and the renderer shows the result as text only.
+//
+// The shape is the UI Descriptor Language of the plugin protocol. Not supported
+// here, and therefore rejected: images, links and `navigate`.
+
+import { z } from 'zod';
+
+export enum PluginSlot {
+  NavigationTab = 'navigation.tab',
+  SettingsPage = 'settings.page',
+}
+
+const MAX_DEPTH = 32;
+const MAX_NODES = 5000;
+
+const textSchema = z.string().max(4096);
+const nameSchema = z.string().regex(/^[A-Za-z0-9_]{1,64}$/);
+const paramsSchema = z.record(
+  nameSchema,
+  z.union([textSchema, z.number().finite(), z.boolean(), z.null()])
+);
+
+const pluginCallSchema = z.object({
+  type: z.literal('plugin_call'),
+  method: nameSchema,
+  params: paramsSchema.optional(),
+});
+
+const buttonActionSchema = z.discriminatedUnion('type', [
+  pluginCallSchema,
+  // Sends the values of all inputs of this surface, keyed by their name.
+  z.object({ type: z.literal('submit'), method: nameSchema }),
+]);
+
+const colorSchema = z.enum(['green', 'yellow', 'red', 'gray']);
+const spacingSchema = z.number().int().min(0).max(64).optional();
+
+export type PluginUiAction = z.infer<typeof buttonActionSchema>;
+export type PluginUiParams = z.infer<typeof paramsSchema>;
+
+export type PluginUiNode =
+  | {
+      type: 'vstack' | 'hstack';
+      spacing?: number;
+      children: Array<PluginUiNode>;
+    }
+  | { type: 'grid'; columns: number; children: Array<PluginUiNode> }
+  | {
+      type: 'text';
+      value: string;
+      style?: 'title' | 'subtitle' | 'body' | 'caption' | 'monospace';
+    }
+  | {
+      type: 'button';
+      title: string;
+      style?: 'primary' | 'secondary' | 'danger' | 'ghost';
+      action: PluginUiAction;
+    }
+  | {
+      type: 'input';
+      name: string;
+      placeholder: string;
+      value?: string;
+      input_type?: 'text' | 'phone' | 'number' | 'password';
+    }
+  | {
+      type: 'list';
+      items: Array<{
+        title: string;
+        subtitle?: string;
+        indicator?: PluginUiColor;
+        action?: z.infer<typeof pluginCallSchema>;
+      }>;
+    }
+  | { type: 'indicator'; color: PluginUiColor; label?: string }
+  | { type: 'divider' }
+  | { type: 'spacer' };
+
+export type PluginUiColor = z.infer<typeof colorSchema>;
+
+const nodeSchema: z.ZodType<PluginUiNode> = z.lazy(() =>
+  z.discriminatedUnion('type', [
+    z.object({
+      type: z.enum(['vstack', 'hstack']),
+      spacing: spacingSchema,
+      children: z.array(nodeSchema),
+    }),
+    z.object({
+      type: z.literal('grid'),
+      columns: z.number().int().min(1).max(12),
+      children: z.array(nodeSchema),
+    }),
+    z.object({
+      type: z.literal('text'),
+      value: textSchema,
+      style: z
+        .enum(['title', 'subtitle', 'body', 'caption', 'monospace'])
+        .optional(),
+    }),
+    z.object({
+      type: z.literal('button'),
+      title: textSchema,
+      style: z.enum(['primary', 'secondary', 'danger', 'ghost']).optional(),
+      action: buttonActionSchema,
+    }),
+    z.object({
+      type: z.literal('input'),
+      name: nameSchema,
+      placeholder: textSchema,
+      value: textSchema.optional(),
+      input_type: z.enum(['text', 'phone', 'number', 'password']).optional(),
+    }),
+    z.object({
+      type: z.literal('list'),
+      items: z.array(
+        z.object({
+          title: textSchema,
+          subtitle: textSchema.optional(),
+          indicator: colorSchema.optional(),
+          action: pluginCallSchema.optional(),
+        })
+      ),
+    }),
+    z.object({
+      type: z.literal('indicator'),
+      color: colorSchema,
+      label: textSchema.optional(),
+    }),
+    z.object({ type: z.literal('divider') }),
+    z.object({ type: z.literal('spacer') }),
+  ])
+);
+
+const uiSchema = z.object({
+  title: textSchema.optional(),
+  root: nodeSchema,
+});
+
+export type PluginUi = z.infer<typeof uiSchema>;
+
+/** Rejects huge or deeply nested values before the recursive schema sees them. */
+function isBounded(root: unknown): boolean {
+  const queue: Array<{ value: unknown; depth: number }> = [
+    { value: root, depth: 0 },
+  ];
+  let count = 0;
+  for (let item = queue.pop(); item != null; item = queue.pop()) {
+    count += 1;
+    if (item.depth > MAX_DEPTH || count > MAX_NODES) {
+      return false;
+    }
+    if (typeof item.value === 'object' && item.value != null) {
+      const children = Object.values(item.value);
+      if (children.length > MAX_NODES) {
+        return false;
+      }
+      for (const value of children) {
+        queue.push({ value, depth: item.depth + 1 });
+      }
+    }
+  }
+  return true;
+}
+
+/** Returns null when a plugin sent anything that does not fit the schema. */
+export function parsePluginUi(value: unknown): PluginUi | null {
+  if (!isBounded(value)) {
+    return null;
+  }
+  const result = uiSchema.safeParse(value);
+  return result.success ? result.data : null;
+}
+
+/** Requests from a window to the main process. */
+export const pluginSurfaceRequestSchema = z.object({
+  pluginId: z.string().max(256),
+  slot: z.nativeEnum(PluginSlot),
+});
+
+export const pluginActionRequestSchema = pluginSurfaceRequestSchema.extend({
+  method: nameSchema,
+  params: paramsSchema,
+});
+
+export type PluginSurface = Readonly<{
+  pluginId: string;
+  slot: PluginSlot;
+  title: string;
+}>;
+
+export type PluginSurfaceRequest = z.infer<typeof pluginSurfaceRequestSchema>;
+export type PluginActionRequest = z.infer<typeof pluginActionRequestSchema>;
+
+/** `reason` is text from the plugin, null when it gave none. */
+export type PluginFailure = Readonly<{ ok: false; reason: string | null }>;
+export type PluginRenderResult =
+  | Readonly<{ ok: true; ui: PluginUi }>
+  | PluginFailure;
+export type PluginActionResult = Readonly<{ ok: true }> | PluginFailure;
