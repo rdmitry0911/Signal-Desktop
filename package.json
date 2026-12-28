@@ -79,9 +79,9 @@
     "test:storybook": "pnpm run build:storybook && run-p --race test:storybook:*",
     "test:storybook:serve": "http-server storybook-static --port 6006 --silent",
     "test:storybook:test": "wait-on http://127.0.0.1:6006/ --timeout 5000 && test-storybook --testTimeout 60000",
-    "build": "run-s --print-label generate build:esbuild:prod build:release",
+    "build": "run-s --print-label generate build:esbuild:prod stage:rinq-plugin build:release",
     "build-win32-all": "run-s --print-label generate build:esbuild:prod build:release-win32-all",
-    "build-linux": "run-s build:policy-files generate build:esbuild:prod && pnpm run build:release --publish=never",
+    "build-linux": "run-s build:policy-files generate build:esbuild:prod stage:rinq-plugin && pnpm run build:release --publish=never",
     "build:acknowledgments": "node scripts/generate-acknowledgments.js",
     "build:dns-fallback": "node ts/scripts/generate-dns-fallback.node.js",
     "build:icu-types": "node ts/scripts/generate-icu-types.node.js",
@@ -93,6 +93,7 @@
     "build:esbuild:bundle": "node scripts/esbuild.js --no-scripts",
     "build:esbuild:prod": "node scripts/esbuild.js --prod",
     "build:policy-files": "node ts/scripts/gen-policy-files.node.js",
+    "stage:rinq-plugin": "node scripts/stage-rinq-plugin.cjs",
     "build:styles": "pnpm run \"/^build:styles:.*/\"",
     "build:styles:sass": "sass stylesheets/manifest.scss:stylesheets/manifest.css stylesheets/manifest_bridge.scss:stylesheets/manifest_bridge.css --fatal-deprecation=1.80.7",
     "build:styles:tailwind": "tailwindcss -i ./stylesheets/tailwind-config.css -o ./stylesheets/tailwind.css",
@@ -446,6 +447,12 @@
         }
       },
       "singleArchFiles": "node_modules/@signalapp/{libsignal-client/prebuilds/**,ringrtc/build/**,sqlcipher/prebuilds/**}",
+      "extraResources": [
+        {
+          "from": "plugins",
+          "to": "plugins"
+        }
+      ],
       "target": [
         {
           "target": "zip",
@@ -465,6 +472,9 @@
       "extendInfo": {
         "NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac": true
       }
+    },
+    "dmg": {
+      "title": "Signal"
     },
     "masDev": {
       "type": "development",
@@ -537,6 +547,7 @@
       },
       "artifactName": "${name}_${version}_${arch}.${ext}",
       "target": [
+        "AppImage",
         "deb"
       ],
       "icon": "build/icons/png",
@@ -616,6 +627,7 @@
       },
       "js/**",
       "libtextsecure/**",
+      "plugins/**",
       "ts/**/*.js",
       "ts/*.js",
       "!ts/scripts/**",

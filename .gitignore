@@ -50,3 +50,6 @@ ts/protobuf/*.d.ts
 /.zed
 *.sublime*
 *.map
+
+# Staged from the private rinq-multiprofile-plugin repo at build time
+/plugins/
