@@ -80,6 +80,7 @@ async function startHost({
   const { startGrantRenewal } = load('app/PluginLifecycle.main.js');
   const { SPPDispatcher } = load('app/SPPDispatcher.main.js');
   const { createProfileHandlers } = load('app/rinqProfileHandlers.main.js');
+  const { PluginAccount } = load('app/PluginAccount.main.js');
   const selection = load('ts/util/rinqProfileSelection.node.js');
 
   const mounted = selection.readPointer(root) ?? 'default';
@@ -104,6 +105,8 @@ async function startHost({
         createProfileHandlers({
           root,
           mountedProfileId: mounted,
+          // No window here, so its link state stays unknown.
+          account: new PluginAccount({ startLinking: () => {} }),
           audit,
           relaunch: () => {
             relaunches += 1;
@@ -205,14 +208,8 @@ async function runWithoutPlugin(root) {
   const { discoverPlugins } = require(
     path.join(DESKTOP_ROOT, 'app/PluginDiscovery.main.js')
   );
-  const { usesProfiles } = require(
-    path.join(DESKTOP_ROOT, 'ts/util/rinqProfileSelection.node.js')
-  );
   const plugins = await discoverPlugins();
-  return {
-    plugin_discovered: plugins.length > 0,
-    pointer_is_used: usesProfiles(root, [path.join(root, 'plugins')]),
-  };
+  return { plugin_discovered: plugins.length > 0 };
 }
 
 function finish(args, result) {

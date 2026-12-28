@@ -58,7 +58,14 @@ const SmartPluginPanel = memo(function SmartPluginPanel({
       window.IPC.plugins.runAction({ pluginId, slot, method, params }),
     [pluginId, slot]
   );
-  return <PluginPanel i18n={i18n} render={render} runAction={runAction} />;
+  return (
+    <PluginPanel
+      i18n={i18n}
+      render={render}
+      runAction={runAction}
+      onChanged={window.IPC.plugins.onChanged}
+    />
+  );
 });
 
 export function SmartPluginPanels({

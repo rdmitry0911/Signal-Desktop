@@ -1,23 +1,28 @@
 // Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Generic `signal/*` profile methods for plugins. They list the profile
-// directories, read and write their metadata, and ask for a relaunch into
-// another profile. When and why to do that is decided by the plugin.
+// Generic `signal/*` profile methods for plugins. They list and add profile
+// directories, read and write their metadata, link the open profile, and ask for
+// a relaunch into another one. When and why to do that is decided by the plugin.
 
-import { readdir, readFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { LinkState } from '../ts/types/PluginSurface.std.js';
 import {
   PRIMARY_PROFILE_ID,
+  createProfile,
   getProfileDir,
   isValidProfileId,
   profileExists,
   readPointer,
-  writeFileAtomic,
+  readProfileConfig,
+  updateProfileConfig,
   writePointer,
   writeRemount,
 } from '../ts/util/rinqProfileSelection.node.js';
+import type { PluginAccount } from './PluginAccount.main.js';
 import {
   ERR_INVALID_PARAMS,
   RpcError,
@@ -31,6 +36,8 @@ export type ProfileHandlerOptions = Readonly<{
   /** The `multi-profile` directory. */
   root: string;
   mountedProfileId: string;
+  /** The account in the mounted profile. */
+  account: PluginAccount;
   /** Restart the app; called after the answer has been returned. */
   relaunch: () => void;
   /** Already on the requested profile, so there is nothing to restart. */
@@ -39,6 +46,7 @@ export type ProfileHandlerOptions = Readonly<{
 }>;
 
 const METADATA_FIELDS = ['display_name', 'account_name', 'avatar_path'];
+const MAX_NAME_LENGTH = 256;
 
 function getString(params: JsonValue, name: string): string | undefined {
   const value = (params as JsonObject | null)?.[name];
@@ -48,6 +56,7 @@ function getString(params: JsonValue, name: string): string | undefined {
 export function createProfileHandlers({
   root,
   mountedProfileId,
+  account,
   relaunch,
   onAlreadyMounted,
   audit,
@@ -60,24 +69,33 @@ export function createProfileHandlers({
     return id;
   }
 
-  async function readMetadata(id: string): Promise<JsonObject> {
-    try {
-      const path = join(getProfileDir(root, id), 'config.json');
-      const value = JSON.parse(await readFile(path, 'utf8'));
-      return value != null && typeof value === 'object' ? value : {};
-    } catch {
-      return {}; // The plugin shows a fallback label.
-    }
+  function getAccountInfo(id: string): JsonObject {
+    const { linked } = readProfileConfig(root, id);
+    const status = id === mountedProfileId ? account.status : undefined;
+    return {
+      // Absent for a profile that has never been open while a plugin ran.
+      ...(typeof linked === 'boolean' && { is_linked: linked }),
+      ...(status && {
+        is_linked: status.state === LinkState.Linked,
+        link_state: status.state,
+      }),
+      ...(status?.state === LinkState.Failed && { link_error: status.error }),
+      ...(status?.state === LinkState.Linked && {
+        phone_number: status.number,
+        profile_name: status.profileName,
+      }),
+    };
   }
 
-  async function getProfile(id: string): Promise<JsonObject> {
+  function getProfile(id: string): JsonObject {
     return {
-      ...(await readMetadata(id)),
+      ...readProfileConfig(root, id),
       // Never taken from the file: these decide what a click acts on.
       id,
       profile_id: id,
       is_active: id === mountedProfileId,
       is_primary: id === PRIMARY_PROFILE_ID,
+      ...getAccountInfo(id),
     };
   }
 
@@ -91,7 +109,7 @@ export function createProfileHandlers({
       const ids = names
         .filter(id => id !== PRIMARY_PROFILE_ID && profileExists(root, id))
         .sort();
-      return Promise.all([PRIMARY_PROFILE_ID, ...ids].map(getProfile));
+      return [PRIMARY_PROFILE_ID, ...ids].map(getProfile);
     },
 
     'signal/getProfile': async (_pluginId, params) => {
@@ -104,18 +122,40 @@ export function createProfileHandlers({
 
     'signal/updateProfileConfig': async (_pluginId, params) => {
       const id = requireProfile(params);
-      const metadata = await readMetadata(id);
-      for (const field of METADATA_FIELDS) {
-        const value = getString(params, field);
-        if (value !== undefined) {
-          metadata[field] = value;
-        }
-      }
-      writeFileAtomic(
-        join(getProfileDir(root, id), 'config.json'),
-        JSON.stringify(metadata)
+      const changes = Object.fromEntries(
+        METADATA_FIELDS.flatMap(field => {
+          const value = getString(params, field);
+          return value === undefined ? [] : [[field, value]];
+        })
       );
+      updateProfileConfig(root, id, changes);
       return { ok: true };
+    },
+
+    // The host chooses the id, so a plugin cannot ask for an unsafe or used one.
+    'signal/createProfile': async (_pluginId, params) => {
+      const name = getString(params, 'name')?.trim();
+      if (!name || name.length > MAX_NAME_LENGTH) {
+        throw new RpcError(ERR_INVALID_PARAMS, 'name: invalid');
+      }
+      const id = randomBytes(8).toString('hex');
+      createProfile(root, id, { display_name: name, linked: false });
+      audit(`signal/createProfile: created profile_id=${id}`);
+      return { profile_id: id, directory: getProfileDir(root, id) };
+    },
+
+    // Only the mounted profile has a running client that can be linked.
+    'signal/linkDevice': async (_pluginId, params) => {
+      const id = getString(params, 'account_id') ?? mountedProfileId;
+      if (id !== mountedProfileId) {
+        throw new RpcError(ERR_INVALID_PARAMS, 'account_id: not mounted');
+      }
+      const { url, expiresInMs } = await account.link();
+      return {
+        provisioning_url: url,
+        qr_data: url,
+        expires_in: Math.ceil(expiresInMs / 1000),
+      };
     },
 
     'signal/setDefaultProfile': async (_pluginId, params) => {

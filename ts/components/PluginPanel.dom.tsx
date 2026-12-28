@@ -207,6 +207,8 @@ export type PropsType = Readonly<{
     method: string,
     params: PluginUiParams
   ) => Promise<PluginActionResult>;
+  /** Calls back when the plugin may have something new to show. */
+  onChanged: (callback: () => void) => () => void;
 }>;
 
 /** Shows one surface of a plugin and asks for it again after every action. */
@@ -214,6 +216,7 @@ export function PluginPanel({
   i18n,
   render,
   runAction,
+  onChanged,
 }: PropsType): React.JSX.Element {
   const [ui, setUi] = useState<PluginUi | null>(null);
   const [inputs, setInputs] = useState<Record<string, string>>({});
@@ -246,13 +249,15 @@ export function PluginPanel({
 
   useEffect(() => {
     drop(refresh(false));
-    const onFocus = () => drop(refresh(true));
-    window.addEventListener('focus', onFocus);
+    const update = () => drop(refresh(true));
+    window.addEventListener('focus', update);
+    const unsubscribe = onChanged(update);
     return () => {
       latestRef.current += 1;
-      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('focus', update);
+      unsubscribe();
     };
-  }, [refresh]);
+  }, [onChanged, refresh]);
 
   const onAction = useCallback(
     async (method: string, params: PluginUiParams) => {

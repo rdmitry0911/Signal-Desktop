@@ -187,6 +187,30 @@ export const pluginActionRequestSchema = pluginSurfaceRequestSchema.extend({
   params: paramsSchema,
 });
 
+/** Progress of linking the account of the open profile. */
+export enum LinkState {
+  Waiting = 'waiting',
+  Ready = 'ready',
+  Failed = 'failed',
+  InProgress = 'in_progress',
+  Linked = 'linked',
+}
+
+export const pluginAccountStatusSchema = z.discriminatedUnion('state', [
+  z.object({ state: z.literal(LinkState.Waiting) }),
+  z.object({ state: z.literal(LinkState.Ready), url: textSchema }),
+  z.object({ state: z.literal(LinkState.Failed), error: textSchema }),
+  z.object({ state: z.literal(LinkState.InProgress) }),
+  z.object({
+    state: z.literal(LinkState.Linked),
+    number: textSchema,
+    deviceId: z.number().int(),
+    profileName: textSchema.nullable(),
+  }),
+]);
+
+export type PluginAccountStatus = z.infer<typeof pluginAccountStatusSchema>;
+
 export type PluginSurface = Readonly<{
   pluginId: string;
   slot: PluginSlot;

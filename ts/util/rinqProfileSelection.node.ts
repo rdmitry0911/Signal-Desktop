@@ -7,13 +7,15 @@
 //   <base>/multi-profile/runtime/default_profile   pointer to the mounted profile
 //   <base>/multi-profile/profiles/<id>/data        userData of any other profile
 //
-// Without a plugin that may switch profiles, or without a pointer, the result
-// is always <base>, exactly as upstream. Only generic mechanics live here.
+// Without a pointer the result is always <base>, exactly as upstream. Only a
+// plugin writes the pointer, but it stays valid when the plugin is gone. Only
+// generic mechanics live here.
 
 import {
   existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
   renameSync,
@@ -26,7 +28,7 @@ import { dirname, join } from 'node:path';
 /** The data directory that existed before profiles did. Never moved or deleted. */
 export const PRIMARY_PROFILE_ID = 'default';
 
-const SWITCH_CAPABILITY = 'signal/setDefaultProfile';
+const NEW_PROFILE_PREFIX = '.new-'; // not a valid id, so never listed
 
 let baseUserDataPath: string | undefined;
 let mountedProfileId = PRIMARY_PROFILE_ID;
@@ -92,6 +94,62 @@ export function writeFileAtomic(path: string, content: string): void {
   }
 }
 
+export type ProfileConfig = { [key: string]: string | boolean };
+
+function getConfigPath(root: string, id: string): string {
+  return join(getProfileDir(root, id), 'config.json');
+}
+
+/** Metadata for display. A damaged or missing file reads as empty. */
+export function readProfileConfig(root: string, id: string): ProfileConfig {
+  try {
+    const value = JSON.parse(readFileSync(getConfigPath(root, id), 'utf8'));
+    return value != null && typeof value === 'object' ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+export function updateProfileConfig(
+  root: string,
+  id: string,
+  changes: ProfileConfig
+): void {
+  const config = { ...readProfileConfig(root, id), ...changes };
+  writeFileAtomic(getConfigPath(root, id), JSON.stringify(config));
+}
+
+/**
+ * Adds an empty profile. It appears with its metadata in one step, so a crash
+ * leaves either a complete profile or none. Throws on an unsafe or used id.
+ */
+export function createProfile(
+  root: string,
+  id: string,
+  config: ProfileConfig
+): void {
+  const target = getProfileDir(root, id);
+  const profiles = dirname(target);
+  mkdirSync(profiles, { recursive: true, mode: 0o700 });
+  if (!lstatSync(profiles).isDirectory()) {
+    throw new Error('profiles is not a directory');
+  }
+  for (const name of readdirSync(profiles)) {
+    if (name.startsWith(NEW_PROFILE_PREFIX)) {
+      rmSync(join(profiles, name), { recursive: true });
+    }
+  }
+  if (
+    id === PRIMARY_PROFILE_ID ||
+    lstatSync(target, { throwIfNoEntry: false }) != null
+  ) {
+    throw new Error('profile exists');
+  }
+  const tmp = mkdtempSync(join(profiles, NEW_PROFILE_PREFIX));
+  writeFileAtomic(join(tmp, 'config.json'), JSON.stringify(config));
+  renameSync(tmp, target);
+}
+
 export function writePointer(root: string, id: string): void {
   if (!profileExists(root, id)) {
     throw new Error('unknown profile');
@@ -147,36 +205,11 @@ export function beginRemount(root: string): void {
   writeRemount(root, { ...remount, state: 'started' });
 }
 
-/** Is a plugin installed that asks for the right to switch profiles? */
-export function hasProfilePlugin(pluginRoots: ReadonlyArray<string>): boolean {
-  return pluginRoots.some(root => {
-    if (!existsSync(root)) {
-      return false;
-    }
-    return readdirSync(root).some(name => {
-      try {
-        const manifest = JSON.parse(
-          readFileSync(join(root, name, 'signal_plugin.json'), 'utf8')
-        );
-        return Object.hasOwn(manifest.requests ?? {}, SWITCH_CAPABILITY);
-      } catch {
-        return false;
-      }
-    });
-  });
-}
-
 export type SelectedProfile = Readonly<{ id: string; userDataPath: string }>;
 
-/** False without a plugin or a pointer: then nothing differs from upstream. */
-export function usesProfiles(
-  base: string,
-  pluginRoots: ReadonlyArray<string>
-): boolean {
-  return (
-    existsSync(getPointerPath(getProfilesRoot(base))) &&
-    hasProfilePlugin(pluginRoots)
-  );
+/** False until a plugin has switched for the first time. */
+export function usesProfiles(base: string): boolean {
+  return existsSync(getPointerPath(getProfilesRoot(base)));
 }
 
 export function selectProfile(base: string): SelectedProfile {

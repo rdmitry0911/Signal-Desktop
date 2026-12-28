@@ -25,6 +25,7 @@ import type { WindowsNotificationData } from './services/notifications.preload.j
 import type { QueryStatsOptions } from './sql/main.main.js';
 import type { SocketStatuses } from './textsecure/SocketManager.preload.js';
 import type {
+  PluginAccountStatus,
   PluginActionRequest,
   PluginActionResult,
   PluginRenderResult,
@@ -58,6 +59,8 @@ export type IPCType = {
     render: (request: PluginSurfaceRequest) => Promise<PluginRenderResult>;
     runAction: (request: PluginActionRequest) => Promise<PluginActionResult>;
     onChanged: (callback: () => void) => () => void;
+    reportAccount: (status: PluginAccountStatus) => Promise<void>;
+    onStartLinking: (callback: () => void) => () => void;
   };
   readyForUpdates: () => void;
   removeSetupMenuItems: () => unknown;

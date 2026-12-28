@@ -11,6 +11,7 @@ import { missingCaseError } from '../util/missingCaseError.std.js';
 import { type AppStateType, AppViewType } from '../state/ducks/app.preload.js';
 import { SmartInstallScreen } from '../state/smart/InstallScreen.preload.js';
 import { StandaloneRegistration } from './StandaloneRegistration.dom.js';
+import { SmartPluginAccountReporter } from '../state/smart/PluginAccountReporter.preload.js';
 import { SmartPluginLauncher } from '../state/smart/PluginSurfaces.preload.js';
 import { usePageVisibility } from '../hooks/usePageVisibility.dom.js';
 
@@ -150,6 +151,7 @@ export function App({
       })}
     >
       {contents}
+      <SmartPluginAccountReporter />
       {renderGlobalModalContainer()}
       {renderCallManager()}
       {renderLightbox()}

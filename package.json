@@ -426,6 +426,15 @@
     "appId": "org.whispersystems.signal-desktop",
     "nativeRebuilder": "parallel",
     "mac": {
+      "files": [
+        {
+          "filter": [
+            "node_modules/@signalapp/sqlcipher/prebuilds/darwin-${arch}/*.node",
+            "node_modules/@signalapp/libsignal-client/prebuilds/darwin-${arch}/*.node",
+            "node_modules/@signalapp/ringrtc/build/darwin/*${arch}*.node"
+          ]
+        }
+      ],
       "artifactName": "${name}-mac-${arch}-${version}.${ext}",
       "category": "public.app-category.social-networking",
       "darkModeSupport": true,
@@ -490,6 +499,16 @@
       }
     },
     "win": {
+      "files": [
+        {
+          "filter": [
+            "node_modules/@signalapp/sqlcipher/prebuilds/win32-${arch}/*.node",
+            "node_modules/@signalapp/libsignal-client/prebuilds/win32-${arch}/*.node",
+            "node_modules/@signalapp/ringrtc/build/win32/*${arch}*.node",
+            "node_modules/@indutny/simple-windows-notifications/prebuilds/win32-${arch}/*.node"
+          ]
+        }
+      ],
       "signtoolOptions": {
         "certificateSubjectName": "Signal Messenger, LLC",
         "certificateSha1": "8D5E3CD800736C5E1FE459A1F5AA48287D4F6EC6",
@@ -538,6 +557,15 @@
       }
     },
     "linux": {
+      "files": [
+        {
+          "filter": [
+            "node_modules/@signalapp/sqlcipher/prebuilds/linux-${arch}/*.node",
+            "node_modules/@signalapp/libsignal-client/prebuilds/linux-${arch}/*.node",
+            "node_modules/@signalapp/ringrtc/build/linux/*${arch}*.node"
+          ]
+        }
+      ],
       "executableName": "signal-desktop",
       "category": "Network;InstantMessaging;Chat",
       "desktop": {
@@ -690,14 +718,10 @@
       "node_modules/socks/build/common/*.js",
       "node_modules/socks/build/client/*.js",
       "node_modules/smart-buffer/build/*.js",
-      "node_modules/@signalapp/sqlcipher/prebuilds/${platform}-${arch}/*.node",
-      "node_modules/@signalapp/libsignal-client/prebuilds/${platform}-${arch}/*.node",
       "!node_modules/@signalapp/ringrtc/scripts/*",
-      "node_modules/@signalapp/ringrtc/build/${platform}/*${arch}*.node",
       "node_modules/@signalapp/windows-ucv/build/Release/*.node",
       "node_modules/@signalapp/mute-state-change/build/Release/*.node",
       "node_modules/@signalapp/mute-state-change/build/Release/*.mm",
-      "node_modules/@indutny/simple-windows-notifications/prebuilds/${platform}-${arch}/*.node",
       "node_modules/@indutny/mac-screen-share/build/Release/*.node",
       "node_modules/fs-xattr/build/Release/*.node",
       "!node_modules/@indutny/simple-windows-notifications/*.cpp",

@@ -13,8 +13,11 @@ import { join } from 'node:path';
 import { createLogger } from '../ts/logging/log.std.js';
 import * as Errors from '../ts/types/errors.std.js';
 import {
+  LinkState,
+  pluginAccountStatusSchema,
   pluginActionRequestSchema,
   pluginSurfaceRequestSchema,
+  type PluginAccountStatus,
 } from '../ts/types/PluginSurface.std.js';
 import { appRelaunch } from '../ts/util/relaunch.main.js';
 import {
@@ -22,10 +25,13 @@ import {
   getBaseUserDataPath,
   getMountedProfileId,
   getProfilesRoot,
+  readProfileConfig,
   readRemount,
   selectProfile,
+  updateProfileConfig,
   writeRemount,
 } from '../ts/util/rinqProfileSelection.node.js';
+import { PluginAccount } from './PluginAccount.main.js';
 import { PluginAuditLog } from './PluginAuditLog.main.js';
 import { discoverPlugins } from './PluginDiscovery.main.js';
 import { PluginLifecycle } from './PluginLifecycle.main.js';
@@ -40,7 +46,18 @@ const RELAUNCH_DELAY_MS = 200;
 
 type OnMounted = () => void;
 
+function sendToWindows(channel: string): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    window.webContents.send(channel);
+  }
+}
+
+const account = new PluginAccount({
+  startLinking: () => sendToWindows('plugins:start-linking'),
+});
+
 let lifecycle: PluginLifecycle | undefined;
+let onAccountChanged: (status: PluginAccountStatus) => void = () => undefined;
 
 ipcMain.handle('plugins:get-surfaces', () => lifecycle?.getSurfaces() ?? []);
 ipcMain.handle('plugins:render', (_event, request: unknown) => {
@@ -49,15 +66,19 @@ ipcMain.handle('plugins:render', (_event, request: unknown) => {
 ipcMain.handle('plugins:action', (_event, request: unknown) => {
   return lifecycle?.runSurfaceAction(pluginActionRequestSchema.parse(request));
 });
+ipcMain.handle('plugins:account-status', (_event, value: unknown) => {
+  const status = pluginAccountStatusSchema.parse(value);
+  account.update(status);
+  onAccountChanged(status);
+});
 
-async function start(): Promise<OnMounted> {
+async function start(base: string): Promise<OnMounted> {
+  const root = getProfilesRoot(base);
   const plugins = await discoverPlugins();
   if (plugins.length === 0) {
-    return () => undefined;
+    return () => clearRemount(root);
   }
 
-  const base = getBaseUserDataPath() ?? app.getPath('userData');
-  const root = getProfilesRoot(base);
   const mountedProfileId = getMountedProfileId();
 
   // Plugins read their own per-profile files below this directory.
@@ -93,6 +114,7 @@ async function start(): Promise<OnMounted> {
     signalHandlers: createProfileHandlers({
       root,
       mountedProfileId,
+      account,
       audit,
       relaunch: () => {
         setTimeout(() => {
@@ -104,13 +126,28 @@ async function start(): Promise<OnMounted> {
       onAlreadyMounted: reason =>
         sendRemountComplete(mountedProfileId, true, reason),
     }),
-    onSurfacesChanged: () => {
-      for (const window of BrowserWindow.getAllWindows()) {
-        window.webContents.send('plugins:changed');
-      }
-    },
+    onSurfacesChanged: () => sendToWindows('plugins:changed'),
   });
   lifecycle = host;
+  onAccountChanged = status => {
+    const isLinked = status.state === LinkState.Linked;
+    const { linked } = readProfileConfig(root, mountedProfileId);
+    if (linked !== isLinked) {
+      updateProfileConfig(root, mountedProfileId, { linked: isLinked });
+    }
+    // `linked` is on disk, so this also works after a crash during linking. It is
+    // not false for an account that was linked before the plugin was installed.
+    if (isLinked && linked === false) {
+      audit(`plugin/onDeviceLinked profile_id=${mountedProfileId}`);
+      host.notifyAllPlugins('plugin/onDeviceLinked', {
+        account_id: mountedProfileId,
+        device_id: status.deviceId,
+        user_number: status.number,
+        status: 'linked',
+      });
+    }
+    sendToWindows('plugins:changed');
+  };
   powerMonitor.on('suspend', () => host.suspend());
   powerMonitor.on('resume', () => host.resume());
   await host.startAll(plugins);
@@ -147,10 +184,11 @@ async function start(): Promise<OnMounted> {
  * the returned function when the database is open.
  */
 export async function setupRinqPluginHost(): Promise<OnMounted> {
+  const base = getBaseUserDataPath() ?? app.getPath('userData');
   try {
-    return await start();
+    return await start(base);
   } catch (error) {
     log.warn('plugin host setup failed', Errors.toLogFormat(error));
-    return () => undefined;
+    return () => clearRemount(getProfilesRoot(base));
   }
 }

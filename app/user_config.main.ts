@@ -41,15 +41,13 @@ if (userData !== undefined) {
   app.setPath('userData', userData);
 }
 
-// A plugin may have selected another profile. Everything below, and the rest of
-// the app, only sees the data directory of that one profile.
+// A plugin may have selected another profile, which stays selected without it.
+// Everything below, and the rest of the app, only sees the data directory of that
+// one profile.
 const baseUserData = app.getPath('userData');
 setMountedProfile(baseUserData, PRIMARY_PROFILE_ID);
 if (
-  usesProfiles(baseUserData, [
-    join(app.getAppPath(), 'plugins'),
-    join(baseUserData, 'plugins'),
-  ]) &&
+  usesProfiles(baseUserData) &&
   // Take the lock while still in the shared directory, so that there is one
   // running instance for all profiles. `main` asks again: it then keeps this
   // lock, or quits if we did not get it.

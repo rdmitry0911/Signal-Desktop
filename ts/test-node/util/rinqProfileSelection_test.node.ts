@@ -16,10 +16,13 @@ import { join } from 'node:path';
 
 import {
   beginRemount,
+  createProfile,
   getProfileDir,
   getProfilesRoot,
   isValidProfileId,
+  profileExists,
   readPointer,
+  readProfileConfig,
   readRemount,
   selectProfile,
   usesProfiles,
@@ -30,12 +33,10 @@ import {
 describe('rinqProfileSelection', () => {
   let base: string;
   let root: string;
-  let plugins: string;
 
   beforeEach(() => {
     base = mkdtempSync(join(tmpdir(), 'rinq-profiles-'));
     root = getProfilesRoot(base);
-    plugins = join(base, 'plugins');
     mkdirSync(join(root, 'profiles', 'B'), { recursive: true });
     mkdirSync(join(root, 'runtime'));
   });
@@ -46,14 +47,6 @@ describe('rinqProfileSelection', () => {
 
   function setPointer(content: string): void {
     writeFileSync(join(root, 'runtime', 'default_profile'), content);
-  }
-
-  function installPlugin(requests: object): void {
-    mkdirSync(join(plugins, 'example'), { recursive: true });
-    writeFileSync(
-      join(plugins, 'example', 'signal_plugin.json'),
-      JSON.stringify({ requests })
-    );
   }
 
   it('accepts only ids that are one plain path segment', () => {
@@ -81,13 +74,28 @@ describe('rinqProfileSelection', () => {
     }
   });
 
-  it('ignores the pointer unless a plugin may switch profiles', () => {
+  it('is not used until there is a pointer', () => {
+    assert.isFalse(usesProfiles(base));
     setPointer('B');
-    assert.isFalse(usesProfiles(base, [plugins]));
-    installPlugin({ 'signal/listProfiles': {} });
-    assert.isFalse(usesProfiles(base, [plugins]));
-    installPlugin({ 'signal/setDefaultProfile': {} });
-    assert.isTrue(usesProfiles(base, [plugins]));
+    assert.isTrue(usesProfiles(base));
+  });
+
+  it('adds a complete profile and refuses unsafe or used ids', () => {
+    const profiles = join(root, 'profiles');
+    symlinkSync(tmpdir(), join(profiles, 'link'));
+    mkdirSync(join(profiles, '.new-crashed'));
+    createProfile(root, 'C', { display_name: 'New', linked: false });
+    assert.isTrue(profileExists(root, 'C'));
+    assert.deepEqual(readProfileConfig(root, 'C'), {
+      display_name: 'New',
+      linked: false,
+    });
+    assert.deepEqual(readdirSync(join(profiles, 'C')), ['config.json']);
+    for (const id of ['default', 'B', 'C', 'link', '../x', '.new-x', '']) {
+      // eslint-disable-next-line no-loop-func
+      assert.throws(() => createProfile(root, id, {}));
+    }
+    assert.deepEqual(readdirSync(profiles).sort(), ['B', 'C', 'link']);
   });
 
   it('selects the data directory of the profile in the pointer', () => {

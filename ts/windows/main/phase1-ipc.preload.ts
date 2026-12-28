@@ -137,6 +137,14 @@ const IPC: IPCType = {
         ipc.off('plugins:changed', listener);
       };
     },
+    reportAccount: status => ipc.invoke('plugins:account-status', status),
+    onStartLinking: callback => {
+      const listener = () => callback();
+      ipc.on('plugins:start-linking', listener);
+      return () => {
+        ipc.off('plugins:start-linking', listener);
+      };
+    },
   },
   readyForUpdates: () => ipc.send('ready-for-updates'),
   removeSetupMenuItems: () => ipc.send('remove-setup-menu-items'),
