@@ -173,6 +173,7 @@ export class BackupsService {
     | undefined;
 
   #localBackupSnapshotDir: string | undefined;
+  #isStagedByPlugin = false;
 
   public readonly credentials = new BackupCredentials();
   public readonly api = new BackupAPI(this.credentials);
@@ -346,8 +347,12 @@ export class BackupsService {
     backupsBaseDir: string;
     abortSignal: AbortSignal;
     onProgress: OnProgressCallback;
+    isFromPlugin?: boolean;
   }): Promise<LocalBackupExportResultType> {
-    strictAssert(isLocalBackupsEnabled(), 'Local backups must be enabled');
+    strictAssert(
+      options.isFromPlugin || isLocalBackupsEnabled(),
+      'Local backups must be enabled'
+    );
     const fnLog = log.child('exportLocalBackup');
     fnLog.info('starting...');
 
@@ -532,14 +537,18 @@ export class BackupsService {
   }
 
   public async stageLocalBackupForImport(
-    snapshotDir: string
+    snapshotDir: string,
+    { isFromPlugin = false }: { isFromPlugin?: boolean } = {}
   ): Promise<ValidateLocalBackupStructureResultType> {
     const result = await validateLocalBackupStructure(snapshotDir);
     const { success, error } = result;
     if (success) {
       this.#localBackupSnapshotDir = snapshotDir;
+      this.#isStagedByPlugin = isFromPlugin;
 
-      if (!isTestOrMockEnvironment()) {
+      if (isFromPlugin) {
+        window.reduxActions.installer.startInstaller();
+      } else if (!isTestOrMockEnvironment()) {
         // Regenerate QR code without link & sync option
         window.reduxActions.installer.startInstaller();
 
@@ -554,10 +563,12 @@ export class BackupsService {
       );
     } else {
       this.#localBackupSnapshotDir = undefined;
-      // eslint-disable-next-line no-alert
-      window.alert(
-        'Invalid backup snapshot directory; make sure you choose a snapshot directory (e.g. `signal-backup-2026-01-01-12-00-00`)'
-      );
+      if (!isFromPlugin) {
+        // eslint-disable-next-line no-alert
+        window.alert(
+          'Invalid backup snapshot directory; make sure you choose a snapshot directory (e.g. `signal-backup-2026-01-01-12-00-00`)'
+        );
+      }
       log.info(
         `stageLocalBackupForImport: Invalid snapshot ${snapshotDir}. Error: ${error}.`
       );
@@ -566,14 +577,33 @@ export class BackupsService {
   }
 
   public isLocalBackupStaged(): boolean {
-    return Boolean(this.#localBackupSnapshotDir);
+    return (
+      this.#localBackupSnapshotDir != null &&
+      (this.#isStagedByPlugin || isLocalBackupsEnabled())
+    );
   }
 
-  public async importLocalBackup(): Promise<void> {
+  /** Returns false if the backup of a plugin belongs to another account. */
+  public async importLocalBackup(): Promise<boolean> {
     strictAssert(
       this.#localBackupSnapshotDir,
       'importLocalBackup: Staged backup is required, use stageLocalBackupForImport()'
     );
+
+    if (this.#isStagedByPlugin) {
+      // Before anything is written: a failed import would stop the linking.
+      try {
+        await verifyLocalBackupMetadata({
+          snapshotDir: this.#localBackupSnapshotDir,
+          backupId: getBackupId(),
+          metadataKey: getLocalBackupMetadataKey(),
+        });
+      } catch (error) {
+        log.warn('importLocalBackup: refused', Errors.toLogFormat(error));
+        this.#localBackupSnapshotDir = undefined;
+        return false;
+      }
+    }
 
     log.info(`importLocalBackup: Importing ${this.#localBackupSnapshotDir}`);
 
@@ -592,6 +622,7 @@ export class BackupsService {
     this.#localBackupSnapshotDir = undefined;
 
     log.info('importLocalBackup: Done');
+    return true;
   }
 
   // Test harness

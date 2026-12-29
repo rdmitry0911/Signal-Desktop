@@ -8,16 +8,20 @@
 // Reference doc: Signal-plugin/docs/rinq-desktop-plugin-runtime-contract.md.
 
 import { BrowserWindow, app, ipcMain, powerMonitor } from 'electron';
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
 import { createLogger } from '../ts/logging/log.std.js';
 import * as Errors from '../ts/types/errors.std.js';
 import {
   LinkState,
+  pluginBackupResultSchema,
   pluginAccountStatusSchema,
   pluginActionRequestSchema,
   pluginSurfaceRequestSchema,
   type PluginAccountStatus,
+  type PluginBackupRequest,
+  type PluginBackupResult,
 } from '../ts/types/PluginSurface.std.js';
 import { appRelaunch } from '../ts/util/relaunch.main.js';
 import {
@@ -35,6 +39,7 @@ import { PluginAccount } from './PluginAccount.main.js';
 import { PluginAuditLog } from './PluginAuditLog.main.js';
 import { discoverPlugins } from './PluginDiscovery.main.js';
 import { PluginLifecycle } from './PluginLifecycle.main.js';
+import { createBackupHandlers } from './pluginBackupHandlers.main.js';
 import { createProfileHandlers } from './rinqProfileHandlers.main.js';
 
 const log = createLogger('setupRinqPluginHost');
@@ -46,9 +51,9 @@ const RELAUNCH_DELAY_MS = 200;
 
 type OnMounted = () => void;
 
-function sendToWindows(channel: string): void {
+function sendToWindows(channel: string, ...args: Array<unknown>): void {
   for (const window of BrowserWindow.getAllWindows()) {
-    window.webContents.send(channel);
+    window.webContents.send(channel, ...args);
   }
 }
 
@@ -71,6 +76,19 @@ ipcMain.handle('plugins:account-status', (_event, value: unknown) => {
   account.update(status);
   onAccountChanged(status);
 });
+
+const backupRequests = new Map<string, (result: PluginBackupResult) => void>();
+ipcMain.handle('plugins:backup-result', (_event, id: string, value) => {
+  backupRequests.get(id)?.(pluginBackupResultSchema.parse(value));
+  backupRequests.delete(id);
+});
+function askWindow(request: PluginBackupRequest): Promise<PluginBackupResult> {
+  return new Promise(resolve => {
+    const id = randomUUID();
+    backupRequests.set(id, resolve);
+    sendToWindows('plugins:backup-request', id, request);
+  });
+}
 
 async function start(base: string): Promise<OnMounted> {
   const root = getProfilesRoot(base);
@@ -111,21 +129,32 @@ async function start(base: string): Promise<OnMounted> {
 
   const host = new PluginLifecycle({
     audit: auditLog,
-    signalHandlers: createProfileHandlers({
-      root,
-      mountedProfileId,
-      account,
-      audit,
-      relaunch: () => {
-        setTimeout(() => {
-          audit(`relaunch to change the profile, mounted=${mountedProfileId}`);
-          appRelaunch();
-          app.quit();
-        }, RELAUNCH_DELAY_MS);
-      },
-      onAlreadyMounted: reason =>
-        sendRemountComplete(mountedProfileId, true, reason),
-    }),
+    signalHandlers: {
+      ...createBackupHandlers({
+        account,
+        askWindow,
+        getPluginName: id =>
+          plugins.find(({ manifest }) => manifest.plugin.id === id)?.manifest
+            .plugin.name ?? id,
+      }),
+      ...createProfileHandlers({
+        root,
+        mountedProfileId,
+        account,
+        audit,
+        relaunch: () => {
+          setTimeout(() => {
+            audit(
+              `relaunch to change the profile, mounted=${mountedProfileId}`
+            );
+            appRelaunch();
+            app.quit();
+          }, RELAUNCH_DELAY_MS);
+        },
+        onAlreadyMounted: reason =>
+          sendRemountComplete(mountedProfileId, true, reason),
+      }),
+    },
     onSurfacesChanged: () => sendToWindows('plugins:changed'),
   });
   lifecycle = host;

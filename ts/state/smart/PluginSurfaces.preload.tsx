@@ -110,37 +110,52 @@ export const SmartPluginTab = memo(function SmartPluginTab({
 });
 
 /**
- * Keeps plugins reachable while this app is not linked and there are no tabs,
- * for example to leave a profile that was opened by mistake.
+ * Keeps plugins reachable while this app is not linked and there are no tabs and
+ * no settings, for example to leave a profile that was opened by mistake.
  */
 export const SmartPluginLauncher = memo(function SmartPluginLauncher() {
-  const surfaces = usePluginSurfaces(PluginSlot.NavigationTab);
-  const [isOpen, setIsOpen] = useState(false);
+  const tabs = usePluginSurfaces(PluginSlot.NavigationTab);
+  const settings = usePluginSurfaces(PluginSlot.SettingsPage);
+  // The settings only of plugins that have no tab, one button for each plugin.
+  const surfaces = [
+    ...tabs,
+    ...settings.filter(
+      ({ pluginId }) => !tabs.some(tab => tab.pluginId === pluginId)
+    ),
+  ];
+  const [openId, setOpenId] = useState<string | null>(null);
   if (surfaces.length === 0) {
     return null;
   }
+  const open = surfaces.find(({ pluginId }) => pluginId === openId);
   return (
     <div
       className={tw(
         'fixed start-6 bottom-6 z-10 flex max-h-3/4 max-w-160 flex-col items-start gap-2'
       )}
     >
-      {isOpen && (
+      {open && (
         <div
+          key={openId}
           className={tw(
             'min-w-100 overflow-y-auto rounded-2xl border border-border-primary bg-background-primary'
           )}
         >
-          <SmartPluginPanels surfaces={surfaces} />
+          <SmartPluginPanels surfaces={[open]} />
         </div>
       )}
-      <AxoButton.Root
-        variant="secondary"
-        size="md"
-        onClick={() => setIsOpen(value => !value)}
-      >
-        {surfaces.map(({ title }) => title).join(', ')}
-      </AxoButton.Root>
+      <div className={tw('flex gap-2')}>
+        {surfaces.map(({ pluginId, title }) => (
+          <AxoButton.Root
+            key={pluginId}
+            variant="secondary"
+            size="md"
+            onClick={() => setOpenId(id => (id === pluginId ? null : pluginId))}
+          >
+            {title}
+          </AxoButton.Root>
+        ))}
+      </div>
     </div>
   );
 });

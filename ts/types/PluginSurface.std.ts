@@ -222,6 +222,23 @@ export type PluginActionRequest = z.infer<typeof pluginActionRequestSchema>;
 
 /** `reason` is text from the plugin, null when it gave none. */
 export type PluginFailure = Readonly<{ ok: false; reason: string | null }>;
+/** What a plugin asked the window to do with a backup. */
+export type PluginBackupRequest = Readonly<{
+  type: 'export' | 'import';
+  directory: string;
+  pluginName: string;
+}>;
+
+export const pluginBackupResultSchema = z.discriminatedUnion('ok', [
+  z.object({
+    ok: z.literal(true),
+    value: z.record(z.string(), z.union([z.string(), z.boolean()])),
+  }),
+  z.object({ ok: z.literal(false), error: z.string() }),
+]);
+
+export type PluginBackupResult = z.infer<typeof pluginBackupResultSchema>;
+
 export type PluginRenderResult =
   | Readonly<{ ok: true; ui: PluginUi }>
   | PluginFailure;

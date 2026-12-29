@@ -487,6 +487,26 @@
     "messageformat": "The plugin did not give a valid answer.",
     "description": "Shown in place of the content of an installed plugin when the plugin failed without giving a reason"
   },
+  "icu:PluginBackup__title": {
+    "messageformat": "Create a backup of this account?",
+    "description": "Title of a dialog shown when an installed plugin asks for a backup of all messages"
+  },
+  "icu:PluginBackup__body": {
+    "messageformat": "{plugin} will get all your messages and the key that opens the backup. Continue only if you have just started a backup there.",
+    "description": "Text of a dialog shown when an installed plugin asks for a backup of all messages. plugin is the name of the plugin"
+  },
+  "icu:PluginBackup__confirm": {
+    "messageformat": "Create backup",
+    "description": "Button that allows an installed plugin to get a backup of all messages"
+  },
+  "icu:PluginBackup__not-imported-title": {
+    "messageformat": "The backup was not imported",
+    "description": "Title of a message shown while linking, after a plugin gave a backup that cannot be used"
+  },
+  "icu:PluginBackup__not-imported-body": {
+    "messageformat": "It belongs to another account. This device is linked without the old messages.",
+    "description": "Text of a message shown while linking, after a plugin gave a backup of another account"
+  },
   "icu:PluginPanel__retry": {
     "messageformat": "Try again",
     "description": "Button to ask a plugin for its content again after it failed"

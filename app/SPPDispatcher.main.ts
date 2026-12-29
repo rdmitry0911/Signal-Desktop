@@ -116,6 +116,7 @@ export class SPPDispatcher {
   #audit: PluginAuditLog;
   #signalHandlers: SignalHandlerMap;
   #isolationMode: string;
+  #onUiUpdated: () => void;
   #nextHostRequestId = 1;
   #pendingHostRequests = new Map<
     number | string,
@@ -132,6 +133,8 @@ export class SPPDispatcher {
     audit: PluginAuditLog;
     signalHandlers: SignalHandlerMap;
     isolationMode: string;
+    /** The plugin has something new to show; its surfaces render again. */
+    onUiUpdated?: () => void;
   }) {
     this.#pluginId = args.pluginId;
     this.#port = args.port;
@@ -139,6 +142,7 @@ export class SPPDispatcher {
     this.#audit = args.audit;
     this.#signalHandlers = args.signalHandlers;
     this.#isolationMode = args.isolationMode;
+    this.#onUiUpdated = args.onUiUpdated ?? (() => undefined);
 
     this.#port.on('message', event => this.#onIncoming(event.data));
     this.#port.start();
@@ -207,6 +211,10 @@ export class SPPDispatcher {
       } else {
         pending.resolve(msg.result ?? null);
       }
+      return;
+    }
+    if ((msg as { method?: unknown } | null)?.method === 'plugin/uiUpdated') {
+      this.#onUiUpdated();
       return;
     }
     if (!isRequest(msg)) {

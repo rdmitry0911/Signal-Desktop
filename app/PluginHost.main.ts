@@ -27,10 +27,11 @@ import { basename, join } from 'node:path';
 
 import { createLogger } from '../ts/logging/log.std.js';
 import type { DiscoveredPlugin } from './PluginDiscovery.main.js';
+import { spawnNativePlugin } from './PluginProcess.main.js';
 
 const log = createLogger('PluginHost');
 
-export type IsolationMode = 'utility' | 'sandboxed-renderer';
+export type IsolationMode = 'utility' | 'sandboxed-renderer' | 'process';
 
 // Closure rinq-desktop-plugin-user-install-esm U6 / C-ESM-INTEGRITY:
 // SHA-256 delivery-integrity gate. When the plugin directory contains a
@@ -50,7 +51,10 @@ export type IntegrityResult =
   | { ok: true; source: 'checksum_match' | 'no_checksum_file'; sha256?: string }
   | { ok: false; reason: string; detail: string };
 
-export function verifyPluginIntegrity(pluginDir: string, entrypoint: string): IntegrityResult {
+export function verifyPluginIntegrity(
+  pluginDir: string,
+  entrypoint: string
+): IntegrityResult {
   const sumsPath = join(pluginDir, 'sha256sums.txt');
   if (!existsSync(sumsPath)) {
     return { ok: true, source: 'no_checksum_file' };
@@ -124,20 +128,22 @@ export type PluginRuntime = Readonly<{
   onExit(cb: (code: number | null) => void): void;
 }>;
 
-function platformInProcessModule(
-  plugin: DiscoveredPlugin,
-): string | undefined {
-  const desktop = plugin.manifest.transport?.desktop;
-  if (!desktop) {
-    return undefined;
+function getPlatformTransport({ manifest }: DiscoveredPlugin) {
+  const desktop = manifest.transport?.desktop;
+  switch (process.platform) {
+    case 'linux':
+      return desktop?.linux;
+    case 'darwin':
+      return desktop?.macos;
+    default:
+      return undefined;
   }
-  if (process.platform === 'linux') {
-    return desktop.linux?.in_process_module;
-  }
-  if (process.platform === 'darwin') {
-    return desktop.macos?.in_process_module;
-  }
-  return undefined;
+}
+
+/** The file that runs, relative to the plugin directory. */
+export function getEntrypoint(plugin: DiscoveredPlugin): string | undefined {
+  const transport = getPlatformTransport(plugin);
+  return transport?.in_process_module ?? transport?.command;
 }
 
 /**
@@ -148,13 +154,17 @@ function platformInProcessModule(
  */
 export async function spawnPlugin(
   plugin: DiscoveredPlugin,
-  initMessage: unknown = {},
+  initMessage: unknown = {}
 ): Promise<PluginRuntime | null> {
-  const entrypoint = platformInProcessModule(plugin);
+  const transport = getPlatformTransport(plugin);
+  const entrypoint = transport?.in_process_module;
+  if (!entrypoint && transport?.command) {
+    return spawnNativePlugin(plugin, transport.command, transport.args ?? []);
+  }
   if (!entrypoint) {
     log.warn(
-      `plugin ${plugin.manifest.plugin.id} declares no in_process_module ` +
-      `for ${process.platform}; skipping`,
+      `plugin ${plugin.manifest.plugin.id} declares no in_process_module or command ` +
+        `for ${process.platform}; skipping`
     );
     return null;
   }
@@ -170,7 +180,7 @@ export async function spawnPlugin(
 function spawnUtility(
   plugin: DiscoveredPlugin,
   entrypoint: string,
-  initMessage: unknown,
+  initMessage: unknown
 ): PluginRuntime {
   const child: UtilityProcess = utilityProcess.fork(entrypoint, [], {
     serviceName: plugin.manifest.plugin.id,
@@ -184,17 +194,21 @@ function spawnUtility(
 
   // pipe stdout/stderr into the host log for diagnostics.
   child.stdout?.on('data', (b: Buffer) =>
-    log.info(`[plugin ${plugin.manifest.plugin.id}] ${b.toString().trimEnd()}`),
+    log.info(`[plugin ${plugin.manifest.plugin.id}] ${b.toString().trimEnd()}`)
   );
   child.stderr?.on('data', (b: Buffer) =>
-    log.warn(`[plugin ${plugin.manifest.plugin.id}] ${b.toString().trimEnd()}`),
+    log.warn(`[plugin ${plugin.manifest.plugin.id}] ${b.toString().trimEnd()}`)
   );
 
   const exitCallbacks: Array<(code: number | null) => void> = [];
-  child.on('exit', (code) => {
+  child.on('exit', code => {
     log.info(`plugin ${plugin.manifest.plugin.id} exited code=${code}`);
     for (const cb of exitCallbacks) {
-      try { cb(code ?? null); } catch (err) { log.warn(String(err)); }
+      try {
+        cb(code ?? null);
+      } catch (err) {
+        log.warn(String(err));
+      }
     }
   });
 
@@ -204,16 +218,22 @@ function spawnUtility(
     isolationMode: 'utility',
     hostPort: channel.port1,
     dispose: () => {
-      try { child.kill(); } catch (err) { log.warn(String(err)); }
+      try {
+        child.kill();
+      } catch (err) {
+        log.warn(String(err));
+      }
     },
-    onExit: (cb) => { exitCallbacks.push(cb); },
+    onExit: cb => {
+      exitCallbacks.push(cb);
+    },
   };
 }
 
 function spawnSandboxedRenderer(
   plugin: DiscoveredPlugin,
   entrypoint: string,
-  initMessage: unknown,
+  initMessage: unknown
 ): PluginRuntime {
   // Offscreen sandboxed BrowserWindow with a strict preload that exposes
   // ONLY the SPP bridge. No node integration, context-isolated, no remote.
@@ -236,18 +256,27 @@ function spawnSandboxedRenderer(
   // Send the plugin-side port to the renderer; the preload exposes it via
   // contextBridge to the loaded module.
   win.webContents.once('did-finish-load', () => {
-    win.webContents.postMessage('signal-spp-port', initMessage, [channel.port2]);
+    win.webContents.postMessage('signal-spp-port', initMessage, [
+      channel.port2,
+    ]);
   });
   // Minimal data URL host page that imports the plugin entrypoint.
-  const html = `<!doctype html><meta charset="utf-8">` +
+  const html =
+    `<!doctype html><meta charset="utf-8">` +
     `<script type="module" src="file://${entrypoint}"></script>`;
-  win.loadURL('data:text/html;base64,' + Buffer.from(html, 'utf8').toString('base64'));
+  win.loadURL(
+    'data:text/html;base64,' + Buffer.from(html, 'utf8').toString('base64')
+  );
 
   const exitCallbacks: Array<(code: number | null) => void> = [];
   win.on('closed', () => {
     log.info(`plugin ${plugin.manifest.plugin.id} (renderer) closed`);
     for (const cb of exitCallbacks) {
-      try { cb(null); } catch (err) { log.warn(String(err)); }
+      try {
+        cb(null);
+      } catch (err) {
+        log.warn(String(err));
+      }
     }
   });
 
@@ -256,7 +285,13 @@ function spawnSandboxedRenderer(
     origin: plugin.origin,
     isolationMode: 'sandboxed-renderer',
     hostPort: channel.port1,
-    dispose: () => { if (!win.isDestroyed()) { win.destroy(); } },
-    onExit: (cb) => { exitCallbacks.push(cb); },
+    dispose: () => {
+      if (!win.isDestroyed()) {
+        win.destroy();
+      }
+    },
+    onExit: cb => {
+      exitCallbacks.push(cb);
+    },
   };
 }

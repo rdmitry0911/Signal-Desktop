@@ -29,7 +29,11 @@ import {
   type PluginSurfaceRequest,
 } from '../ts/types/PluginSurface.std.js';
 import type { DiscoveredPlugin } from './PluginDiscovery.main.js';
-import { spawnPlugin, verifyPluginIntegrity } from './PluginHost.main.js';
+import {
+  getEntrypoint,
+  spawnPlugin,
+  verifyPluginIntegrity,
+} from './PluginHost.main.js';
 import { GrantStore } from './GrantStore.main.js';
 import { PluginAuditLog } from './PluginAuditLog.main.js';
 import {
@@ -144,10 +148,7 @@ export class PluginLifecycle {
     // this closure landed), the check is skipped silently and we proceed
     // to spawn — preserving the bundled-asar lane validated by the parent
     // closure.
-    const entrypointRel =
-      process.platform === 'darwin'
-        ? plugin.manifest.transport?.desktop?.macos?.in_process_module
-        : plugin.manifest.transport?.desktop?.linux?.in_process_module;
+    const entrypointRel = getEntrypoint(plugin);
     if (entrypointRel) {
       const integrity = verifyPluginIntegrity(plugin.pluginDir, entrypointRel);
       if (!integrity.ok) {
@@ -167,11 +168,14 @@ export class PluginLifecycle {
       }
     }
 
-    const runtime = await spawnPlugin(plugin);
+    let runtime;
+    try {
+      runtime = await spawnPlugin(plugin);
+    } catch (error) {
+      log.warn(`spawn ${id}`, Errors.toLogFormat(error));
+    }
     if (!runtime) {
-      log.warn(
-        `plugin ${id} could not be spawned (no in_process_module for ${process.platform})`
-      );
+      log.warn(`plugin ${id} could not be spawned on ${process.platform}`);
       return;
     }
     const dispatcher = new SPPDispatcher({
@@ -181,6 +185,7 @@ export class PluginLifecycle {
       audit: this.#audit,
       signalHandlers: this.#signalHandlers,
       isolationMode: runtime.isolationMode,
+      onUiUpdated: this.#onSurfacesChanged,
     });
     const grants = startGrantRenewal({
       grants: this.#grants,

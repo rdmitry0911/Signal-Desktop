@@ -145,6 +145,11 @@ const IPC: IPCType = {
         ipc.off('plugins:start-linking', listener);
       };
     },
+    onBackupRequest: callback => {
+      ipc.on('plugins:backup-request', async (_event, id, request) => {
+        await ipc.invoke('plugins:backup-result', id, await callback(request));
+      });
+    },
   },
   readyForUpdates: () => ipc.send('ready-for-updates'),
   removeSetupMenuItems: () => ipc.send('remove-setup-menu-items'),
