@@ -343,7 +343,9 @@ export class BackupImportStream extends Writable {
           } else if (this.options.type === 'local-encrypted') {
             // The key is for media on the server, and the phone may have changed it.
             // Whose backup this is follows from its id.
-            log.warn(`${this.#logId}: another mediaRootBackupKey, keeping ours`);
+            log.warn(
+              `${this.#logId}: another mediaRootBackupKey, keeping ours`
+            );
           } else {
             throw new Error('Incorrect mediaRootBackupKey');
           }
