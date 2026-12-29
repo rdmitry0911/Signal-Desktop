@@ -58,18 +58,22 @@ export const SmartPluginCallInfo = memo(function SmartPluginCallInfo({
 
 /** The controls of the plugin that takes part in the active call. */
 export const SmartPluginCallPanel = memo(function SmartPluginCallPanel() {
-  const conversationId = useSelector(getActiveCallState)?.conversationId;
+  const activeCall = useSelector(getActiveCallState);
+  const conversationId = activeCall?.conversationId;
   const info = usePluginCall(conversationId);
   const surfaces = usePluginSurfaces(PluginSlot.CallScreenControls);
   const [isOpen, setIsOpen] = useState(true);
-  if (conversationId == null || info == null) {
+  // In the small window of the call Signal hides its controls, too. The panel would
+  // cover the navigation of the app there.
+  const isSmall = activeCall?.pip === true;
+  if (conversationId == null || info == null || isSmall) {
     return null;
   }
   const own = surfaces.filter(({ pluginId }) => pluginId === info.pluginId);
   return (
     <div
       data-testid="PluginCallPanel"
-      // Above the call screen and its picture-in-picture window.
+      // Above the call screen.
       className={`dark-theme ${tw('fixed start-4 top-14 z-[105] flex max-h-3/4 max-w-90 flex-col items-start gap-2')}`}
     >
       <SmartPluginCallInfo conversationId={conversationId} />
