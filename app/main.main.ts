@@ -84,6 +84,7 @@ import * as attachmentChannel from './attachment_channel.main.js';
 import * as bounce from '../ts/services/bounce.main.js';
 import * as updater from '../ts/updater/index.main.js';
 import { updateDefaultSession } from './updateDefaultSession.main.js';
+import { getLibsignalServer } from '../ts/util/resolveLibsignalNet.node.js';
 import { PreventDisplaySleepService } from './PreventDisplaySleepService.std.js';
 import {
   SystemTrayService,
@@ -2070,6 +2071,20 @@ electronProtocol.registerSchemesAsPrivileged([
 // Some APIs can only be used after this event occurs.
 let ready = false;
 app.on('ready', async () => {
+  // Before anything connects.
+  try {
+    getLibsignalServer({
+      url: config.get('serverUrl'),
+      certificateAuthority: config.get('certificateAuthority'),
+      isStaging: false,
+    });
+  } catch (error) {
+    log.error('cannot use the configured server', Errors.toLogFormat(error));
+    dialog.showErrorBox('Signal cannot start', error.message);
+    app.exit(1);
+    return;
+  }
+
   dns.setFallback(await getDNSFallback());
   if (DISABLE_IPV6) {
     dns.setIPv6Enabled(false);

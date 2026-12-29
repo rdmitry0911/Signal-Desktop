@@ -8,6 +8,7 @@ const { Crypto } = require('../ts/context/Crypto.node.js');
 const { setEnvironment, Environment } = require('../ts/environment.std.js');
 const { HourCyclePreference } = require('../ts/types/I18N.std.js');
 const { default: package } = require('../ts/util/packageJson.node.js');
+const { certificateAuthority } = require('../config/default.json');
 
 chai.use(chaiAsPromised);
 
@@ -26,7 +27,7 @@ global.window = {
       storageUrl: 'https://127.0.0.1:9',
       updatesUrl: 'https://127.0.0.1:9',
       resourcesUrl: 'https://127.0.0.1:9',
-      certificateAuthority: package.certificateAuthority,
+      certificateAuthority,
       version: package.version,
     },
     crypto: new Crypto(),
