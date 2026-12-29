@@ -1,7 +1,7 @@
 // Copyright 2021 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import type { SpringValues } from '@react-spring/web';
 import { useChain, useSpring, useSpringRef } from '@react-spring/web';
 import { useReducedMotion } from './useReducedMotion.dom.js';
@@ -11,6 +11,9 @@ export type ModalConfigType = {
   transform?: string;
   marginTop?: string;
 };
+
+// Longer than the animation takes.
+const MAX_CLOSING_MS = 500;
 
 enum ModalState {
   Opening = 'Opening',
@@ -40,6 +43,20 @@ export function useAnimated(
     state === ModalState.Open || state === ModalState.Opening;
   const isClosed = state === ModalState.Closed;
 
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+  const didCloseRef = useRef(false);
+  const finishClosing = useCallback(() => {
+    if (didCloseRef.current) {
+      return;
+    }
+    didCloseRef.current = true;
+    setState(ModalState.Closed);
+    onCloseRef.current();
+  }, []);
+
   const modalRef = useSpringRef();
 
   const modalStyles = useSpring({
@@ -48,10 +65,12 @@ export function useAnimated(
     to: getTo(shouldShowModal),
     onRest: () => {
       if (state === ModalState.Closing) {
-        setState(ModalState.Closed);
-        onClose();
+        finishClosing();
       } else if (state === ModalState.Opening) {
-        setState(ModalState.Open);
+        // This may come after `close()`, and must not open the modal again.
+        setState(currentState =>
+          currentState === ModalState.Opening ? ModalState.Open : currentState
+        );
       }
     },
     config: {
@@ -62,6 +81,16 @@ export function useAnimated(
     },
     ref: modalRef,
   });
+
+  // A modal that is closed while it opens may have nothing to animate, so
+  // `onRest` is never called. It would stay forever and catch every click.
+  useEffect(() => {
+    if (state !== ModalState.Closing) {
+      return;
+    }
+    const timer = setTimeout(finishClosing, MAX_CLOSING_MS);
+    return () => clearTimeout(timer);
+  }, [finishClosing, state]);
 
   const overlayRef = useSpringRef();
 
