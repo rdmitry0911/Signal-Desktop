@@ -11,13 +11,15 @@ import { createLogger } from '../logging/log.std.js';
 import { itemStorage } from '../textsecure/Storage.preload.js';
 import * as Errors from '../types/errors.std.js';
 import type {
-  PluginBackupRequest,
-  PluginBackupResult,
+  PluginWindowRequest,
+  PluginWindowResult,
 } from '../types/PluginSurface.std.js';
 import { showConfirmationDialog } from '../util/showConfirmationDialog.dom.js';
 import { backupsService } from './backups/index.preload.js';
 
 const log = createLogger('pluginBackups');
+
+type PluginBackupRequest = Extract<PluginWindowRequest, { directory: string }>;
 
 function askUser(pluginName: string): Promise<boolean> {
   const { i18n } = window.SignalContext;
@@ -39,7 +41,7 @@ async function run({
   type,
   directory,
   pluginName,
-}: PluginBackupRequest): Promise<PluginBackupResult> {
+}: PluginBackupRequest): Promise<PluginWindowResult> {
   if (type === 'import') {
     const { success, error } = await backupsService.stageLocalBackupForImport(
       directory,
@@ -74,7 +76,7 @@ async function run({
 
 export async function handlePluginBackupRequest(
   request: PluginBackupRequest
-): Promise<PluginBackupResult> {
+): Promise<PluginWindowResult> {
   try {
     return await run(request);
   } catch (error) {

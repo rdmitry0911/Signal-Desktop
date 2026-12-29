@@ -487,6 +487,22 @@
     "messageformat": "The plugin did not give a valid answer.",
     "description": "Shown in place of the content of an installed plugin when the plugin failed without giving a reason"
   },
+  "icu:PluginCall__title": {
+    "messageformat": "Call {target}?",
+    "description": "Title of a dialog shown when an installed plugin wants to start a call. The target is a name or a phone number."
+  },
+  "icu:PluginCall__body": {
+    "messageformat": "{plugin} wants to start this call. Signal will call {contact}, who connects it.",
+    "description": "Text of a dialog shown when an installed plugin wants to start a call through a contact, for example a phone system"
+  },
+  "icu:PluginCall__confirm": {
+    "messageformat": "Call",
+    "description": "Button that starts the call a plugin asked for"
+  },
+  "icu:PluginCall__from": {
+    "messageformat": "{plugin}: {details}",
+    "description": "Line in the call screen with what an installed plugin says about the other side, for example a name and a phone number"
+  },
   "icu:PluginBackup__title": {
     "messageformat": "Create a backup of this account?",
     "description": "Title of a dialog shown when an installed plugin asks for a backup of all messages"

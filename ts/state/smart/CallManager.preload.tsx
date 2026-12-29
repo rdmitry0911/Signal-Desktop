@@ -50,6 +50,7 @@ import {
 } from '../selectors/conversations.dom.js';
 import { getIntl, getUserACI } from '../selectors/user.std.js';
 import { SmartCallingDeviceSelection } from './CallingDeviceSelection.preload.js';
+import { SmartPluginCallInfo } from './PluginCall.preload.js';
 import { renderReactionPicker } from './renderReactionPicker.dom.js';
 import { isSharingPhoneNumberWithEverybody as getIsSharingPhoneNumberWithEverybody } from '../../util/phoneNumberSharingMode.preload.js';
 import { useGlobalModalActions } from '../ducks/globalModals.preload.js';
@@ -60,6 +61,10 @@ import { isOnline as isWebAPIOnline } from '../../textsecure/WebAPI.preload.js';
 const { memoize } = lodash;
 
 const log = createLogger('CallManager');
+
+function renderPluginCallInfo(conversationId: string): React.JSX.Element {
+  return <SmartPluginCallInfo conversationId={conversationId} />;
+}
 
 function renderDeviceSelection(): React.JSX.Element {
   return <SmartCallingDeviceSelection />;
@@ -484,6 +489,7 @@ export const SmartCallManager = memo(function SmartCallManager() {
       pauseVoiceNotePlayer={pauseVoiceNotePlayer}
       playRingtone={playRingtone}
       renderDeviceSelection={renderDeviceSelection}
+      renderPluginCallInfo={renderPluginCallInfo}
       renderReactionPicker={renderReactionPicker}
       ringingCall={ringingCall}
       sendGroupCallRaiseHand={sendGroupCallRaiseHand}

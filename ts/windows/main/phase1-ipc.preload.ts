@@ -145,9 +145,11 @@ const IPC: IPCType = {
         ipc.off('plugins:start-linking', listener);
       };
     },
-    onBackupRequest: callback => {
-      ipc.on('plugins:backup-request', async (_event, id, request) => {
-        await ipc.invoke('plugins:backup-result', id, await callback(request));
+    announceCall: call => ipc.invoke('plugins:call-incoming', call),
+    reportCall: event => ipc.invoke('plugins:call-event', event),
+    onRequest: callback => {
+      ipc.on('plugins:window-request', async (_event, id, request) => {
+        await ipc.invoke('plugins:window-result', id, await callback(request));
       });
     },
   },

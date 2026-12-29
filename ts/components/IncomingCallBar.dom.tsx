@@ -41,6 +41,8 @@ export type PropsType = {
     | 'title'
     | 'type'
   >;
+  /** What an installed plugin says about the call. */
+  pluginInfo?: ReactNode;
   bounceAppIconStart(): unknown;
   bounceAppIconStop(): unknown;
   notifyForCall(
@@ -192,6 +194,7 @@ export function IncomingCallBar(props: PropsType): React.JSX.Element | null {
     declineCall,
     i18n,
     notifyForCall,
+    pluginInfo,
   } = props;
   const {
     id: conversationId,
@@ -295,6 +298,7 @@ export function IncomingCallBar(props: PropsType): React.JSX.Element | null {
             >
               {messageNode}
             </div>
+            {pluginInfo}
           </div>
         </div>
         <div className="IncomingCallBar__actions">

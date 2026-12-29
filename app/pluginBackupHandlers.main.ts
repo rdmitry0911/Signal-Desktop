@@ -9,8 +9,8 @@ import { isAbsolute } from 'node:path';
 
 import { LinkState } from '../ts/types/PluginSurface.std.js';
 import type {
-  PluginBackupRequest,
-  PluginBackupResult,
+  PluginWindowRequest,
+  PluginWindowResult,
 } from '../ts/types/PluginSurface.std.js';
 import type { PluginAccount } from './PluginAccount.main.js';
 import {
@@ -28,12 +28,12 @@ export function createBackupHandlers({
 }: Readonly<{
   account: PluginAccount;
   getPluginName: (pluginId: string) => string;
-  askWindow: (request: PluginBackupRequest) => Promise<PluginBackupResult>;
+  askWindow: (request: PluginWindowRequest) => Promise<PluginWindowResult>;
 }>): SignalHandlerMap {
   let isBusy = false;
 
   async function run(
-    type: PluginBackupRequest['type'],
+    type: 'export' | 'import',
     pluginId: string,
     params: JsonValue
   ): Promise<JsonValue> {

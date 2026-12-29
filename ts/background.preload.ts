@@ -228,6 +228,7 @@ import { addGlobalKeyboardShortcuts } from './services/addGlobalKeyboardShortcut
 import { createEventHandler } from './quill/signal-clipboard/util.dom.js';
 import { onCallLogEventSync } from './util/onCallLogEventSync.preload.js';
 import { handlePluginBackupRequest } from './services/pluginBackups.preload.js';
+import { pluginCalls } from './services/pluginCalls.preload.js';
 import { backupsService } from './services/backups/index.preload.js';
 import {
   getCallIdFromEra,
@@ -1286,7 +1287,11 @@ export async function startApp(): Promise<void> {
     });
   });
 
-  window.IPC.plugins.onBackupRequest(handlePluginBackupRequest);
+  window.IPC.plugins.onRequest(request =>
+    request.type === 'call'
+      ? pluginCalls.start(request)
+      : handlePluginBackupRequest(request)
+  );
 
   window.Whisper.events.on('stageLocalBackupForImport', () => {
     drop(backupsService._internalStageLocalBackupForImport());

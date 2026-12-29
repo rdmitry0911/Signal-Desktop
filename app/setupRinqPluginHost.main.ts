@@ -15,13 +15,15 @@ import { createLogger } from '../ts/logging/log.std.js';
 import * as Errors from '../ts/types/errors.std.js';
 import {
   LinkState,
-  pluginBackupResultSchema,
+  pluginCallEventSchema,
+  pluginIncomingCallSchema,
   pluginAccountStatusSchema,
   pluginActionRequestSchema,
   pluginSurfaceRequestSchema,
+  pluginWindowResultSchema,
   type PluginAccountStatus,
-  type PluginBackupRequest,
-  type PluginBackupResult,
+  type PluginWindowRequest,
+  type PluginWindowResult,
 } from '../ts/types/PluginSurface.std.js';
 import { appRelaunch } from '../ts/util/relaunch.main.js';
 import {
@@ -40,6 +42,7 @@ import { PluginAuditLog } from './PluginAuditLog.main.js';
 import { discoverPlugins } from './PluginDiscovery.main.js';
 import { PluginLifecycle } from './PluginLifecycle.main.js';
 import { createBackupHandlers } from './pluginBackupHandlers.main.js';
+import { PluginCalls } from './pluginCallHandlers.main.js';
 import { createProfileHandlers } from './rinqProfileHandlers.main.js';
 
 const log = createLogger('setupRinqPluginHost');
@@ -77,18 +80,26 @@ ipcMain.handle('plugins:account-status', (_event, value: unknown) => {
   onAccountChanged(status);
 });
 
-const backupRequests = new Map<string, (result: PluginBackupResult) => void>();
-ipcMain.handle('plugins:backup-result', (_event, id: string, value) => {
-  backupRequests.get(id)?.(pluginBackupResultSchema.parse(value));
-  backupRequests.delete(id);
+const windowRequests = new Map<string, (result: PluginWindowResult) => void>();
+ipcMain.handle('plugins:window-result', (_event, id: string, value) => {
+  windowRequests.get(id)?.(pluginWindowResultSchema.parse(value));
+  windowRequests.delete(id);
 });
-function askWindow(request: PluginBackupRequest): Promise<PluginBackupResult> {
+function askWindow(request: PluginWindowRequest): Promise<PluginWindowResult> {
   return new Promise(resolve => {
     const id = randomUUID();
-    backupRequests.set(id, resolve);
-    sendToWindows('plugins:backup-request', id, request);
+    windowRequests.set(id, resolve);
+    sendToWindows('plugins:window-request', id, request);
   });
 }
+
+const calls = new PluginCalls({ getHost: () => lifecycle, askWindow });
+ipcMain.handle('plugins:call-incoming', (_event, call: unknown) => {
+  return calls.announce(pluginIncomingCallSchema.parse(call));
+});
+ipcMain.handle('plugins:call-event', (_event, event: unknown) => {
+  calls.report(pluginCallEventSchema.parse(event));
+});
 
 async function start(base: string): Promise<OnMounted> {
   const root = getProfilesRoot(base);
@@ -137,6 +148,7 @@ async function start(base: string): Promise<OnMounted> {
           plugins.find(({ manifest }) => manifest.plugin.id === id)?.manifest
             .plugin.name ?? id,
       }),
+      ...calls.signalHandlers,
       ...createProfileHandlers({
         root,
         mountedProfileId,

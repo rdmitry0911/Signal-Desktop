@@ -37,6 +37,7 @@ import {
 import { GrantStore } from './GrantStore.main.js';
 import { PluginAuditLog } from './PluginAuditLog.main.js';
 import {
+  ERR_INTERNAL,
   RpcError,
   SPPDispatcher,
   type JsonValue,
@@ -324,8 +325,13 @@ export class PluginLifecycle {
         'plugin/renderUI',
         { slot: request.slot }
       );
+      const descriptor = (result as { ui_descriptor?: unknown } | null)
+        ?.ui_descriptor;
+      // The call may have ended for the plugin a moment earlier than here.
+      const isCallOver =
+        descriptor == null && request.slot === PluginSlot.CallScreenControls;
       const ui = parsePluginUi(
-        (result as { ui_descriptor?: unknown } | null)?.ui_descriptor
+        isCallOver ? { root: { type: 'spacer' } } : descriptor
       );
       if (ui == null) {
         log.warn(`renderSurface ${request.pluginId}: invalid descriptor`);
@@ -357,6 +363,36 @@ export class PluginLifecycle {
       );
       return toFailure(error);
     }
+  }
+
+  /** Running plugins that declare a hook, the highest priority first. */
+  getProviders(method: string): Array<{ pluginId: string; name: string }> {
+    return [...this.#plugins.values()]
+      .filter(entry => entry.status === 'running')
+      .flatMap(({ manifest: { manifest } }) => {
+        const hook = Object.values(manifest.provides).find(
+          it => it.method === method
+        );
+        const { id, name } = manifest.plugin;
+        return hook
+          ? [{ pluginId: id, name, priority: hook.priority ?? 0 }]
+          : [];
+      })
+      .sort((a, b) => b.priority - a.priority);
+  }
+
+  /** Call a hook of one plugin. */
+  async callPlugin(
+    pluginId: string,
+    method: string,
+    params: JsonValue,
+    timeoutMs?: number
+  ): Promise<JsonValue> {
+    const dispatcher = this.#plugins.get(pluginId)?.dispatcher;
+    if (!dispatcher) {
+      throw new RpcError(ERR_INTERNAL, 'the plugin is not running');
+    }
+    return dispatcher.sendToPlugin(method, params, timeoutMs);
   }
 
   /** Lets plugins that declare it check the profile pointer before mounting. */
