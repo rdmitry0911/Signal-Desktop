@@ -43,6 +43,20 @@ export function useAnimated(
     state === ModalState.Open || state === ModalState.Opening;
   const isClosed = state === ModalState.Closed;
 
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+  const didCloseRef = useRef(false);
+  const finishClosing = useCallback(() => {
+    if (didCloseRef.current) {
+      return;
+    }
+    didCloseRef.current = true;
+    setState(ModalState.Closed);
+    onCloseRef.current();
+  }, []);
+
   const modalRef = useSpringRef();
 
   const modalStyles = useSpring({
@@ -51,10 +65,12 @@ export function useAnimated(
     to: getTo(shouldShowModal),
     onRest: () => {
       if (state === ModalState.Closing) {
-        setState(ModalState.Closed);
-        onClose();
+        finishClosing();
       } else if (state === ModalState.Opening) {
-        setState(ModalState.Open);
+        // This may come after `close()`, and must not open the modal again.
+        setState(currentState =>
+          currentState === ModalState.Opening ? ModalState.Open : currentState
+        );
       }
     },
     config: {
@@ -66,22 +82,15 @@ export function useAnimated(
     ref: modalRef,
   });
 
-  // A modal that is closed before it began to open has nothing to animate, so
+  // A modal that is closed while it opens may have nothing to animate, so
   // `onRest` is never called. It would stay forever and catch every click.
-  const onCloseRef = useRef(onClose);
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
   useEffect(() => {
     if (state !== ModalState.Closing) {
       return;
     }
-    const timer = setTimeout(() => {
-      setState(ModalState.Closed);
-      onCloseRef.current();
-    }, MAX_CLOSING_MS);
+    const timer = setTimeout(finishClosing, MAX_CLOSING_MS);
     return () => clearTimeout(timer);
-  }, [state]);
+  }, [finishClosing, state]);
 
   const overlayRef = useSpringRef();
 
