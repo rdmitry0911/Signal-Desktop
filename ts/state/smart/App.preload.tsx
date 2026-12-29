@@ -13,6 +13,7 @@ import { getChallengeURL } from '../../challenge.dom.js';
 import { writeProfile } from '../../services/writeProfile.preload.js';
 import { challengeHandler } from '../../services/challengeHandler.preload.js';
 import { SmartCallManager } from './CallManager.preload.js';
+import { SmartPluginCallPanel } from './PluginCall.preload.js';
 import { SmartGlobalModalContainer } from './GlobalModalContainer.preload.js';
 import { SmartLightbox } from './Lightbox.preload.js';
 import { SmartStoryViewer } from './StoryViewer.preload.js';
@@ -39,6 +40,7 @@ function renderCallManager(): React.JSX.Element {
   return (
     <ModalContainer className="module-calling__modal-container">
       <SmartCallManager />
+      <SmartPluginCallPanel />
     </ModalContainer>
   );
 }

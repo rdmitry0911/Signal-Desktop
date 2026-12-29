@@ -13,6 +13,8 @@ import { z } from 'zod';
 export enum PluginSlot {
   NavigationTab = 'navigation.tab',
   SettingsPage = 'settings.page',
+  /** Shown during a call that the plugin takes part in. */
+  CallScreenControls = 'call_screen.controls',
 }
 
 const MAX_DEPTH = 32;
@@ -225,6 +227,74 @@ export type PluginActionRequest = z.infer<typeof pluginActionRequestSchema>;
 
 /** `reason` is text from the plugin, null when it gave none. */
 export type PluginFailure = Readonly<{ ok: false; reason: string | null }>;
+
+const callIdSchema = z.string().regex(/^\d{1,20}$/);
+const base64Schema = z
+  .string()
+  .max(8192)
+  .regex(/^[A-Za-z0-9+/]*={0,2}$/);
+
+/** A call whose caller sent data for a plugin before it. */
+export const pluginIncomingCallSchema = z.object({
+  callId: callIdSchema,
+  caller: z.string().max(64),
+  hasVideo: z.boolean(),
+  opaqueData: base64Schema,
+});
+
+/** What happens to a call that a plugin takes part in. */
+export const pluginCallEventSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('state'),
+    pluginId: z.string().max(256),
+    callId: callIdSchema,
+    state: z.enum(['ringing', 'connected', 'ended']),
+    reason: z.string().max(64).nullable(),
+  }),
+  z.object({
+    type: z.literal('message'),
+    pluginId: z.string().max(256),
+    callId: callIdSchema,
+    data: base64Schema,
+  }),
+]);
+
+/** The plugin of a call, and what it says about the other side. */
+export type PluginCallInfo = Readonly<{
+  pluginId: string;
+  pluginName: string;
+  name: string | null;
+  number: string | null;
+  subtitle: string | null;
+}>;
+
+export type PluginIncomingCall = z.infer<typeof pluginIncomingCallSchema>;
+export type PluginCallEvent = z.infer<typeof pluginCallEventSchema>;
+
+/** What a plugin asked the window to do. */
+export type PluginWindowRequest =
+  | Readonly<{
+      type: 'export' | 'import';
+      directory: string;
+      pluginName: string;
+    }>
+  | Readonly<{
+      type: 'call';
+      recipient: string;
+      opaqueData: string | null;
+      info: PluginCallInfo;
+    }>;
+
+export const pluginWindowResultSchema = z.discriminatedUnion('ok', [
+  z.object({
+    ok: z.literal(true),
+    value: z.record(z.string(), z.union([z.string(), z.boolean()])),
+  }),
+  z.object({ ok: z.literal(false), error: z.string() }),
+]);
+
+export type PluginWindowResult = z.infer<typeof pluginWindowResultSchema>;
+
 export type PluginRenderResult =
   | Readonly<{ ok: true; ui: PluginUi }>
   | PluginFailure;

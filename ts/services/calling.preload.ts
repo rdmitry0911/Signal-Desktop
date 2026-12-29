@@ -125,6 +125,7 @@ import {
 import { callingMessageToProto } from '../util/callingMessageToProto.node.js';
 import { requestMicrophonePermissions } from '../util/requestMicrophonePermissions.dom.js';
 import { SignalService as Proto } from '../protobuf/index.std.js';
+import { pluginCalls } from './pluginCalls.preload.js';
 import { DataReader, DataWriter } from '../sql/Client.preload.js';
 import {
   notificationService,
@@ -612,6 +613,21 @@ export class CallingClass {
       field_trials: undefined,
     });
 
+    pluginCalls.setDialer({
+      isBusy: () =>
+        RingRTC.call != null && RingRTC.call.state !== CallState.Ended,
+      sendOpaque: (recipient, data) => {
+        const message = new CallingMessage();
+        message.opaque = new OpaqueMessage();
+        message.opaque.data = data;
+        return this.#handleOutgoingSignaling(
+          recipient,
+          message,
+          CallMessageUrgency.HandleImmediately
+        );
+      },
+      startCall: id => this.startOutgoingDirectCall(id, true, false),
+    });
     RingRTC.handleOutgoingSignaling = this.#handleOutgoingSignaling.bind(this);
     RingRTC.handleIncomingCall = this.#handleIncomingCall.bind(this);
     RingRTC.handleStartCall = this.#handleStartCall.bind(this);
@@ -3152,6 +3168,18 @@ export class CallingClass {
 
     const messageAgeSec = envelope.messageAgeSec ? envelope.messageAgeSec : 0;
 
+    if (
+      callingMessage.opaque &&
+      pluginCalls.onOpaqueMessage(
+        remoteUserId,
+        conversation.id,
+        callingMessage.opaque.data
+      )
+    ) {
+      log.info(`${logId}: The message is for a plugin`);
+      return;
+    }
+
     log.info(`${logId}: Handling in RingRTC`);
 
     RingRTC.handleCallingMessage(protoToCallingMessage(callingMessage), {
@@ -3517,6 +3545,8 @@ export class CallingClass {
         return false;
       }
 
+      await pluginCalls.onIncomingCall(call, conversation.id);
+
       if (call.endedReason) {
         log.warn(
           `${logId}: Returning early, call ended with reason ${call.endedReason}`
@@ -3636,8 +3666,10 @@ export class CallingClass {
 
     let acceptedTime: number | null = null;
 
+    pluginCalls.onStateChanged(call, conversationId);
     // eslint-disable-next-line no-param-reassign
     call.handleStateChanged = async () => {
+      pluginCalls.onStateChanged(call, conversationId);
       if (call.state === CallState.Accepted) {
         acceptedTime = acceptedTime ?? Date.now();
 

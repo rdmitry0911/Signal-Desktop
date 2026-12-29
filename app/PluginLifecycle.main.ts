@@ -29,10 +29,15 @@ import {
   type PluginSurfaceRequest,
 } from '../ts/types/PluginSurface.std.js';
 import type { DiscoveredPlugin } from './PluginDiscovery.main.js';
-import { spawnPlugin, verifyPluginIntegrity } from './PluginHost.main.js';
+import {
+  getEntrypoint,
+  spawnPlugin,
+  verifyPluginIntegrity,
+} from './PluginHost.main.js';
 import { GrantStore } from './GrantStore.main.js';
 import { PluginAuditLog } from './PluginAuditLog.main.js';
 import {
+  ERR_INTERNAL,
   RpcError,
   SPPDispatcher,
   type JsonValue,
@@ -148,10 +153,7 @@ export class PluginLifecycle {
     // this closure landed), the check is skipped silently and we proceed
     // to spawn — preserving the bundled-asar lane validated by the parent
     // closure.
-    const entrypointRel =
-      process.platform === 'darwin'
-        ? plugin.manifest.transport?.desktop?.macos?.in_process_module
-        : plugin.manifest.transport?.desktop?.linux?.in_process_module;
+    const entrypointRel = getEntrypoint(plugin);
     if (entrypointRel) {
       const integrity = verifyPluginIntegrity(plugin.pluginDir, entrypointRel);
       if (!integrity.ok) {
@@ -171,11 +173,14 @@ export class PluginLifecycle {
       }
     }
 
-    const runtime = await spawnPlugin(plugin);
+    let runtime;
+    try {
+      runtime = await spawnPlugin(plugin);
+    } catch (error) {
+      log.warn(`spawn ${id}`, Errors.toLogFormat(error));
+    }
     if (!runtime) {
-      log.warn(
-        `plugin ${id} could not be spawned (no in_process_module for ${process.platform})`
-      );
+      log.warn(`plugin ${id} could not be spawned on ${process.platform}`);
       return;
     }
     const dispatcher = new SPPDispatcher({
@@ -185,6 +190,7 @@ export class PluginLifecycle {
       audit: this.#audit,
       signalHandlers: this.#signalHandlers,
       isolationMode: runtime.isolationMode,
+      onUiUpdated: this.#onSurfacesChanged,
     });
     const grants = startGrantRenewal({
       grants: this.#grants,
@@ -327,8 +333,13 @@ export class PluginLifecycle {
         'plugin/renderUI',
         { slot: request.slot }
       );
+      const descriptor = (result as { ui_descriptor?: unknown } | null)
+        ?.ui_descriptor;
+      // The call may have ended for the plugin a moment earlier than here.
+      const isCallOver =
+        descriptor == null && request.slot === PluginSlot.CallScreenControls;
       const ui = parsePluginUi(
-        (result as { ui_descriptor?: unknown } | null)?.ui_descriptor
+        isCallOver ? { root: { type: 'spacer' } } : descriptor
       );
       if (ui == null) {
         log.warn(`renderSurface ${request.pluginId}: invalid descriptor`);
@@ -360,6 +371,36 @@ export class PluginLifecycle {
       );
       return toFailure(error);
     }
+  }
+
+  /** Running plugins that declare a hook, the highest priority first. */
+  getProviders(method: string): Array<{ pluginId: string; name: string }> {
+    return [...this.#plugins.values()]
+      .filter(entry => entry.status === 'running')
+      .flatMap(({ manifest: { manifest } }) => {
+        const hook = Object.values(manifest.provides).find(
+          it => it.method === method
+        );
+        const { id, name } = manifest.plugin;
+        return hook
+          ? [{ pluginId: id, name, priority: hook.priority ?? 0 }]
+          : [];
+      })
+      .sort((a, b) => b.priority - a.priority);
+  }
+
+  /** Call a hook of one plugin. */
+  async callPlugin(
+    pluginId: string,
+    method: string,
+    params: JsonValue,
+    timeoutMs?: number
+  ): Promise<JsonValue> {
+    const dispatcher = this.#plugins.get(pluginId)?.dispatcher;
+    if (!dispatcher) {
+      throw new RpcError(ERR_INTERNAL, 'the plugin is not running');
+    }
+    return dispatcher.sendToPlugin(method, params, timeoutMs);
   }
 
   /** Lets plugins that declare it check the profile pointer before mounting. */

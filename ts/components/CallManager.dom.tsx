@@ -104,6 +104,7 @@ export type PropsType = {
   isOnline: boolean;
   ringingCall: DirectIncomingCall | GroupIncomingCall | null;
   renderDeviceSelection: () => React.JSX.Element;
+  renderPluginCallInfo?: (conversationId: string) => React.JSX.Element;
   renderReactionPicker: (
     props: React.ComponentProps<typeof SmartReactionPicker>
   ) => React.JSX.Element;
@@ -561,6 +562,7 @@ export function CallManager({
   pauseVoiceNotePlayer,
   playRingtone,
   renderDeviceSelection,
+  renderPluginCallInfo,
   renderReactionPicker,
   ringingCall,
   selectPresentingSource,
@@ -735,6 +737,7 @@ export function CallManager({
         declineCall={declineCall}
         i18n={i18n}
         notifyForCall={notifyForCall}
+        pluginInfo={renderPluginCallInfo?.(ringingCall.conversation.id)}
         {...ringingCall}
       />
     );

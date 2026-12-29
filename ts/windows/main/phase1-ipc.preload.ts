@@ -145,6 +145,13 @@ const IPC: IPCType = {
         ipc.off('plugins:start-linking', listener);
       };
     },
+    announceCall: call => ipc.invoke('plugins:call-incoming', call),
+    reportCall: event => ipc.invoke('plugins:call-event', event),
+    onRequest: callback => {
+      ipc.on('plugins:window-request', async (_event, id, request) => {
+        await ipc.invoke('plugins:window-result', id, await callback(request));
+      });
+    },
   },
   readyForUpdates: () => ipc.send('ready-for-updates'),
   removeSetupMenuItems: () => ipc.send('remove-setup-menu-items'),

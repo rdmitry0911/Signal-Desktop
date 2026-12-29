@@ -57,6 +57,7 @@ const ProvideSchema = z
     description: z.string().optional(),
     slot: z.string().optional(),
     title: z.string().optional(),
+    priority: z.number().optional(),
   })
   .passthrough();
 

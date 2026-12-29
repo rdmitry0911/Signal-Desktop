@@ -8,6 +8,7 @@
 // Reference doc: Signal-plugin/docs/rinq-desktop-plugin-runtime-contract.md.
 
 import { BrowserWindow, app, ipcMain, powerMonitor } from 'electron';
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import config from './config.main.js';
 
@@ -17,10 +18,15 @@ import type { MainSQL } from '../ts/sql/main.main.js';
 import * as Errors from '../ts/types/errors.std.js';
 import {
   LinkState,
+  pluginCallEventSchema,
+  pluginIncomingCallSchema,
   pluginAccountStatusSchema,
   pluginActionRequestSchema,
   pluginSurfaceRequestSchema,
+  pluginWindowResultSchema,
   type PluginAccountStatus,
+  type PluginWindowRequest,
+  type PluginWindowResult,
 } from '../ts/types/PluginSurface.std.js';
 import { drop } from '../ts/util/drop.std.js';
 import { appRelaunch } from '../ts/util/relaunch.main.js';
@@ -42,6 +48,8 @@ import { discoverPlugins } from './PluginDiscovery.main.js';
 import { PluginLifecycle } from './PluginLifecycle.main.js';
 import { ProfileTransportHost } from './ProfileTransportHost.main.js';
 import type { TransportSettings } from './ProfileTransportProcess.main.js';
+import { createBackupHandlers } from './pluginBackupHandlers.main.js';
+import { PluginCalls } from './pluginCallHandlers.main.js';
 import { createProfileHandlers } from './rinqProfileHandlers.main.js';
 import {
   MAX_DRAIN_BUDGET_MS,
@@ -57,9 +65,9 @@ const RELAUNCH_DELAY_MS = 200;
 
 type OnMounted = (sql: MainSQL) => void;
 
-function sendToWindows(channel: string): void {
+function sendToWindows(channel: string, ...args: Array<unknown>): void {
   for (const window of BrowserWindow.getAllWindows()) {
-    window.webContents.send(channel);
+    window.webContents.send(channel, ...args);
   }
 }
 
@@ -102,6 +110,27 @@ function getTransportSettings(): TransportSettings {
     trustRoots: config.get<Array<string>>('serverTrustRoots'),
   };
 }
+
+const windowRequests = new Map<string, (result: PluginWindowResult) => void>();
+ipcMain.handle('plugins:window-result', (_event, id: string, value) => {
+  windowRequests.get(id)?.(pluginWindowResultSchema.parse(value));
+  windowRequests.delete(id);
+});
+function askWindow(request: PluginWindowRequest): Promise<PluginWindowResult> {
+  return new Promise(resolve => {
+    const id = randomUUID();
+    windowRequests.set(id, resolve);
+    sendToWindows('plugins:window-request', id, request);
+  });
+}
+
+const calls = new PluginCalls({ getHost: () => lifecycle, askWindow });
+ipcMain.handle('plugins:call-incoming', (_event, call: unknown) => {
+  return calls.announce(pluginIncomingCallSchema.parse(call));
+});
+ipcMain.handle('plugins:call-event', (_event, event: unknown) => {
+  calls.report(pluginCallEventSchema.parse(event));
+});
 
 async function start(base: string): Promise<OnMounted> {
   const root = getProfilesRoot(base);
@@ -179,6 +208,14 @@ async function start(base: string): Promise<OnMounted> {
     audit: auditLog,
     signalHandlers: {
       ...transports.handlers,
+      ...createBackupHandlers({
+        account,
+        askWindow,
+        getPluginName: id =>
+          plugins.find(({ manifest }) => manifest.plugin.id === id)?.manifest
+            .plugin.name ?? id,
+      }),
+      ...calls.signalHandlers,
       ...createProfileHandlers({
         root,
         mountedProfileId,

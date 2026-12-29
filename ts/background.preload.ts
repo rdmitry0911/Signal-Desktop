@@ -227,6 +227,8 @@ import { parseRemoteClientExpiration } from './util/parseRemoteClientExpiration.
 import { addGlobalKeyboardShortcuts } from './services/addGlobalKeyboardShortcuts.preload.js';
 import { createEventHandler } from './quill/signal-clipboard/util.dom.js';
 import { onCallLogEventSync } from './util/onCallLogEventSync.preload.js';
+import { handlePluginBackupRequest } from './services/pluginBackups.preload.js';
+import { pluginCalls } from './services/pluginCalls.preload.js';
 import { backupsService } from './services/backups/index.preload.js';
 import {
   getCallIdFromEra,
@@ -271,7 +273,6 @@ import { MessageModel } from './models/messages.preload.js';
 import { waitForEvent } from './shims/events.dom.js';
 import { sendSyncRequests } from './textsecure/syncRequests.preload.js';
 import { handleServerAlerts } from './util/handleServerAlerts.preload.js';
-import { isLocalBackupsEnabled } from './util/isLocalBackupsEnabled.dom.js';
 import { NavTab, SettingsPage, ProfileEditorPage } from './types/Nav.std.js';
 import { initialize as initializeDonationService } from './services/donations.preload.js';
 import { MessageRequestResponseSource } from './types/MessageRequestResponseEvent.std.js';
@@ -1286,6 +1287,12 @@ export async function startApp(): Promise<void> {
     });
   });
 
+  window.IPC.plugins.onRequest(request =>
+    request.type === 'call'
+      ? pluginCalls.start(request)
+      : handlePluginBackupRequest(request)
+  );
+
   window.Whisper.events.on('stageLocalBackupForImport', () => {
     drop(backupsService._internalStageLocalBackupForImport());
   });
@@ -1789,8 +1796,7 @@ export async function startApp(): Promise<void> {
     wasBackupImported: boolean;
   }> {
     const backupDownloadPath = itemStorage.get('backupDownloadPath');
-    const isLocalBackupAvailable =
-      backupsService.isLocalBackupStaged() && isLocalBackupsEnabled();
+    const isLocalBackupAvailable = backupsService.isLocalBackupStaged();
 
     if (isLocalBackupAvailable || backupDownloadPath) {
       tapToViewMessagesDeletionService.pause();
@@ -1799,8 +1805,13 @@ export async function startApp(): Promise<void> {
       try {
         let wasBackupImported = false;
         if (isLocalBackupAvailable) {
-          await backupsService.importLocalBackup();
-          wasBackupImported = true;
+          wasBackupImported = await backupsService.importLocalBackup();
+          if (!wasBackupImported) {
+            window.reduxActions.globalModals.showErrorModal({
+              title: i18n('icu:PluginBackup__not-imported-title'),
+              description: i18n('icu:PluginBackup__not-imported-body'),
+            });
+          }
         } else {
           ({ wasBackupImported } = await backupsService.downloadAndImport({
             onProgress: (backupStep, currentBytes, totalBytes) => {
