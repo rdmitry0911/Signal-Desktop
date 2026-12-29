@@ -479,7 +479,8 @@
       ],
       "bundleVersion": "1",
       "extendInfo": {
-        "NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac": true
+        "NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac": true,
+        "NSLocalNetworkUsageDescription": "A plugin that you have allowed connects to an address in your local network."
       }
     },
     "dmg": {
