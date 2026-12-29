@@ -108,20 +108,24 @@ function Node({ node, ...rest }: NodeProps): React.JSX.Element {
       );
     case 'button': {
       const { action } = node;
+      // In a column as wide as an input. A flex container of its own, because the
+      // class names of the button are fixed.
       return (
-        <AxoButton.Root
-          variant={BUTTON_VARIANTS[node.style ?? 'secondary']}
-          size="md"
-          disabled={disabled}
-          onClick={() =>
-            onAction(
-              action.method,
-              action.type === 'submit' ? inputs : (action.params ?? {})
-            )
-          }
-        >
-          {node.title}
-        </AxoButton.Root>
+        <div className={tw('flex max-w-120 flex-col')}>
+          <AxoButton.Root
+            variant={BUTTON_VARIANTS[node.style ?? 'secondary']}
+            size="md"
+            disabled={disabled}
+            onClick={() =>
+              onAction(
+                action.method,
+                action.type === 'submit' ? inputs : (action.params ?? {})
+              )
+            }
+          >
+            {node.title}
+          </AxoButton.Root>
+        </div>
       );
     }
     case 'input':
