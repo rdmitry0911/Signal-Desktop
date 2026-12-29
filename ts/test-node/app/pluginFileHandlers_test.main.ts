@@ -122,7 +122,7 @@ describe('pluginNetworkHandlers', () => {
   });
 
   it('gives an error and no dialog when nobody has clicked', async () => {
-    const { asked, ask } = setup(['203.0.113.1']);
+    const { asked, ask } = setup(['198.51.100.1']);
     await ask('example.com');
     let code;
     try {
@@ -135,7 +135,7 @@ describe('pluginNetworkHandlers', () => {
   });
 
   it('keeps nothing when the user says no', async () => {
-    const { approved, ask } = setup(['203.0.113.1'], false);
+    const { approved, ask } = setup(['198.51.100.1'], false);
     assert.deepEqual(await ask('example.com'), { allowed: false });
     assert.isEmpty(approved);
   });

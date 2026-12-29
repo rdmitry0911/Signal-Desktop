@@ -66,7 +66,7 @@ describe('PluginNetwork', () => {
       ['fd00::1', Local],
       ['::ffff:10.0.0.1', Local],
       ['172.32.0.1', Internet],
-      ['203.0.113.1', Internet],
+      ['198.51.100.1', Internet],
       ['2001:db8::1', Internet],
     ] as const) {
       assert.strictEqual(getScope(ip), scope, ip);
@@ -86,11 +86,11 @@ describe('PluginNetwork', () => {
 
   it('does not let a name lead to where the user has not agreed', () => {
     const address = parseAddress('example.com', 443);
-    const all = ['127.0.0.1', '169.254.1.1', '10.0.0.1', '203.0.113.1', '::1'];
+    const all = ['127.0.0.1', '169.254.1.1', '10.0.0.1', '198.51.100.1', '::1'];
     const filter = (scope: PluginNetworkScope) =>
       filterResolved(address, all, [toCapability(address, scope)]);
-    assert.deepEqual(filter(Internet), ['203.0.113.1']);
-    assert.deepEqual(filter(Local), ['10.0.0.1', '203.0.113.1']);
+    assert.deepEqual(filter(Internet), ['198.51.100.1']);
+    assert.deepEqual(filter(Local), ['10.0.0.1', '198.51.100.1']);
     // Not even with an approval that no dialog gives.
     assert.deepEqual(filter(Computer), []);
     assert.deepEqual(filterResolved(address, all, []), []);
@@ -107,7 +107,7 @@ describe('PluginNetwork', () => {
     assert.deepEqual(
       filterResolved(
         address,
-        ['127.0.0.1', '203.0.113.1'],
+        ['127.0.0.1', '198.51.100.1'],
         [toCapability(address, Computer)]
       ),
       ['127.0.0.1']
@@ -235,7 +235,7 @@ describe('PluginProxy', () => {
 
     // Of several addresses only the allowed ones are tried.
     approved = [toCapability({ host: 'example.com', port }, Internet)];
-    answers = [['203.0.113.1', '127.0.0.1']];
+    answers = [['198.51.100.1', '127.0.0.1']];
     const result = await Promise.race([
       send('CONNECT', `example.com:${port}`),
       new Promise<string>(done => {
