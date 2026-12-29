@@ -61,6 +61,8 @@ export type ProfileTransports = Readonly<{
   /** Unread messages of the profiles that are not open. */
   getUnreadCount: () => number;
   closeProfile: (profileId: string) => Promise<void>;
+  /** Stop receiving for this plugin, but not for the others. */
+  closePlugin: (pluginId: string) => Promise<void>;
   /** Call before another process opens one of the databases. */
   closeAll: () => Promise<void>;
 }>;
@@ -77,6 +79,8 @@ export function createTransportHandlers({
   audit,
 }: TransportHandlerOptions): ProfileTransports {
   const unreadCounts = new Map<string, number>();
+  // Profile id -> the plugins that receive for it.
+  const receivers = new Map<string, Set<string>>();
   // One per profile. This also keeps them alive: a collected one has no events.
   const notifications = new Map<string, Notification>();
   let isClosed = false;
@@ -103,6 +107,7 @@ export function createTransportHandlers({
   }
 
   async function closeProfile(id: string): Promise<void> {
+    receivers.delete(id);
     notifications.get(id)?.close();
     notifications.delete(id);
     unreadCounts.delete(id);
@@ -138,7 +143,7 @@ export function createTransportHandlers({
     // Extensions: `keep_open` keeps the connection after the queue is empty, and
     // `plugin/onWake` then tells about new events. `replay` returns everything
     // that is not imported yet, for a plugin that has just started.
-    'signal/drainProfileTransport': async (_pluginId, params) => {
+    'signal/drainProfileTransport': async (pluginId, params) => {
       const {
         budget_ms: budget,
         keep_open: keepOpen,
@@ -146,6 +151,7 @@ export function createTransportHandlers({
       } = params as JsonObject;
       const id = requireClosedProfile(params as JsonObject);
       const userDataPath = getProfileUserDataPath(base, id);
+      receivers.set(id, (receivers.get(id) ?? new Set()).add(pluginId));
       const { events, timedOut, error } = await transportHost.drain(
         id,
         userDataPath,
@@ -259,6 +265,12 @@ export function createTransportHandlers({
         .filter(([id]) => id !== mountedProfileId)
         .reduce((sum, [, count]) => sum + count, 0),
     closeProfile,
+    closePlugin: async pluginId => {
+      const unused = [...receivers].filter(
+        ([, plugins]) => plugins.delete(pluginId) && plugins.size === 0
+      );
+      await Promise.all(unused.map(([id]) => closeProfile(id)));
+    },
     closeAll: async () => {
       isClosed = true;
       await transportHost.closeAll();

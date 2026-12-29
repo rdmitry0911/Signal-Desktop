@@ -127,6 +127,7 @@ import {
   SmartPluginPanels,
   usePluginSurfaces,
 } from './PluginSurfaces.preload.js';
+import { showPlugins, usePluginPackages } from './PluginConsent.dom.js';
 
 const DEFAULT_NOTIFICATION_SETTING = 'message';
 
@@ -215,6 +216,7 @@ function getSystemTraySettingValues(
 
 export function SmartPreferences(): React.JSX.Element | null {
   const pluginSurfaces = usePluginSurfaces(PluginSlot.SettingsPage);
+  const hasPlugins = usePluginPackages().length > 0;
   const {
     addCustomColor,
     editCustomColor,
@@ -956,6 +958,7 @@ export function SmartPreferences(): React.JSX.Element | null {
           refreshBackupSubscriptionStatus={refreshBackupSubscriptionStatus}
           removeCustomColorOnConversations={removeCustomColorOnConversations}
           removeCustomColor={removeCustomColor}
+          onShowPlugins={hasPlugins ? showPlugins : null}
           pluginSettings={
             pluginSurfaces.length > 0
               ? {

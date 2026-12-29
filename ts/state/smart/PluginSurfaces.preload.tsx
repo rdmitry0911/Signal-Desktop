@@ -17,6 +17,7 @@ import { drop } from '../../util/drop.std.js';
 import { useItemsActions } from '../ducks/items.preload.js';
 import { getNavTabsCollapsed } from '../selectors/items.dom.js';
 import { getIntl } from '../selectors/user.std.js';
+import { showPlugins, usePluginPackages } from './PluginConsent.dom.js';
 
 /** Surfaces of the running plugins for one slot; empty without plugins. */
 export function usePluginSurfaces(
@@ -114,6 +115,8 @@ export const SmartPluginTab = memo(function SmartPluginTab({
  * no settings, for example to leave a profile that was opened by mistake.
  */
 export const SmartPluginLauncher = memo(function SmartPluginLauncher() {
+  const i18n = useSelector(getIntl);
+  const packages = usePluginPackages();
   const tabs = usePluginSurfaces(PluginSlot.NavigationTab);
   const settings = usePluginSurfaces(PluginSlot.SettingsPage);
   // The settings only of plugins that have no tab, one button for each plugin.
@@ -124,7 +127,7 @@ export const SmartPluginLauncher = memo(function SmartPluginLauncher() {
     ),
   ];
   const [openId, setOpenId] = useState<string | null>(null);
-  if (surfaces.length === 0) {
+  if (packages.length === 0) {
     return null;
   }
   const open = surfaces.find(({ pluginId }) => pluginId === openId);
@@ -155,6 +158,13 @@ export const SmartPluginLauncher = memo(function SmartPluginLauncher() {
             {title}
           </AxoButton.Root>
         ))}
+        <AxoButton.Root
+          variant="borderless-secondary"
+          size="md"
+          onClick={showPlugins}
+        >
+          {i18n('icu:PluginConsent__title')}
+        </AxoButton.Root>
       </div>
     </div>
   );

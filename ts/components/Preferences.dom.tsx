@@ -215,6 +215,8 @@ export type PropsDataType = {
 
 type PropsFunctionType = {
   // Render props
+  /** Only with installed plugins. */
+  onShowPlugins?: (() => void) | null;
   pluginSettings?: { title: string; contents: React.JSX.Element } | null;
   renderDonationsPane: (options: {
     contentsRef: MutableRefObject<HTMLDivElement | null>;
@@ -515,6 +517,7 @@ export function Preferences({
   refreshBackupSubscriptionStatus,
   removeCustomColor,
   removeCustomColorOnConversations,
+  onShowPlugins,
   pluginSettings,
   renderDonationsPane,
   renderNotificationProfilesCreateFlow,
@@ -2592,6 +2595,18 @@ export function Preferences({
                   }
                 >
                   {pluginSettings.title}
+                </button>
+              ) : null}
+              {onShowPlugins ? (
+                <button
+                  type="button"
+                  className={classNames({
+                    Preferences__button: true,
+                    'Preferences__button--plugin-consent': true,
+                  })}
+                  onClick={onShowPlugins}
+                >
+                  {i18n('icu:PluginConsent__title')}
                 </button>
               ) : null}
               {isInternalUser ? (

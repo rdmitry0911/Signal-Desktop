@@ -487,6 +487,114 @@
     "messageformat": "The plugin did not give a valid answer.",
     "description": "Shown in place of the content of an installed plugin when the plugin failed without giving a reason"
   },
+  "icu:PluginConsent__title": {
+    "messageformat": "Plugins",
+    "description": "Title of the list of installed plugins, and the button that opens it"
+  },
+  "icu:PluginConsent__ask": {
+    "messageformat": "Allow {plugin} to run?",
+    "description": "Title of the screen where the user allows an installed plugin. plugin is the name of the plugin"
+  },
+  "icu:PluginConsent__version": {
+    "messageformat": "Version {version}",
+    "description": "Version of an installed plugin"
+  },
+  "icu:PluginConsent__bundled": {
+    "messageformat": "Included with this app",
+    "description": "Shown next to a plugin that was not installed by the user but came with the app"
+  },
+  "icu:PluginConsent__key": {
+    "messageformat": "Developer key",
+    "description": "Label of the fingerprint of the key that a developer signs plugins with. The user compares it with the published one"
+  },
+  "icu:PluginConsent__other-key": {
+    "messageformat": "This is not the developer whose {plugin} you allowed before. Allow it only if you expected that.",
+    "description": "Warning on the screen where the user allows an installed plugin, when an earlier plugin with the same ID had another developer key"
+  },
+  "icu:PluginConsent__asks": {
+    "messageformat": "{plugin} asks for:",
+    "description": "Before the list of what an installed plugin wants to do"
+  },
+  "icu:PluginConsent__asks-more": {
+    "messageformat": "The new version of {plugin} also asks for:",
+    "description": "Before the list of what a new version of a plugin wants to do in addition"
+  },
+  "icu:PluginConsent__asks-nothing": {
+    "messageformat": "{plugin} asks for no access to your account.",
+    "description": "Shown instead of the list of what an installed plugin wants to do"
+  },
+  "icu:PluginConsent__required": {
+    "messageformat": "Required",
+    "description": "Next to an access that a plugin cannot work without"
+  },
+  "icu:PluginConsent__warning": {
+    "messageformat": "A plugin is a program on your computer. These permissions cover what it gets from Signal, not your files or network. Allow it only if you trust the developer.",
+    "description": "Warning on the screen where the user allows an installed plugin"
+  },
+  "icu:PluginConsent__allow": {
+    "messageformat": "Allow",
+    "description": "Button that lets an installed plugin run"
+  },
+  "icu:PluginConsent__refuse": {
+    "messageformat": "Don’t allow",
+    "description": "Button that does not let an installed plugin run"
+  },
+  "icu:PluginConsent__later": {
+    "messageformat": "Not now",
+    "description": "Button that closes the question about an installed plugin without an answer"
+  },
+  "icu:PluginConsent__save": {
+    "messageformat": "Save",
+    "description": "Button that stores which access a plugin has"
+  },
+  "icu:PluginConsent__withdraw": {
+    "messageformat": "Withdraw permission",
+    "description": "Button that stops a plugin and takes back everything the user allowed"
+  },
+  "icu:PluginConsent__review": {
+    "messageformat": "Review",
+    "description": "Button that shows what an installed plugin is allowed to do"
+  },
+  "icu:PluginConsent__back": {
+    "messageformat": "Back",
+    "description": "Button that returns to the list of plugins"
+  },
+  "icu:PluginConsent__failed": {
+    "messageformat": "The plugin has changed. Check it again.",
+    "description": "Shown when the answer of the user could not be stored because the plugin was replaced meanwhile"
+  },
+  "icu:PluginConsent__state-waiting": {
+    "messageformat": "Waiting for your permission",
+    "description": "State of a plugin in the list of installed plugins"
+  },
+  "icu:PluginConsent__state-allowed": {
+    "messageformat": "Allowed",
+    "description": "State of a plugin in the list of installed plugins"
+  },
+  "icu:PluginConsent__state-refused": {
+    "messageformat": "Not allowed",
+    "description": "State of a plugin in the list of installed plugins"
+  },
+  "icu:PluginConsent__unsigned": {
+    "messageformat": "Not started: it is not signed by a developer.",
+    "description": "Why an installed plugin does not start"
+  },
+  "icu:PluginConsent__changed": {
+    "messageformat": "Not started: its files were changed after the developer signed them ({detail}).",
+    "description": "Why an installed plugin does not start. detail is the name of a file"
+  },
+  "icu:PluginConsent__invalid": {
+    "messageformat": "Not started: the package is damaged or its signature is not valid.",
+    "description": "Why an installed plugin does not start"
+  },
+  "icu:PluginConsent__other-developer": {
+    "messageformat": "Not started: a plugin with the same ID from another developer is already installed.",
+    "description": "Why an installed plugin does not start"
+  },
+  "icu:PluginConsent__older-version": {
+    "messageformat": "Not started: a newer version ({detail}) has already run.",
+    "description": "Why an installed plugin does not start. detail is a version number"
+  },
   "icu:PluginCall__title": {
     "messageformat": "Call {target}?",
     "description": "Title of a dialog shown when an installed plugin wants to start a call. The target is a name or a phone number."

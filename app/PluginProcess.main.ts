@@ -16,8 +16,8 @@ import { sep, resolve } from 'node:path';
 import { MessageChannelMain } from 'electron';
 
 import { createLogger } from '../ts/logging/log.std.js';
-import type { DiscoveredPlugin } from './PluginDiscovery.main.js';
 import type { PluginRuntime } from './PluginHost.main.js';
+import type { RunnablePlugin } from './PluginRegistry.node.js';
 import type { JsonValue } from './SPPDispatcher.main.js';
 
 const log = createLogger('PluginProcess');
@@ -90,7 +90,7 @@ export function resolveCommand(pluginDir: string, command: string): string {
 }
 
 export function spawnNativePlugin(
-  plugin: DiscoveredPlugin,
+  plugin: RunnablePlugin,
   command: string,
   args: ReadonlyArray<string>
 ): PluginRuntime {
@@ -118,7 +118,7 @@ export function spawnNativePlugin(
       toPlugin({ id: helloId as number, result: {} });
       toPlugin({
         method: 'signal/welcome',
-        params: { approved: Object.keys(tokens), denied: [] },
+        params: { approved: [...plugin.approved], denied: [...plugin.denied] },
       });
     }
   };

@@ -299,3 +299,70 @@ export type PluginRenderResult =
   | Readonly<{ ok: true; ui: PluginUi }>
   | PluginFailure;
 export type PluginActionResult = Readonly<{ ok: true }> | PluginFailure;
+
+/** Why a package does not start. */
+export enum PluginProblem {
+  Unsigned = 'unsigned',
+  /** A file is changed, missing, not listed or a link. */
+  Changed = 'changed',
+  Invalid = 'invalid',
+  /** The same id is taken by a package with another developer key. */
+  OtherDeveloper = 'other_developer',
+  /** A newer version of it has already run. */
+  OlderVersion = 'older_version',
+}
+
+/** `detail` is a file name, or the newer version for `OlderVersion`. */
+export type PluginProblemInfo = Readonly<{
+  problem: PluginProblem;
+  detail: string | null;
+}>;
+
+export enum PluginConsentState {
+  /** Never answered, or a new version asks for more. */
+  Waiting = 'waiting',
+  Allowed = 'allowed',
+  Refused = 'refused',
+}
+
+export type PluginCapability = Readonly<{
+  name: string;
+  /** Text of the developer. */
+  description: string | null;
+  reason: string | null;
+  isRequired: boolean;
+  /** The user has not decided about it yet. */
+  isNew: boolean;
+  isAllowed: boolean;
+}>;
+
+/** A package as the user sees it; the texts come from the package. */
+export type PluginPackageInfo = Readonly<{
+  key: string;
+  name: string;
+  isBundled: boolean;
+}> &
+  (
+    | (PluginProblemInfo & Readonly<{ state: 'blocked' }>)
+    | Readonly<{
+        state: PluginConsentState;
+        /** Names exactly this package in the answer of the user. */
+        digest: string;
+        version: string;
+        keyFingerprint: string;
+        /** The user allowed an earlier version. */
+        isUpdate: boolean;
+        /** The user allowed a plugin with this id and another key. */
+        isOtherKey: boolean;
+        capabilities: ReadonlyArray<PluginCapability>;
+      }>
+  );
+
+export const pluginConsentSchema = z.object({
+  digest: z.string().regex(/^[0-9a-f]{64}$/),
+  isAllowed: z.boolean(),
+  /** The capabilities that stay switched on. */
+  capabilities: z.array(z.string().max(256)).max(1000),
+});
+
+export type PluginConsent = z.infer<typeof pluginConsentSchema>;

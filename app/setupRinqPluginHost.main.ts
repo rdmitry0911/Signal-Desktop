@@ -22,6 +22,7 @@ import {
   pluginIncomingCallSchema,
   pluginAccountStatusSchema,
   pluginActionRequestSchema,
+  pluginConsentSchema,
   pluginSurfaceRequestSchema,
   pluginWindowResultSchema,
   type PluginAccountStatus,
@@ -44,10 +45,13 @@ import {
 import { isStaging } from '../ts/util/version.std.js';
 import { PluginAccount } from './PluginAccount.main.js';
 import { PluginAuditLog } from './PluginAuditLog.main.js';
-import { discoverPlugins } from './PluginDiscovery.main.js';
+import { PluginConsentStore } from './PluginConsentStore.node.js';
+import { findPluginDirectories } from './PluginDiscovery.main.js';
 import { PluginLifecycle } from './PluginLifecycle.main.js';
+import { PluginRegistry } from './PluginRegistry.node.js';
 import { ProfileTransportHost } from './ProfileTransportHost.main.js';
 import type { TransportSettings } from './ProfileTransportProcess.main.js';
+import type { JsonValue } from './SPPDispatcher.main.js';
 import { createBackupHandlers } from './pluginBackupHandlers.main.js';
 import { PluginCalls } from './pluginCallHandlers.main.js';
 import { createProfileHandlers } from './rinqProfileHandlers.main.js';
@@ -79,6 +83,10 @@ let lifecycle: PluginLifecycle | undefined;
 let onAccountChanged: (status: PluginAccountStatus) => void = () => undefined;
 
 ipcMain.handle('plugins:get-surfaces', () => lifecycle?.getSurfaces() ?? []);
+ipcMain.handle('plugins:get-packages', () => lifecycle?.getPackages() ?? []);
+ipcMain.handle('plugins:consent', (_event, consent: unknown) => {
+  return lifecycle?.decide(pluginConsentSchema.parse(consent));
+});
 ipcMain.handle('plugins:render', (_event, request: unknown) => {
   return lifecycle?.renderSurface(pluginSurfaceRequestSchema.parse(request));
 });
@@ -134,8 +142,13 @@ ipcMain.handle('plugins:call-event', (_event, event: unknown) => {
 
 async function start(base: string): Promise<OnMounted> {
   const root = getProfilesRoot(base);
-  const plugins = await discoverPlugins();
-  if (plugins.length === 0) {
+  const registry = new PluginRegistry({
+    findDirectories: findPluginDirectories,
+    consents: new PluginConsentStore(join(base, 'plugins', 'consent.json')),
+    copiesRoot: join(base, 'plugin-copies'),
+  });
+  await registry.load();
+  if (registry.getPackages().length === 0) {
     return () => clearRemount(root);
   }
 
@@ -154,29 +167,47 @@ async function start(base: string): Promise<OnMounted> {
     });
   };
 
+  // To all plugins, or to one that started later than the others.
+  const notify = (
+    method: string,
+    params: { [key: string]: JsonValue },
+    pluginId?: string
+  ) => {
+    if (pluginId == null) {
+      lifecycle?.notifyAllPlugins(method, params);
+    } else {
+      lifecycle?.notifyPlugin(pluginId, method, params);
+    }
+  };
+
   const sendRemountComplete = (
     profileId: string,
     ok: boolean,
-    reason: string
+    reason: string,
+    pluginId?: string
   ) => {
     audit(
       `plugin/onProfileRemountComplete profile_id=${profileId} ok=${ok} reason=${reason}`
     );
-    lifecycle?.notifyAllPlugins('plugin/onProfileRemountComplete', {
-      profile_id: profileId,
-      ok,
-      reason,
-    });
+    notify(
+      'plugin/onProfileRemountComplete',
+      { profile_id: profileId, ok, reason },
+      pluginId
+    );
   };
 
-  const sendWake = (reason: string, profileId?: string) => {
+  const sendWake = (reason: string, profileId?: string, pluginId?: string) => {
     audit(`plugin/onWake reason=${reason} profile_id=${profileId ?? 'all'}`);
-    lifecycle?.notifyAllPlugins('plugin/onWake', {
-      reason,
-      budget_ms: MAX_DRAIN_BUDGET_MS,
-      current_profile_id: mountedProfileId,
-      ...(profileId && { profile_id: profileId }),
-    });
+    notify(
+      'plugin/onWake',
+      {
+        reason,
+        budget_ms: MAX_DRAIN_BUDGET_MS,
+        current_profile_id: mountedProfileId,
+        ...(profileId && { profile_id: profileId }),
+      },
+      pluginId
+    );
   };
 
   const transportHost = new ProfileTransportHost({
@@ -205,15 +236,14 @@ async function start(base: string): Promise<OnMounted> {
   };
 
   const host = new PluginLifecycle({
+    registry,
     audit: auditLog,
     signalHandlers: {
       ...transports.handlers,
       ...createBackupHandlers({
         account,
         askWindow,
-        getPluginName: id =>
-          plugins.find(({ manifest }) => manifest.plugin.id === id)?.manifest
-            .plugin.name ?? id,
+        getPluginName: id => registry.getName(id),
       }),
       ...calls.signalHandlers,
       ...createProfileHandlers({
@@ -230,6 +260,15 @@ async function start(base: string): Promise<OnMounted> {
       }),
     },
     onSurfacesChanged: () => sendToWindows('plugins:changed'),
+    onStarted: pluginId => {
+      // Allowed or restarted while the app is open: it missed the start.
+      if (mountedSql != null) {
+        sendRemountComplete(mountedProfileId, true, 'startup_mount', pluginId);
+        sendWake('app_start', undefined, pluginId);
+      }
+    },
+    // Nothing goes on receiving for a plugin that may not run any more.
+    onStopped: pluginId => transports.closePlugin(pluginId),
     getUnreadCount: transports.getUnreadCount,
   });
   lifecycle = host;
@@ -262,7 +301,7 @@ async function start(base: string): Promise<OnMounted> {
     drop(wake());
   });
   app.on('will-quit', () => transportHost.kill());
-  await host.startAll(plugins);
+  await host.startAll();
 
   // A plugin may repair the pointer here, before any profile data is opened.
   const remount = readRemount(root);

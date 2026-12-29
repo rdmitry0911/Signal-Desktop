@@ -137,6 +137,8 @@ const IPC: IPCType = {
         ipc.off('plugins:changed', listener);
       };
     },
+    getPackages: () => ipc.invoke('plugins:get-packages'),
+    sendConsent: consent => ipc.invoke('plugins:consent', consent),
     reportAccount: status => ipc.invoke('plugins:account-status', status),
     onStartLinking: callback => {
       const listener = () => callback();

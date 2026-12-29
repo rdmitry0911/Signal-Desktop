@@ -33,6 +33,8 @@ import type {
   PluginAccountStatus,
   PluginActionRequest,
   PluginActionResult,
+  PluginConsent,
+  PluginPackageInfo,
   PluginRenderResult,
   PluginSurface,
   PluginSurfaceRequest,
@@ -64,6 +66,8 @@ export type IPCType = {
     render: (request: PluginSurfaceRequest) => Promise<PluginRenderResult>;
     runAction: (request: PluginActionRequest) => Promise<PluginActionResult>;
     onChanged: (callback: () => void) => () => void;
+    getPackages: () => Promise<ReadonlyArray<PluginPackageInfo>>;
+    sendConsent: (consent: PluginConsent) => Promise<void>;
     reportAccount: (status: PluginAccountStatus) => Promise<void>;
     onStartLinking: (callback: () => void) => () => void;
     /** Ask the plugins about a call; null when none takes part in it. */

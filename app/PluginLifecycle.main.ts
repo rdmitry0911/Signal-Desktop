@@ -7,14 +7,15 @@
 // (D4 lifecycle / C-DESK-LIFECYCLE).
 // Reference doc: Signal-plugin/docs/rinq-desktop-plugin-runtime-contract.md.
 //
-// For each discovered plugin: spawn via PluginHost, wire the SPPDispatcher
-// to its port, send plugin/initialize with one grant token per requested
-// capability, renew those tokens before they expire, stop everything on
-// will-quit, and honor the manifest's restart_on_crash + max_restart_attempts.
-// Sustained failure -> mark the plugin disabled and emit a host-side audit
-// entry.
+// For each plugin that the registry lets run: spawn via PluginHost, wire the
+// SPPDispatcher to its port, send plugin/initialize with one grant token per
+// capability that the user approved, renew those tokens before they expire,
+// stop everything on will-quit, and honor the manifest's restart_on_crash +
+// max_restart_attempts. Sustained failure -> mark the plugin disabled and emit
+// a host-side audit entry.
 
 import { app } from 'electron';
+import { rm } from 'node:fs/promises';
 
 import { createLogger } from '../ts/logging/log.std.js';
 import * as Errors from '../ts/types/errors.std.js';
@@ -23,17 +24,15 @@ import {
   parsePluginUi,
   type PluginActionRequest,
   type PluginActionResult,
+  type PluginConsent,
   type PluginFailure,
+  type PluginPackageInfo,
   type PluginRenderResult,
   type PluginSurface,
   type PluginSurfaceRequest,
 } from '../ts/types/PluginSurface.std.js';
-import type { DiscoveredPlugin } from './PluginDiscovery.main.js';
-import {
-  getEntrypoint,
-  spawnPlugin,
-  verifyPluginIntegrity,
-} from './PluginHost.main.js';
+import { spawnPlugin } from './PluginHost.main.js';
+import type { PluginRegistry, RunnablePlugin } from './PluginRegistry.node.js';
 import { GrantStore } from './GrantStore.main.js';
 import { PluginAuditLog } from './PluginAuditLog.main.js';
 import {
@@ -49,12 +48,15 @@ const log = createLogger('PluginLifecycle');
 const GRANT_TTL_MS = 60 * 60 * 1000;
 const PRE_MOUNT_TIMEOUT_MS = 5000;
 const MAX_REASON_LENGTH = 500;
+// A native program gets three seconds before it is killed.
+const STOP_TIMEOUT_MS = 4000;
 
 type RegisteredPlugin = {
-  manifest: DiscoveredPlugin;
+  manifest: RunnablePlugin;
   dispatcher: SPPDispatcher | null;
   grants: GrantRenewal | null;
   dispose: () => void;
+  exited: Promise<void>;
   status: 'starting' | 'running' | 'disabled' | 'crashed';
   restartCount: number;
 };
@@ -67,27 +69,28 @@ export type GrantRenewal = Readonly<{
 }>;
 
 /**
- * Issues one token per capability that the manifest requests and sends new
+ * Issues one token per approved capability (`signal/<method>`) and sends new
  * ones twice per lifetime. The plugin attaches the token of the method it calls.
  */
 export function startGrantRenewal({
   grants,
-  plugin,
+  pluginId,
+  capabilities,
   send,
   ttlMs = GRANT_TTL_MS,
 }: {
   grants: GrantStore;
-  plugin: DiscoveredPlugin['manifest'];
+  pluginId: string;
+  capabilities: ReadonlyArray<string>;
   send: (method: string, params: JsonValue) => void;
   ttlMs?: number;
 }): GrantRenewal {
   const issue = () =>
     Object.fromEntries(
-      Object.keys(plugin.requests).map(key => {
-        const capability = key.startsWith('signal/') ? key : `signal/${key}`;
-        const grant = grants.issue(plugin.plugin.id, capability, { ttlMs });
-        return [capability, grant.token];
-      })
+      capabilities.map(capability => [
+        capability,
+        grants.issue(pluginId, capability, { ttlMs }).token,
+      ])
     );
   const renew = () => send('plugin/grantsRenewed', { grantTokens: issue() });
   const timer = setInterval(renew, ttlMs / 2);
@@ -105,18 +108,27 @@ function toFailure(error: unknown): PluginFailure {
 
 export class PluginLifecycle {
   #plugins = new Map<string, RegisteredPlugin>();
+  // Starts and stops of one plugin never overlap.
+  #changes = new Map<string, Promise<void>>();
+  #registry: PluginRegistry;
   #grants: GrantStore;
   #audit: PluginAuditLog;
   #signalHandlers: SignalHandlerMap;
   #onSurfacesChanged: () => void;
+  #onStarted: (pluginId: string) => void;
+  #onStopped: (pluginId: string) => Promise<void>;
   #getUnreadCount: () => number;
   #isShuttingDown = false;
 
   constructor(args: {
+    registry: PluginRegistry;
     grants?: GrantStore;
     audit?: PluginAuditLog;
     signalHandlers: SignalHandlerMap;
     onSurfacesChanged?: () => void;
+    onStarted?: (pluginId: string) => void;
+    /** The user withdrew or changed the consent. */
+    onStopped?: (pluginId: string) => Promise<void>;
     /** For the badge of the tab. */
     getUnreadCount?: () => number;
   }) {
@@ -124,54 +136,121 @@ export class PluginLifecycle {
     this.#audit = args.audit ?? new PluginAuditLog();
     this.#signalHandlers = args.signalHandlers;
     this.#getUnreadCount = args.getUnreadCount ?? (() => 0);
+    this.#registry = args.registry;
     this.#onSurfacesChanged = args.onSurfacesChanged ?? (() => undefined);
+    this.#onStarted = args.onStarted ?? (() => undefined);
+    this.#onStopped = args.onStopped ?? (async () => undefined);
   }
 
-  /** Spawn + initialize the discovered plugins (call from app.whenReady). */
-  async startAll(plugins: ReadonlyArray<DiscoveredPlugin>): Promise<void> {
+  /** Start every plugin that the user has allowed. */
+  async startAll(): Promise<void> {
     // Not `before-quit`: quitting can still be cancelled at that point.
     app.on('will-quit', () => this.#shutdownAll());
-    await Promise.all(plugins.map(plugin => this.#start(plugin)));
-  }
-
-  async #start(plugin: DiscoveredPlugin): Promise<void> {
-    const { id } = plugin.manifest.plugin;
-    const pluginVersion = plugin.manifest.plugin.version;
-    // Closure rinq-desktop-plugin-user-install-esm U4 / C-ESM-AUDIT-DISCOVERED-FROM:
-    // map the discovery origin into the closed audit enum. The DiscoveredPlugin
-    // type uses 'bundled' / 'user-install' (D1 wiring); the audit field uses
-    // 'bundled_asar' / 'user_install' (closed enum on the wire).
-    const discoveredFrom: 'bundled_asar' | 'user_install' =
-      plugin.origin === 'user-install' ? 'user_install' : 'bundled_asar';
-
-    // Closure rinq-desktop-plugin-user-install-esm U6 / C-ESM-INTEGRITY:
-    // verify the entrypoint's SHA-256 against the bundled sha256sums.txt
-    // (when present) BEFORE spawning. Mismatch -> refuse to load, emit an
-    // `error` audit entry with `reason: 'sha256_mismatch'` and the
-    // discovered_from provenance, do NOT initialise the plugin. When the
-    // checksum file is absent (e.g. bundled-asar plugins shipped before
-    // this closure landed), the check is skipped silently and we proceed
-    // to spawn — preserving the bundled-asar lane validated by the parent
-    // closure.
-    const entrypointRel = getEntrypoint(plugin);
-    if (entrypointRel) {
-      const integrity = verifyPluginIntegrity(plugin.pluginDir, entrypointRel);
-      if (!integrity.ok) {
-        log.warn(
-          `plugin ${id} integrity check FAILED: ${integrity.reason}: ${integrity.detail}`
-        );
+    for (const item of this.#registry.getPackages()) {
+      if (item.state === 'blocked') {
         this.#audit.append({
-          plugin_id: id,
+          plugin_id: item.name,
           outcome: 'error',
-          method: 'plugin/integrity_check',
-          discovered_from: discoveredFrom,
-          plugin_version: pluginVersion,
-          reason: integrity.reason,
-          detail: integrity.detail,
+          method: 'host/package_check',
+          discovered_from: item.isBundled ? 'bundled_asar' : 'user_install',
+          reason: item.problem,
+          detail: item.detail ?? undefined,
         });
-        return; // refuse to load — subsequent restarts won't retry until file changes
       }
     }
+    await Promise.all(
+      this.#registry
+        .getAllowedIds()
+        .map(id => this.#change(id, () => this.#start(id, 0)))
+    );
+  }
+
+  getPackages(): Array<PluginPackageInfo> {
+    return this.#registry.getPackages();
+  }
+
+  /** The user allowed, refused or changed what a plugin may do. */
+  async decide(consent: PluginConsent): Promise<void> {
+    const id = this.#registry.decide(consent);
+    this.#audit.append({
+      plugin_id: id,
+      outcome: 'lifecycle',
+      method: 'host/consent',
+      detail: consent.isAllowed
+        ? `allowed ${consent.capabilities.join(' ')}`
+        : 'refused',
+    });
+    if (!consent.isAllowed) {
+      // At once, also when a start is still waiting for its answer.
+      await this.#stop(id);
+    }
+    await this.#change(id, async () => {
+      await this.#stop(id);
+      if (consent.isAllowed) {
+        await this.#start(id, 0);
+      }
+    });
+    this.#onSurfacesChanged();
+  }
+
+  async #change(id: string, change: () => Promise<void>): Promise<void> {
+    const previous = this.#changes.get(id) ?? Promise.resolve();
+    const run = async () => {
+      await previous;
+      try {
+        await change();
+      } catch (error) {
+        log.warn(`plugin ${id}`, Errors.toLogFormat(error));
+      }
+    };
+    const current = run();
+    this.#changes.set(id, current);
+    await current;
+  }
+
+  async #stop(id: string): Promise<void> {
+    const entry = this.#plugins.get(id);
+    if (entry == null) {
+      return;
+    }
+    // From here on its exit is not a crash.
+    this.#plugins.delete(id);
+    entry.dispatcher?.notifyPlugin('plugin/shutdown', {});
+    entry.grants?.stop();
+    entry.dispatcher?.close();
+    entry.dispose();
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      entry.exited,
+      new Promise<void>(resolve => {
+        timer = setTimeout(resolve, STOP_TIMEOUT_MS);
+      }),
+    ]);
+    clearTimeout(timer);
+    await this.#onStopped(id);
+  }
+
+  async #start(id: string, restartCount: number): Promise<void> {
+    if (this.#isShuttingDown) {
+      return;
+    }
+    // Checks the signature of the whole package and copies what was checked.
+    const plugin = await this.#registry.prepare(id);
+    if (plugin == null) {
+      this.#plugins.delete(id);
+      this.#audit.append({
+        plugin_id: id,
+        outcome: 'error',
+        method: 'host/start',
+        reason: 'not_allowed_or_changed',
+      });
+      this.#onSurfacesChanged();
+      return;
+    }
+    const pluginVersion = plugin.manifest.plugin.version;
+    // The audit log has its own closed set of names for the two places.
+    const discoveredFrom: 'bundled_asar' | 'user_install' =
+      plugin.origin === 'user-install' ? 'user_install' : 'bundled_asar';
 
     let runtime;
     try {
@@ -181,6 +260,7 @@ export class PluginLifecycle {
     }
     if (!runtime) {
       log.warn(`plugin ${id} could not be spawned on ${process.platform}`);
+      await rm(plugin.pluginDir, { recursive: true, force: true });
       return;
     }
     const dispatcher = new SPPDispatcher({
@@ -194,7 +274,8 @@ export class PluginLifecycle {
     });
     const grants = startGrantRenewal({
       grants: this.#grants,
-      plugin: plugin.manifest,
+      pluginId: id,
+      capabilities: plugin.approved,
       send: (method, params) => dispatcher.notifyPlugin(method, params),
     });
 
@@ -203,12 +284,19 @@ export class PluginLifecycle {
       dispatcher,
       grants,
       dispose: runtime.dispose,
+      exited: new Promise(resolve => {
+        runtime.onExit(() => {
+          rm(plugin.pluginDir, { recursive: true, force: true })
+            .catch(error => log.warn(`remove copy of ${id}: ${String(error)}`))
+            .finally(resolve);
+        });
+      }),
       status: 'starting',
-      restartCount: this.#plugins.get(id)?.restartCount ?? 0,
+      restartCount,
     };
     this.#plugins.set(id, entry);
     runtime.onExit(code => {
-      void this.#onPluginExit(plugin, code);
+      void this.#onPluginExit(entry, code);
     });
 
     this.#audit.append({
@@ -247,15 +335,18 @@ export class PluginLifecycle {
       });
     }
     this.#onSurfacesChanged();
+    if (entry.status === 'running') {
+      this.#onStarted(id);
+    }
   }
 
   async #onPluginExit(
-    plugin: DiscoveredPlugin,
+    entry: RegisteredPlugin,
     code: number | null
   ): Promise<void> {
-    const { id } = plugin.manifest.plugin;
-    const entry = this.#plugins.get(id);
-    if (!entry || this.#isShuttingDown) {
+    const { manifest } = entry.manifest;
+    const { id } = manifest.plugin;
+    if (this.#plugins.get(id) !== entry || this.#isShuttingDown) {
       return;
     }
     this.#audit.append({
@@ -265,22 +356,23 @@ export class PluginLifecycle {
     });
     entry.grants?.stop();
     entry.dispatcher?.close();
-    entry.grants = null;
-    entry.dispatcher = null;
-    entry.status = 'crashed';
+    Object.assign(entry, { grants: null, dispatcher: null, status: 'crashed' });
     this.#onSurfacesChanged();
 
-    const { lifecycle } = plugin.manifest;
+    const { lifecycle } = manifest;
     const maxRestarts = lifecycle.max_restart_attempts ?? 3;
     if (lifecycle.restart_on_crash && entry.restartCount < maxRestarts) {
-      entry.restartCount += 1;
-      log.info(
-        `restarting plugin ${id} (attempt ${entry.restartCount}/${maxRestarts})`
-      );
-      await this.#start(plugin);
+      const attempt = entry.restartCount + 1;
+      log.info(`restarting plugin ${id} (attempt ${attempt}/${maxRestarts})`);
+      await this.#change(id, async () => {
+        // The user may have decided something else in the meantime.
+        if (this.#plugins.get(id) === entry) {
+          await this.#start(id, attempt);
+        }
+      });
       return;
     }
-    entry.status = 'disabled';
+    Object.assign(entry, { status: 'disabled' });
     this.#audit.append({
       plugin_id: id,
       outcome: 'lifecycle',
@@ -456,6 +548,10 @@ export class PluginLifecycle {
         log.warn(`notification action ${method}`, Errors.toLogFormat(error));
       })
       .finally(() => this.#onSurfacesChanged());
+  }
+
+  notifyPlugin(pluginId: string, method: string, params: JsonValue): void {
+    this.#plugins.get(pluginId)?.dispatcher?.notifyPlugin(method, params);
   }
 
   /** Generic broadcast notification to all running plugins (no response). */

@@ -81,9 +81,7 @@ async function startHost({
   const { startGrantRenewal } = load('app/PluginLifecycle.main.js');
   const { SPPDispatcher } = load('app/SPPDispatcher.main.js');
   const { createProfileHandlers } = load('app/rinqProfileHandlers.main.js');
-  const { createTransportHandlers } = load(
-    'app/rinqTransportHandlers.main.js'
-  );
+  const { createTransportHandlers } = load('app/rinqTransportHandlers.main.js');
   const { PluginAccount } = load('app/PluginAccount.main.js');
   const selection = load('ts/util/rinqProfileSelection.node.js');
 
@@ -167,14 +165,10 @@ async function startHost({
   );
   const renewal = startGrantRenewal({
     grants,
-    plugin: {
-      ...manifest,
-      requests: Object.fromEntries(
-        Object.entries(manifest.requests).filter(
-          ([name]) => !withoutGrants.includes(name)
-        )
-      ),
-    },
+    pluginId: PLUGIN_ID,
+    capabilities: Object.keys(manifest.requests).filter(
+      name => !withoutGrants.includes(name)
+    ),
     send: (method, params) => dispatcher.notifyPlugin(method, params),
     ttlMs: grantTtlMs,
   });
@@ -230,10 +224,10 @@ async function startHost({
 /** Real discovery on an empty plugin directory. */
 async function runWithoutPlugin(root) {
   stubElectron(root, path.join(root, 'no-app'));
-  const { discoverPlugins } = require(
+  const { findPluginDirectories } = require(
     path.join(DESKTOP_ROOT, 'app/PluginDiscovery.main.js')
   );
-  const plugins = await discoverPlugins();
+  const plugins = await findPluginDirectories();
   return { plugin_discovered: plugins.length > 0 };
 }
 
