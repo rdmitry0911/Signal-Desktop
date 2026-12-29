@@ -290,7 +290,8 @@ export type PluginWindowRequest =
       scope: PluginNetworkScope;
       reason: string | null;
       pluginName: string;
-    }>;
+    }>
+  | Readonly<{ type: 'history'; pluginName: string }>;
 
 export const pluginWindowResultSchema = z.discriminatedUnion('ok', [
   z.object({

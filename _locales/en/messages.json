@@ -575,6 +575,22 @@
     "messageformat": "Allow",
     "description": "Button that allows a plugin to connect to an address"
   },
+  "icu:PluginHistory__title": {
+    "messageformat": "Give {plugin} the messages of Signal Desktop?",
+    "description": "Title of the question when a plugin wants to import the messages of the official Signal Desktop app on this computer"
+  },
+  "icu:PluginHistory__body": {
+    "messageformat": "{plugin} will get a copy of all your messages and files in Signal Desktop on this computer, and the key that opens them. Signal Desktop itself is not changed. Continue only if you have just started this import there.",
+    "description": "Text of the question when a plugin wants to import the messages of the official Signal Desktop app"
+  },
+  "icu:PluginHistory__keychain": {
+    "messageformat": "macOS then asks for your password, usually twice, because the key is in your keychain. Choose “Allow”, not “Always Allow”.",
+    "description": "Added to the question on macOS when a plugin wants to import the messages of the official Signal Desktop app. Allow and Always Allow are the buttons of a dialog of macOS"
+  },
+  "icu:PluginHistory__confirm": {
+    "messageformat": "Continue",
+    "description": "Button that gives a plugin a copy of the messages of the official Signal Desktop app"
+  },
   "icu:PluginFiles__open": {
     "messageformat": "{plugin}: choose a file to give to the plugin",
     "description": "Title of the dialog of the system for opening a file"

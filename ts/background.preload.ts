@@ -228,6 +228,7 @@ import { addGlobalKeyboardShortcuts } from './services/addGlobalKeyboardShortcut
 import { createEventHandler } from './quill/signal-clipboard/util.dom.js';
 import { onCallLogEventSync } from './util/onCallLogEventSync.preload.js';
 import { handlePluginBackupRequest } from './services/pluginBackups.preload.js';
+import { handlePluginHistoryRequest } from './services/pluginHistory.dom.js';
 import { handlePluginNetworkRequest } from './services/pluginNetwork.dom.js';
 import { pluginCalls } from './services/pluginCalls.preload.js';
 import { backupsService } from './services/backups/index.preload.js';
@@ -1294,6 +1295,8 @@ export async function startApp(): Promise<void> {
         return pluginCalls.start(request);
       case 'network':
         return handlePluginNetworkRequest(request);
+      case 'history':
+        return handlePluginHistoryRequest(request);
       default:
         return handlePluginBackupRequest(request);
     }

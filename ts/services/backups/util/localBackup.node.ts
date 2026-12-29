@@ -257,7 +257,10 @@ export async function verifyLocalBackupMetadata({
     'verifyLocalBackupMetadata: Must have backupId.encryptedId'
   );
 
-  const localBackupBackupId = decryptAesCtr(metadataKey, encryptedId, iv);
+  // Android writes 12 bytes: the start of a counter that begins at 0.
+  const counter = new Uint8Array(LOCAL_BACKUP_BACKUP_ID_IV_LENGTH);
+  counter.set(iv);
+  const localBackupBackupId = decryptAesCtr(metadataKey, encryptedId, counter);
   strictAssert(
     Bytes.areEqual(backupId, localBackupBackupId),
     'verifyLocalBackupMetadata: backupId must match the local backup backupId'

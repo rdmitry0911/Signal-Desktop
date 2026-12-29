@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { assert } from 'chai';
+import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdir, mkdtemp, rm, readdir, writeFile } from 'node:fs/promises';
@@ -12,7 +13,12 @@ import {
   getLocalBackupPathForMediaName,
   pruneLocalBackups,
   writeLocalBackupFilesList,
+  verifyLocalBackupMetadata,
+  writeLocalBackupMetadata,
 } from '../../../services/backups/util/localBackup.node.js';
+import { LOCAL_BACKUP_VERSION } from '../../../services/backups/constants.std.js';
+import { encryptAesCtr } from '../../../Crypto.node.js';
+import { Signal } from '../../../protobuf/index.std.js';
 
 async function createSnapshot({
   backupsBaseDir,
@@ -112,5 +118,52 @@ describe('localBackup/pruneLocalBackups', () => {
       'cc-newest',
       'dd-shared',
     ]);
+  });
+});
+
+describe('localBackup/verifyLocalBackupMetadata', () => {
+  const metadataKey = randomBytes(32);
+  const backupId = randomBytes(16);
+  let snapshotDir: string;
+
+  beforeEach(async () => {
+    snapshotDir = await mkdtemp(path.join(tmpdir(), 'local-backup-metadata-'));
+  });
+  afterEach(async () => {
+    await rm(snapshotDir, { recursive: true, force: true });
+  });
+
+  it('accepts what this app writes, and refuses another id', async () => {
+    await writeLocalBackupMetadata({ snapshotDir, backupId, metadataKey });
+    assert.isTrue(
+      await verifyLocalBackupMetadata({ snapshotDir, backupId, metadataKey })
+    );
+    await assert.isRejected(
+      verifyLocalBackupMetadata({
+        snapshotDir,
+        backupId: randomBytes(16),
+        metadataKey,
+      }),
+      /backupId must match/
+    );
+  });
+
+  it('accepts the 12-byte IV of Android', async () => {
+    const iv = randomBytes(12);
+    const encryptedId = encryptAesCtr(
+      metadataKey,
+      backupId,
+      Buffer.concat([iv, Buffer.alloc(4)])
+    );
+    await writeFile(
+      path.join(snapshotDir, 'metadata'),
+      Signal.backup.local.Metadata.encode({
+        backupId: { iv, encryptedId },
+        version: LOCAL_BACKUP_VERSION,
+      })
+    );
+    assert.isTrue(
+      await verifyLocalBackupMetadata({ snapshotDir, backupId, metadataKey })
+    );
   });
 });

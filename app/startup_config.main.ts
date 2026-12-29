@@ -3,7 +3,6 @@
 
 import { app } from 'electron';
 
-import { name } from '../ts/util/packageJson.node.js';
 import { createLogger } from '../ts/logging/log.std.js';
 import * as GlobalErrors from './global_errors.main.js';
 
@@ -15,7 +14,8 @@ GlobalErrors.addHandler();
 // set such that only we have read access to our files
 process.umask(0o077);
 
-export const AUMID = `org.whispersystems.${name}`;
+// `build.appId` in package.json, which a packaged app does not have.
+export const AUMID = 'org.rinq.desktop';
 log.info('Set Windows Application User Model ID (AUMID)', {
   AUMID,
 });

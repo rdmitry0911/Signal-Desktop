@@ -45,6 +45,7 @@ import {
   writeRemount,
 } from '../ts/util/rinqProfileSelection.node.js';
 import { isStaging } from '../ts/util/version.std.js';
+import { decryptHistoryKey } from './HistoryKey.main.js';
 import { PluginAccount } from './PluginAccount.main.js';
 import { PluginAuditLog } from './PluginAuditLog.main.js';
 import { PluginConsentStore } from './PluginConsentStore.node.js';
@@ -61,6 +62,10 @@ import {
   createFileHandlers,
   type FileDialogs,
 } from './pluginFileHandlers.main.js';
+import {
+  createHistoryHandlers,
+  findSignalDesktop,
+} from './pluginHistoryHandlers.main.js';
 import { createNetworkHandlers } from './pluginNetworkHandlers.main.js';
 import { createProfileHandlers } from './rinqProfileHandlers.main.js';
 import {
@@ -314,6 +319,13 @@ async function start(base: string, options: SetupOptions): Promise<OnMounted> {
   };
 
   const dialogs = new PluginDialogs();
+  const onCopied = (id: string, method: string, size: number) =>
+    auditLog.append({
+      plugin_id: id,
+      outcome: 'lifecycle',
+      method,
+      detail: `size=${size}`,
+    });
   const host: PluginLifecycle = new PluginLifecycle({
     registry,
     audit: auditLog,
@@ -331,13 +343,17 @@ async function start(base: string, options: SetupOptions): Promise<OnMounted> {
         fileDialogs: createFileDialogs(options),
         getName: id => registry.getName(id),
         getDirectories: id => host.getDirectories(id),
-        onCopied: (id, method, size) =>
-          auditLog.append({
-            plugin_id: id,
-            outcome: 'lifecycle',
-            method,
-            detail: `size=${size}`,
-          }),
+        onCopied,
+      }),
+      ...createHistoryHandlers({
+        account,
+        dialogs,
+        askWindow,
+        decryptKey: decryptHistoryKey,
+        findProfile: () => findSignalDesktop(app.getPath('appData')),
+        getDirectories: id => host.getDirectories(id),
+        getName: id => registry.getName(id),
+        onCopied,
       }),
       ...calls.signalHandlers,
       ...createProfileHandlers({

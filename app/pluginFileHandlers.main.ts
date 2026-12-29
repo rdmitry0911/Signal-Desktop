@@ -57,7 +57,10 @@ export type FileDialogs = Readonly<{
   chooseTarget: (pluginName: string, name: string) => Promise<string | null>;
 }>;
 
-async function requireSpace(directory: string, size: number): Promise<void> {
+export async function requireSpace(
+  directory: string,
+  size: number
+): Promise<void> {
   const { bavail, bsize } = await statfs(directory);
   if (bavail * bsize < size + FREE_SPACE_MARGIN) {
     throw new RpcError(ERR_INTERNAL, 'there is not enough free space');
@@ -137,7 +140,7 @@ async function openOutgoing(
 }
 
 /** An error of the file system names the path, which the plugin must not learn. */
-async function withoutPaths<T>(run: () => Promise<T>): Promise<T> {
+export async function withoutPaths<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (error) {
