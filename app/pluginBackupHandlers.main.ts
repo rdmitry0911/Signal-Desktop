@@ -5,8 +5,8 @@
 // account, or hands one over for import. Both are done by the window with
 // Signal's own backup code. What happens to a backup is the plugin's business.
 
-import { realpath } from 'node:fs/promises';
-import { isAbsolute, sep } from 'node:path';
+import { mkdtemp, readdir, realpath, rename, rm } from 'node:fs/promises';
+import { isAbsolute, join, relative, sep } from 'node:path';
 
 import { LinkState } from '../ts/types/PluginSurface.std.js';
 import type {
@@ -24,14 +24,22 @@ import {
 } from './SPPDispatcher.main.js';
 
 /** The host may reach more than the plugin, so it must not be sent elsewhere. */
-async function isInside(parent: string, directory: string): Promise<boolean> {
-  try {
-    const [root, path] = await Promise.all(
-      [parent, directory].map(it => realpath(it))
+async function getRealPath(parent: string, directory: string): Promise<string> {
+  const [root, path] = await Promise.all(
+    [parent, directory].map(it => realpath(it).catch(() => null))
+  );
+  if (root == null || !path?.startsWith(root + sep)) {
+    throw new RpcError(
+      ERR_INVALID_PARAMS,
+      'directory: not in the state directory of the plugin'
     );
-    return path.startsWith(root + sep);
-  } catch {
-    return false;
+  }
+  return path;
+}
+
+async function requireEmpty(directory: string): Promise<void> {
+  if ((await readdir(directory)).length > 0) {
+    throw new RpcError(ERR_INTERNAL, 'the directory is not empty');
   }
 }
 
@@ -48,6 +56,52 @@ export function createBackupHandlers({
 }>): SignalHandlerMap {
   let isBusy = false;
 
+  async function ask(
+    type: 'export' | 'import',
+    pluginId: string,
+    directory: string
+  ): Promise<JsonValue> {
+    const result = await askWindow({
+      type,
+      directory,
+      pluginName: getPluginName(pluginId),
+    });
+    if (!result.ok) {
+      throw new RpcError(ERR_INTERNAL, result.error);
+    }
+    return result.value;
+  }
+
+  /**
+   * The user answers and Signal writes for a long time, and meanwhile the plugin could
+   * put a link in the place of its directory. So the backup is made where the plugin
+   * can only read, and moved in one step.
+   */
+  async function runExport(
+    pluginId: string,
+    directory: string
+  ): Promise<JsonValue> {
+    const { stateDir, exchangeDir } = getDirectories(pluginId);
+    await requireEmpty(await getRealPath(stateDir, directory));
+    const temporary = await mkdtemp(join(exchangeDir, 'export-'));
+    try {
+      const value = (await ask('export', pluginId, temporary)) as {
+        snapshot_directory: string;
+      };
+      // Fails if it is no longer an empty directory.
+      await rename(temporary, await getRealPath(stateDir, directory));
+      return {
+        ...value,
+        snapshot_directory: join(
+          directory,
+          relative(temporary, value.snapshot_directory)
+        ),
+      };
+    } finally {
+      await rm(temporary, { recursive: true, force: true });
+    }
+  }
+
   async function run(
     type: 'export' | 'import',
     pluginId: string,
@@ -57,12 +111,10 @@ export function createBackupHandlers({
     if (typeof directory !== 'string' || !isAbsolute(directory)) {
       throw new RpcError(ERR_INVALID_PARAMS, 'directory: not an absolute path');
     }
-    if (!(await isInside(getDirectories(pluginId).stateDir, directory))) {
-      throw new RpcError(
-        ERR_INVALID_PARAMS,
-        'directory: not in the state directory of the plugin'
-      );
-    }
+    const path = await getRealPath(
+      getDirectories(pluginId).stateDir,
+      directory
+    );
     const isLinked = account.status?.state === LinkState.Linked;
     if (type === 'export' && !isLinked) {
       throw new RpcError(ERR_INTERNAL, 'no account is linked here');
@@ -78,15 +130,9 @@ export function createBackupHandlers({
     }
     isBusy = true;
     try {
-      const result = await askWindow({
-        type,
-        directory,
-        pluginName: getPluginName(pluginId),
-      });
-      if (!result.ok) {
-        throw new RpcError(ERR_INTERNAL, result.error);
-      }
-      return result.value;
+      return type === 'export'
+        ? await runExport(pluginId, directory)
+        : await ask('import', pluginId, path);
     } finally {
       isBusy = false;
     }

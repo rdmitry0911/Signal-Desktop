@@ -6,8 +6,11 @@
 // left of it is removed here, before the plugin is loaded. The plugin sees the
 // same `process.parentPort` as in a utility process of Electron.
 
+import childProcess from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { syncBuiltinESMExports } from 'node:module';
+import inspector from 'node:inspector';
+import inspectorPromises from 'node:inspector/promises';
+import nodeModule, { syncBuiltinESMExports } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import workerThreads from 'node:worker_threads';
 
@@ -17,11 +20,20 @@ if (host == null) {
 }
 const { entry } = workerData as { entry: string };
 
-// Bindings of Electron, native libraries, and a worker that would have both again.
+// Bindings of Electron and native libraries.
 for (const name of ['_linkedBinding', 'binding', 'dlopen']) {
   Object.defineProperty(process, name, { value: undefined });
 }
+// Threads that would have both again: a worker, and the one for module hooks.
 Object.assign(workerThreads, { Worker: undefined });
+Object.assign(nodeModule, { register: undefined });
+// The debugger runs code in the main thread, which has the API of Electron. A
+// process that the plugin starts could stay when this one ends.
+for (const all of [inspector, inspectorPromises, childProcess]) {
+  for (const name of Object.keys(all)) {
+    Object.assign(all, { [name]: undefined });
+  }
+}
 syncBuiltinESMExports();
 
 const port = {

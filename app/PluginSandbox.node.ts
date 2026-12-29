@@ -49,6 +49,23 @@ export type SandboxCommand = Readonly<{
 // ---- Linux
 
 const BWRAP = 'bwrap';
+// Chromium leaves about a hundred files and sockets of the app open for every program
+// that Node starts: IndexedDB, Local Storage, the display. bubblewrap passes them on,
+// so they are closed first. This needs bash, others know only descriptors up to 9.
+const CLOSE_FILES_AND_START_BWRAP = `
+for file in /proc/self/fd/*; do
+  file=\${file##*/}
+  if [ "$file" -gt 2 ]; then eval "exec $file>&-"; fi
+done
+exec ${BWRAP} "$@"`;
+const getBwrap = (args: ReadonlyArray<string>) => ({
+  file: 'bash',
+  args: ['-c', CLOSE_FILES_AND_START_BWRAP, BWRAP, ...args],
+  // Not the environment of the app: a helper of bubblewrap stays in the sandbox, and
+  // the plugin can read what it was started with, whatever `--clearenv` clears.
+  env: { PATH: process.env.PATH },
+  cwd: '/',
+});
 
 // Links on most systems (`/lib` -> `usr/lib`), directories on others.
 const SYSTEM_DIRECTORIES = ['/bin', '/sbin', '/lib', '/lib32', '/lib64'];
@@ -102,9 +119,7 @@ function getLinuxCommand(options: SandboxOptions): SandboxCommand {
     args.push('--setenv', name, value);
   }
   args.push('--chdir', pluginDir, '--', options.program, ...options.args);
-  // Not the environment of the app: a helper of bubblewrap stays in the sandbox, and
-  // the plugin can read what it was started with, whatever `--clearenv` clears.
-  return { file: BWRAP, args, env: { PATH: process.env.PATH }, cwd: '/' };
+  return getBwrap(args);
 }
 
 // ---- macOS
@@ -170,11 +185,13 @@ export function getMacProfile({
 }: SandboxDirectories & Pick<SandboxOptions, 'appPaths'>): string {
   const isApp = appPaths.length > 0;
   const services = [...COMMON_SERVICES, ...(isApp ? APP_SERVICES : [])];
+  // A native plugin is one process, so that it can be ended for sure. Electron needs
+  // its helpers.
   const code = isApp ? appPaths : [pluginDir];
   const own = [pluginDir, stateDir, exchangeDir];
   return `(version 1)
 (deny default)
-(allow process-fork)
+${isApp ? '(allow process-fork)' : ''}
 (allow process-exec* ${subpaths(code)})
 (deny process-info*)
 (allow process-info* (target self))
@@ -241,12 +258,22 @@ export function getSandboxCommand(options: SandboxOptions): SandboxCommand {
  * enough: a system can have bubblewrap and still forbid it to work.
  */
 export async function checkSandbox(): Promise<PluginSandboxProblemInfo | null> {
-  const [file, args] =
-    process.platform === 'darwin'
-      ? [SANDBOX_EXEC, ['-p', '(version 1)(allow default)', '/usr/bin/true']]
-      : [BWRAP, [...getSystemArgs(), '--', '/usr/bin/env', 'true']];
+  const run = promisify(execFile);
+  const timeout = CHECK_TIMEOUT_MS;
   try {
-    await promisify(execFile)(file, args, { timeout: CHECK_TIMEOUT_MS });
+    if (process.platform === 'darwin') {
+      const args = ['-p', '(version 1)(allow default)', '/usr/bin/true'];
+      await run(SANDBOX_EXEC, args, { timeout });
+    } else {
+      await run(BWRAP, ['--version'], { timeout });
+      const { file, args, env, cwd } = getBwrap([
+        ...getSystemArgs(),
+        ...['--', '/usr/bin/env', 'true'],
+      ]);
+      await run(file, args, { env, cwd, timeout }).catch(error => {
+        throw error.code === 'ENOENT' ? new Error('bash is missing') : error;
+      });
+    }
     return null;
   } catch (error) {
     const { code, stderr } = error as { code?: unknown; stderr?: string };

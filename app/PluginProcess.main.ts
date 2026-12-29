@@ -10,7 +10,7 @@
 // handle grant tokens. The pipe belongs to one process, so the token of the
 // called method is added on this side.
 
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { sep, resolve } from 'node:path';
 import { MessageChannelMain } from 'electron';
@@ -28,6 +28,23 @@ import type { SandboxCommand } from './PluginSandbox.node.js';
 const log = createLogger('PluginProcess');
 
 const KILL_DELAY_MS = 3000;
+
+/**
+ * Ends the plugin when this app is gone, also after a crash. bubblewrap does that on
+ * Linux; macOS has nothing like it. The watcher waits for the end of its input,
+ * which only this app holds open, and so it needs no help of the plugin. The
+ * plugin cannot leave its process group: the sandbox lets a native one start no
+ * process, and PluginHostWorker takes that away from a JavaScript one.
+ */
+function watchProcessGroup(pid: number): ChildProcess {
+  const script = `read -r _; sleep ${KILL_DELAY_MS / 1000}; kill -KILL -- "-$1"`;
+  return spawn('/bin/sh', ['-c', script, 'plugin-watcher', String(pid)], {
+    env: { PATH: '/usr/bin:/bin' },
+    cwd: '/',
+    detached: true,
+    stdio: ['pipe', 'ignore', 'ignore'],
+  });
+}
 
 /** The program must be in the plugin's own directory; PATH is never searched. */
 export function resolveCommand(pluginDir: string, command: string): string {
@@ -49,7 +66,31 @@ export function startPluginProcess(
   { isNative }: { isNative: boolean }
 ): PluginRuntime {
   const { id } = plugin.manifest.plugin;
-  const child = spawn(file, args, { env, cwd, stdio: 'pipe' });
+  const isMac = process.platform === 'darwin';
+  const child = spawn(file, args, { env, cwd, stdio: 'pipe', detached: isMac });
+  const kill = () => {
+    if (child.exitCode != null || child.signalCode != null) {
+      return;
+    }
+    if (isMac && child.pid !== undefined) {
+      try {
+        process.kill(-child.pid, 'SIGKILL');
+      } catch (error) {
+        // It has just ended by itself.
+        log.warn(`plugin ${id}: ${String(error)}`);
+      }
+    } else {
+      child.kill('SIGKILL');
+    }
+  };
+  if (isMac && child.pid !== undefined) {
+    const watcher = watchProcessGroup(child.pid);
+    child.once('exit', () => watcher.kill('SIGKILL'));
+    watcher.on('error', error => {
+      log.error(`plugin ${id}: nothing would end it: ${String(error)}`);
+      kill();
+    });
+  }
   const { port1: hostPort, port2: port } = new MessageChannelMain();
 
   let tokens: Record<string, string> = {};
@@ -135,7 +176,7 @@ export function startPluginProcess(
     // The end of its input tells the plugin to finish. A signal would end the
     // sandbox, and with it the plugin at once.
     child.stdin.end();
-    const timer = setTimeout(() => child.kill('SIGKILL'), KILL_DELAY_MS);
+    const timer = setTimeout(kill, KILL_DELAY_MS);
     child.once('exit', () => clearTimeout(timer));
   };
 

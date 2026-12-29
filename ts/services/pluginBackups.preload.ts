@@ -4,7 +4,6 @@
 // Does what a plugin asked for with `signal/exportLocalBackup` and
 // `signal/importLocalBackup`; see app/pluginBackupHandlers.main.ts.
 
-import { readdir } from 'node:fs/promises';
 import noop from 'lodash/noop.js';
 
 import { createLogger } from '../logging/log.std.js';
@@ -55,9 +54,6 @@ async function run({
   const backupKey = itemStorage.get('accountEntropyPool');
   if (backupKey == null) {
     return { ok: false, error: 'this account has no backup key yet' };
-  }
-  if ((await readdir(directory)).length > 0) {
-    return { ok: false, error: 'the directory is not empty' };
   }
   if (!(await askUser(pluginName))) {
     return { ok: false, error: 'you did not allow the backup' };

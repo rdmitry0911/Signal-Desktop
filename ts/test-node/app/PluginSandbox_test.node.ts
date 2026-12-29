@@ -81,17 +81,20 @@ describe('PluginSandbox', () => {
          for f in ${root}/package/file ${root}/exchange/new; do
            (echo x > $f) 2>/dev/null && echo "writes $f"
          done
+         ls -l /proc/self/fd | sed 's/.*->/open/';
          env | sort; cat /proc/[0-9]*/environ | tr '\\0' '\\n'; ls /proc | grep -c '^[0-9]'; cat /proc/net/dev | grep -c :`,
       ],
       env: { ONLY: 'this' },
     });
-    const output = execFileSync(file, args, {
+    // Chromium leaves files open like this.
+    const leave = 'exec 3</etc/hostname 47</etc/hostname; exec "$@"';
+    const output = execFileSync('bash', ['-c', leave, 'x', file, ...args], {
       env,
       cwd,
     }).toString();
     delete process.env.PLUGIN_TEST_TOKEN;
     assert.match(output, /^packagedgiven\n/);
-    assert.notMatch(output, /sees|writes|secret|TOKEN/);
+    assert.notMatch(output, /sees|writes|secret|TOKEN|hostname/);
     assert.include(output, 'ONLY=this');
     assert.strictEqual(
       readFileSync(join(root, 'state', 'out'), 'utf8'),
