@@ -104,6 +104,7 @@ export class PluginLifecycle {
   #audit: PluginAuditLog;
   #signalHandlers: SignalHandlerMap;
   #onSurfacesChanged: () => void;
+  #getUnreadCount: () => number;
   #isShuttingDown = false;
 
   constructor(args: {
@@ -111,10 +112,13 @@ export class PluginLifecycle {
     audit?: PluginAuditLog;
     signalHandlers: SignalHandlerMap;
     onSurfacesChanged?: () => void;
+    /** For the badge of the tab. */
+    getUnreadCount?: () => number;
   }) {
     this.#grants = args.grants ?? new GrantStore();
     this.#audit = args.audit ?? new PluginAuditLog();
     this.#signalHandlers = args.signalHandlers;
+    this.#getUnreadCount = args.getUnreadCount ?? (() => 0);
     this.#onSurfacesChanged = args.onSurfacesChanged ?? (() => undefined);
   }
 
@@ -293,6 +297,10 @@ export class PluginLifecycle {
                     pluginId: manifest.plugin.id,
                     slot: known,
                     title: (title ?? manifest.plugin.name).slice(0, 64),
+                    unreadCount:
+                      known === PluginSlot.NavigationTab
+                        ? this.#getUnreadCount()
+                        : 0,
                   },
                 ]
               : [];
@@ -388,6 +396,25 @@ export class PluginLifecycle {
       grants?.renew();
     }
     this.notifyAllPlugins('plugin/onResume');
+  }
+
+  /** The user clicked a notification that this plugin has shown. */
+  runNotificationAction(
+    pluginId: string,
+    method: string,
+    params: JsonValue
+  ): void {
+    this.#plugins
+      .get(pluginId)
+      ?.dispatcher?.sendToPlugin('plugin/onUIAction', {
+        slot: 'system.notification',
+        action_method: method,
+        params,
+      })
+      .catch(error => {
+        log.warn(`notification action ${method}`, Errors.toLogFormat(error));
+      })
+      .finally(() => this.#onSurfacesChanged());
   }
 
   /** Generic broadcast notification to all running plugins (no response). */

@@ -866,7 +866,11 @@ export default class MessageReceiver
         id: item.id,
         receivedAtCounter: item.receivedAtCounter,
         receivedAtDate: item.receivedAtDate,
-        messageAgeSec: item.messageAgeSec,
+        // The envelope may have been stored long before this app started. An
+        //   incoming call must not ring again then.
+        messageAgeSec:
+          item.messageAgeSec +
+          Math.max(0, Math.floor((Date.now() - item.receivedAtDate) / 1000)),
 
         // Proto.Envelope fields
         type: item.type,

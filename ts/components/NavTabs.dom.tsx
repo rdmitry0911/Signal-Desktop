@@ -204,6 +204,7 @@ export type NavTabsProps = Readonly<{
   onToggleNavTabsCollapse: (collapsed: boolean) => void;
   /** Shows a tab for plugins; null or missing without plugins. */
   pluginTabLabel?: string | null;
+  pluginUnreadCount?: number;
   profileMovedModalNeeded: boolean;
   renderCallsTab: () => ReactNode;
   renderChatsTab: () => ReactNode;
@@ -230,6 +231,7 @@ export function NavTabs({
   onDismissProfileMovedModal,
   onToggleNavTabsCollapse,
   pluginTabLabel,
+  pluginUnreadCount = 0,
   profileMovedModalNeeded,
   renderCallsTab,
   renderChatsTab,
@@ -346,7 +348,11 @@ export function NavTabs({
               label={pluginTabLabel}
               iconClassName="NavTabs__ItemIcon--Plugins"
               navTabClassName="NavTabs__Item--Plugins"
-              unreadStats={null}
+              unreadStats={{
+                unreadCount: pluginUnreadCount,
+                unreadMentionsCount: 0,
+                readChatsMarkedUnreadCount: 0,
+              }}
             />
           )}
           <NavTabsItem

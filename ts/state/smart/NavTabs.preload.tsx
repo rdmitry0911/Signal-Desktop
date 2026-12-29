@@ -94,6 +94,10 @@ export const SmartNavTabs = memo(function SmartNavTabs({
 
   return (
     <NavTabs
+      pluginUnreadCount={pluginSurfaces.reduce(
+        (sum, { unreadCount }) => sum + unreadCount,
+        0
+      )}
       pluginTabLabel={
         pluginSurfaces.length > 0
           ? pluginSurfaces.map(({ title }) => title).join(', ')

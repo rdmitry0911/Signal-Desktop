@@ -998,6 +998,8 @@ type ReadableInterface = {
   getAllProtectedAttachmentPaths: () => Array<string>;
 
   getUnprocessedCount: () => number;
+  /** All of them, in order, without counting this as an attempt. */
+  peekUnprocessed: () => Array<UnprocessedType>;
 
   // Test-only
   _getAttachmentDownloadJob(

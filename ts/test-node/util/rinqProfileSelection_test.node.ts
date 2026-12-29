@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import {
   beginRemount,
   createProfile,
+  deleteProfile,
   getProfileDir,
   getProfilesRoot,
   isValidProfileId,
@@ -96,6 +97,17 @@ describe('rinqProfileSelection', () => {
       assert.throws(() => createProfile(root, id, {}));
     }
     assert.deepEqual(readdirSync(profiles).sort(), ['B', 'C', 'link']);
+  });
+
+  it('deletes a profile, but never the primary one or outside the root', () => {
+    symlinkSync(tmpdir(), join(root, 'profiles', 'link'));
+    const remove = (id: string) => () => deleteProfile(root, id);
+    for (const id of ['default', 'link', '../runtime', 'gone']) {
+      assert.throws(remove(id));
+    }
+    writeFileSync(join(getProfileDir(root, 'B'), 'config.json'), '{}');
+    deleteProfile(root, 'B');
+    assert.deepEqual(readdirSync(join(root, 'profiles')), ['link']);
   });
 
   it('selects the data directory of the profile in the pointer', () => {

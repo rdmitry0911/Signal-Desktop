@@ -529,6 +529,7 @@ export const DataReader: ServerReadableInterface = {
   getMostRecentAddressableMessages,
   getMostRecentAddressableNondisappearingMessages,
   getUnprocessedCount,
+  peekUnprocessed,
   _getAttachmentDownloadJob,
 
   getStickerCount,
@@ -6235,12 +6236,33 @@ function getUnprocessedCount(db: ReadableDB): number {
   return getCountFromTable(db, 'unprocessed');
 }
 
+function peekUnprocessed(db: ReadableDB): Array<UnprocessedType> {
+  return db
+    .prepare('SELECT * FROM unprocessed ORDER BY receivedAtCounter ASC')
+    .all()
+    .map(rowToUnprocessed);
+}
+
+function rowToUnprocessed(row: Record<string, unknown>): UnprocessedType {
+  return {
+    ...(row as unknown as UnprocessedType),
+    urgent: isNumber(row.urgent) ? Boolean(row.urgent) : true,
+    story: Boolean(row.story),
+    isEncrypted: Boolean(row.isEncrypted),
+  };
+}
+
 function getAllUnprocessedIds(db: WritableDB): Array<string> {
   return db.transaction(() => {
     // cleanup first
     const { changes: deletedStaleCount } = db
       .prepare(
-        'DELETE FROM unprocessed WHERE receivedAtDate < $messageQueueCutoff'
+        `
+          DELETE FROM unprocessed
+          WHERE receivedAtDate < $messageQueueCutoff
+          -- Never drop an envelope that this app has not tried to process yet
+          AND attempts > 0
+        `
       )
       .run({
         messageQueueCutoff: Date.now() - 45 * durations.DAY,
@@ -6317,12 +6339,7 @@ function getUnprocessedByIdsAndIncrementAttempts(
         { persistent }
       )
       .all(batch)
-      .map(row => ({
-        ...row,
-        urgent: isNumber(row.urgent) ? Boolean(row.urgent) : true,
-        story: Boolean(row.story),
-        isEncrypted: Boolean(row.isEncrypted),
-      }));
+      .map(rowToUnprocessed);
   });
 }
 
@@ -9235,6 +9252,8 @@ FROM
     SELECT MAX(received_at) AS counter FROM messages
     UNION
     SELECT MAX(timestamp) AS counter FROM unprocessed
+    UNION
+    SELECT MAX(receivedAtCounter) AS counter FROM unprocessed
   )
 `,
       {

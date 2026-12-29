@@ -35,6 +35,7 @@ function stubElectron(userData, appPath) {
   const stub = new Module('electron-stub', null);
   stub.exports = {
     app: { getAppPath: () => appPath, getPath: () => userData, on() {} },
+    Notification: { isSupported: () => false },
   };
   stub.loaded = true;
   Module._cache[Module._resolveFilename('electron', module)] = stub;
@@ -80,6 +81,9 @@ async function startHost({
   const { startGrantRenewal } = load('app/PluginLifecycle.main.js');
   const { SPPDispatcher } = load('app/SPPDispatcher.main.js');
   const { createProfileHandlers } = load('app/rinqProfileHandlers.main.js');
+  const { createTransportHandlers } = load(
+    'app/rinqTransportHandlers.main.js'
+  );
   const { PluginAccount } = load('app/PluginAccount.main.js');
   const selection = load('ts/util/rinqProfileSelection.node.js');
 
@@ -99,12 +103,33 @@ async function startHost({
   const calls = [];
   let relaunches = 0;
 
+  // No database and no server here: every envelope counts as processed.
+  const transports = createTransportHandlers({
+    base: root,
+    root,
+    mountedProfileId: mounted,
+    serverUrl: 'https://localhost:1',
+    transportHost: {
+      getAccount: async () => {
+        throw new Error('no transport in this harness');
+      },
+      close: async () => {},
+      closeAll: async () => {},
+    },
+    getMountedSql: () => ({ sqlRead: async () => [] }),
+    onShellStateChanged: () => {},
+    onNotificationClick: () => {},
+    audit,
+  });
+
   const handlers = Object.fromEntries(
     Object.entries(
-      wrapHandlers(
-        createProfileHandlers({
+      wrapHandlers({
+        ...transports.handlers,
+        ...createProfileHandlers({
           root,
           mountedProfileId: mounted,
+          closeProfile: transports.closeProfile,
           // No window here, so its link state stays unknown.
           account: new PluginAccount({ startLinking: () => {} }),
           audit,
@@ -112,8 +137,8 @@ async function startHost({
             relaunches += 1;
           },
           onAlreadyMounted: () => {},
-        })
-      )
+        }),
+      })
     ).map(([method, handler]) => [
       method,
       (pluginId, { grantToken: _, ...params }) => {

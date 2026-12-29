@@ -25,7 +25,8 @@ const paramsSchema = z.record(
   z.union([textSchema, z.number().finite(), z.boolean(), z.null()])
 );
 
-const pluginCallSchema = z.object({
+/** What a button, or a click on a notification, asks the plugin to do. */
+export const pluginCallSchema = z.object({
   type: z.literal('plugin_call'),
   method: nameSchema,
   params: paramsSchema.optional(),
@@ -215,6 +216,8 @@ export type PluginSurface = Readonly<{
   pluginId: string;
   slot: PluginSlot;
   title: string;
+  /** Shown as a badge on the tab. */
+  unreadCount: number;
 }>;
 
 export type PluginSurfaceRequest = z.infer<typeof pluginSurfaceRequestSchema>;

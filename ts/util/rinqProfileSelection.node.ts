@@ -28,7 +28,8 @@ import { dirname, join } from 'node:path';
 /** The data directory that existed before profiles did. Never moved or deleted. */
 export const PRIMARY_PROFILE_ID = 'default';
 
-const NEW_PROFILE_PREFIX = '.new-'; // not a valid id, so never listed
+// Not a valid id, so never listed. Profiles that are being added or removed.
+const NEW_PROFILE_PREFIX = '.new-';
 
 let baseUserDataPath: string | undefined;
 let mountedProfileId = PRIMARY_PROFILE_ID;
@@ -52,6 +53,13 @@ export function getProfileDir(root: string, id: string): string {
     throw new Error('invalid profile id');
   }
   return join(root, 'profiles', id);
+}
+
+/** Its database and settings. Throws on an unsafe id. */
+export function getProfileUserDataPath(base: string, id: string): string {
+  return id === PRIMARY_PROFILE_ID
+    ? base
+    : join(getProfileDir(getProfilesRoot(base), id), 'data');
 }
 
 /** True only for a real directory: a symlink could lead out of the root. */
@@ -150,6 +158,21 @@ export function createProfile(
   renameSync(tmp, target);
 }
 
+/** Removes a profile. It disappears in one step; the caller has closed it. */
+export function deleteProfile(root: string, id: string): void {
+  if (id === PRIMARY_PROFILE_ID || !profileExists(root, id)) {
+    throw new Error('unknown profile');
+  }
+  const directory = getProfileDir(root, id);
+  // `createProfile` removes what a crash leaves behind.
+  const tmp = join(
+    dirname(directory),
+    `${NEW_PROFILE_PREFIX}${randomBytes(6).toString('hex')}`
+  );
+  renameSync(directory, tmp);
+  rmSync(tmp, { recursive: true, force: true });
+}
+
 export function writePointer(root: string, id: string): void {
   if (!profileExists(root, id)) {
     throw new Error('unknown profile');
@@ -219,7 +242,7 @@ export function selectProfile(base: string): SelectedProfile {
   if (id == null || id === PRIMARY_PROFILE_ID || !profileExists(root, id)) {
     return primary;
   }
-  const userDataPath = join(getProfileDir(root, id), 'data');
+  const userDataPath = getProfileUserDataPath(base, id);
   try {
     if (!lstatSync(userDataPath).isDirectory()) {
       return primary;

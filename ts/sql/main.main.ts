@@ -141,9 +141,24 @@ export class MainSQL {
     statsByQuery: Map<string, QueryStatsType>;
   };
 
-  constructor() {
+  readonly #appPath: string;
+  readonly #isPackaged: boolean;
+
+  // Without `app`, as in a utility process, all options are required.
+  constructor({
+    workerCount = WORKER_COUNT,
+    appPath = app.getAppPath(),
+    isPackaged = app.isPackaged,
+  }: {
+    workerCount?: number;
+    appPath?: string;
+    isPackaged?: boolean;
+  } = {}) {
+    this.#appPath = appPath;
+    this.#isPackaged = isPackaged;
+
     const exitPromises = new Array<Promise<void>>();
-    for (let i = 0; i < WORKER_COUNT; i += 1) {
+    for (let i = 0; i < workerCount; i += 1) {
       const { worker, onExit } = this.#createWorker();
       this.#pool.push({ worker, load: 0 });
 
@@ -467,7 +482,7 @@ export class MainSQL {
       currentStats.max = Math.max(currentStats.max, duration);
     }
 
-    if (this.#shouldLogQueryTime(method) && !app.isPackaged) {
+    if (this.#shouldLogQueryTime(method) && !this.#isPackaged) {
       const twoDecimals = this.#roundDuration(duration);
       this.#logger?.info(`MainSQL query: ${method}, duration=${twoDecimals}ms`);
     }
@@ -480,12 +495,7 @@ export class MainSQL {
   }
 
   #createWorker(): CreateWorkerResultType {
-    const scriptPath = join(
-      app.getAppPath(),
-      'ts',
-      'sql',
-      'mainWorker.node.js'
-    );
+    const scriptPath = join(this.#appPath, 'ts', 'sql', 'mainWorker.node.js');
 
     const worker = new Worker(scriptPath);
 

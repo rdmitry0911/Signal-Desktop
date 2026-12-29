@@ -13,6 +13,7 @@ import { LinkState } from '../ts/types/PluginSurface.std.js';
 import {
   PRIMARY_PROFILE_ID,
   createProfile,
+  deleteProfile,
   getProfileDir,
   isValidProfileId,
   profileExists,
@@ -38,6 +39,8 @@ export type ProfileHandlerOptions = Readonly<{
   mountedProfileId: string;
   /** The account in the mounted profile. */
   account: PluginAccount;
+  /** Stop using the files of a profile that is not mounted. */
+  closeProfile: (profileId: string) => Promise<void>;
   /** Restart the app; called after the answer has been returned. */
   relaunch: () => void;
   /** Already on the requested profile, so there is nothing to restart. */
@@ -57,6 +60,7 @@ export function createProfileHandlers({
   root,
   mountedProfileId,
   account,
+  closeProfile,
   relaunch,
   onAlreadyMounted,
   audit,
@@ -144,6 +148,17 @@ export function createProfileHandlers({
       return { profile_id: id, directory: getProfileDir(root, id) };
     },
 
+    'signal/deleteProfile': async (_pluginId, params) => {
+      const id = requireProfile(params);
+      if (id === mountedProfileId || id === PRIMARY_PROFILE_ID) {
+        throw new RpcError(ERR_INVALID_PARAMS, 'profile_id: cannot be deleted');
+      }
+      await closeProfile(id);
+      deleteProfile(root, id);
+      audit(`signal/deleteProfile: deleted profile_id=${id}`);
+      return { ok: true };
+    },
+
     // Only the mounted profile has a running client that can be linked.
     'signal/linkDevice': async (_pluginId, params) => {
       const id = getString(params, 'account_id') ?? mountedProfileId;
@@ -179,20 +194,6 @@ export function createProfileHandlers({
       writeRemount(root, { target, from: mountedProfileId, reason });
       relaunch();
       return { restart_required: true, initiated: true };
-    },
-
-    // There is no import into the database yet. The files stay where they are,
-    // because an event must not be deleted before it is durably imported.
-    'signal/importPendingProfileEvents': async (_pluginId, params) => {
-      const id = requireProfile(params);
-      const files = await readdir(
-        join(getProfileDir(root, id), 'pending')
-      ).catch(() => []);
-      const remaining = files.filter(name => name.endsWith('.json')).length;
-      audit(
-        `signal/importPendingProfileEvents: profile_id=${id} imported=0 remaining=${remaining} (import not implemented)`
-      );
-      return { imported: 0, remaining, supported: false };
     },
   };
 }

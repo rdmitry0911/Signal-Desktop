@@ -9,8 +9,11 @@
 
 import { BrowserWindow, app, ipcMain, powerMonitor } from 'electron';
 import { join } from 'node:path';
+import config from './config.main.js';
 
+import { Environment, getEnvironment } from '../ts/environment.std.js';
 import { createLogger } from '../ts/logging/log.std.js';
+import type { MainSQL } from '../ts/sql/main.main.js';
 import * as Errors from '../ts/types/errors.std.js';
 import {
   LinkState,
@@ -19,6 +22,7 @@ import {
   pluginSurfaceRequestSchema,
   type PluginAccountStatus,
 } from '../ts/types/PluginSurface.std.js';
+import { drop } from '../ts/util/drop.std.js';
 import { appRelaunch } from '../ts/util/relaunch.main.js';
 import {
   clearRemount,
@@ -31,11 +35,18 @@ import {
   updateProfileConfig,
   writeRemount,
 } from '../ts/util/rinqProfileSelection.node.js';
+import { isStaging } from '../ts/util/version.std.js';
 import { PluginAccount } from './PluginAccount.main.js';
 import { PluginAuditLog } from './PluginAuditLog.main.js';
 import { discoverPlugins } from './PluginDiscovery.main.js';
 import { PluginLifecycle } from './PluginLifecycle.main.js';
+import { ProfileTransportHost } from './ProfileTransportHost.main.js';
+import type { TransportSettings } from './ProfileTransportProcess.main.js';
 import { createProfileHandlers } from './rinqProfileHandlers.main.js';
+import {
+  MAX_DRAIN_BUDGET_MS,
+  createTransportHandlers,
+} from './rinqTransportHandlers.main.js';
 
 const log = createLogger('setupRinqPluginHost');
 
@@ -44,7 +55,7 @@ const HOST_PLUGIN_ID = 'host-substrate';
 // Leave time for the answer to reach the plugin and the window.
 const RELAUNCH_DELAY_MS = 200;
 
-type OnMounted = () => void;
+type OnMounted = (sql: MainSQL) => void;
 
 function sendToWindows(channel: string): void {
   for (const window of BrowserWindow.getAllWindows()) {
@@ -71,6 +82,26 @@ ipcMain.handle('plugins:account-status', (_event, value: unknown) => {
   account.update(status);
   onAccountChanged(status);
 });
+
+function getTransportSettings(): TransportSettings {
+  const serverUrl = config.get<string>('serverUrl');
+  const appVersion = app.getVersion();
+  return {
+    appPath: app.getAppPath(),
+    appVersion,
+    certificateAuthority: config.get<string>('certificateAuthority'),
+    environment: getEnvironment(),
+    isIpv6Disabled: process.argv.includes('--disable-ipv6'),
+    isPackaged: app.isPackaged,
+    isStaging:
+      getEnvironment() === Environment.Staging ||
+      isStaging(appVersion) ||
+      /staging/i.test(serverUrl),
+    proxyUrl: process.env.HTTPS_PROXY || process.env.https_proxy,
+    serverUrl,
+    trustRoots: config.get<Array<string>>('serverTrustRoots'),
+  };
+}
 
 async function start(base: string): Promise<OnMounted> {
   const root = getProfilesRoot(base);
@@ -109,24 +140,60 @@ async function start(base: string): Promise<OnMounted> {
     });
   };
 
+  const sendWake = (reason: string, profileId?: string) => {
+    audit(`plugin/onWake reason=${reason} profile_id=${profileId ?? 'all'}`);
+    lifecycle?.notifyAllPlugins('plugin/onWake', {
+      reason,
+      budget_ms: MAX_DRAIN_BUDGET_MS,
+      current_profile_id: mountedProfileId,
+      ...(profileId && { profile_id: profileId }),
+    });
+  };
+
+  const transportHost = new ProfileTransportHost({
+    getSettings: getTransportSettings,
+    onWake: (profileId, reason) => sendWake(reason, profileId),
+  });
+  let mountedSql: MainSQL | undefined;
+  const transports = createTransportHandlers({
+    base,
+    root,
+    mountedProfileId,
+    serverUrl: config.get<string>('serverUrl'),
+    transportHost,
+    getMountedSql: () => mountedSql,
+    onShellStateChanged: () => sendToWindows('plugins:changed'),
+    onNotificationClick: (...args) => lifecycle?.runNotificationAction(...args),
+    audit,
+  });
+
+  const relaunch = async () => {
+    // The next process opens one of the databases that are in use here.
+    await transports.closeAll();
+    audit(`relaunch to change the profile, mounted=${mountedProfileId}`);
+    appRelaunch();
+    app.quit();
+  };
+
   const host = new PluginLifecycle({
     audit: auditLog,
-    signalHandlers: createProfileHandlers({
-      root,
-      mountedProfileId,
-      account,
-      audit,
-      relaunch: () => {
-        setTimeout(() => {
-          audit(`relaunch to change the profile, mounted=${mountedProfileId}`);
-          appRelaunch();
-          app.quit();
-        }, RELAUNCH_DELAY_MS);
-      },
-      onAlreadyMounted: reason =>
-        sendRemountComplete(mountedProfileId, true, reason),
-    }),
+    signalHandlers: {
+      ...transports.handlers,
+      ...createProfileHandlers({
+        root,
+        mountedProfileId,
+        account,
+        audit,
+        closeProfile: transports.closeProfile,
+        relaunch: () => {
+          setTimeout(() => drop(relaunch()), RELAUNCH_DELAY_MS);
+        },
+        onAlreadyMounted: reason =>
+          sendRemountComplete(mountedProfileId, true, reason),
+      }),
+    },
     onSurfacesChanged: () => sendToWindows('plugins:changed'),
+    getUnreadCount: transports.getUnreadCount,
   });
   lifecycle = host;
   onAccountChanged = status => {
@@ -149,7 +216,15 @@ async function start(base: string): Promise<OnMounted> {
     sendToWindows('plugins:changed');
   };
   powerMonitor.on('suspend', () => host.suspend());
-  powerMonitor.on('resume', () => host.resume());
+  powerMonitor.on('resume', () => {
+    host.resume();
+    const wake = async () => {
+      await transportHost.check();
+      sendWake('resume');
+    };
+    drop(wake());
+  });
+  app.on('will-quit', () => transportHost.kill());
   await host.startAll(plugins);
 
   // A plugin may repair the pointer here, before any profile data is opened.
@@ -164,7 +239,8 @@ async function start(base: string): Promise<OnMounted> {
     return new Promise(() => undefined); // Nothing may be opened any more.
   }
 
-  return () => {
+  return sql => {
+    mountedSql = sql;
     clearRemount(root);
     audit(`profile mounted profile_id=${mountedProfileId}`);
     if (remount == null) {
@@ -176,6 +252,7 @@ async function start(base: string): Promise<OnMounted> {
         remount.reason
       );
     }
+    sendWake('app_start');
   };
 }
 

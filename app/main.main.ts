@@ -37,10 +37,6 @@ import {
   productName,
 } from '../ts/util/packageJson.node.js';
 import * as GlobalErrors from './global_errors.main.js';
-// rinq-desktop-plugin-runtime-contract D1–D4: generic plugin host bootstrap.
-// No-op when no plugins are discovered (preserves identical pre-existing
-// behavior per closure plan §8 rollback clause).
-import { setupRinqPluginHost } from './setupRinqPluginHost.main.js';
 import { setup as setupCrashReports } from './crashReports.main.js';
 import { setup as setupSpellChecker } from './spell_check.main.js';
 import { getDNSFallback } from './dns-fallback.node.js';
@@ -67,6 +63,10 @@ import {
   rendererConfigSchema,
 } from '../ts/types/RendererConfig.std.js';
 import config from './config.main.js';
+// rinq-desktop-plugin-runtime-contract D1–D4: generic plugin host bootstrap.
+// No-op when no plugins are discovered (preserves identical pre-existing
+// behavior per closure plan §8 rollback clause).
+import { setupRinqPluginHost } from './setupRinqPluginHost.main.js';
 import {
   Environment,
   getEnvironment,
@@ -2136,7 +2136,7 @@ app.on('ready', async () => {
   drop(
     (async () => {
       if ((await sqlInitPromise)?.ok) {
-        onProfileMounted();
+        onProfileMounted(sql);
       }
     })()
   );
