@@ -1,14 +1,11 @@
 // Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Module test for MP-005 (delete profile). Needs a plugin build with a
-// developer key and a running license server, see SPP_* in the caller: deletes
-// are unlocked by a real lease. See rinq-desktop-harness-lib.cjs.
+// Module test for MP-005 (delete profile). See rinq-desktop-harness-lib.cjs.
 
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { setTimeout: sleep } = require('node:timers/promises');
 const {
   finish,
   run,
@@ -45,17 +42,8 @@ run(async args => {
   });
   const calls = [...host.calls];
 
-  // The lease arrives in the background.
-  let before = await host.render();
-  for (
-    let i = 0;
-    i < 100 && !before.view.actions.includes('delete_account');
-    i += 1
-  ) {
-    await sleep(100);
-    before = await host.render();
-  }
-  assert(before.view.actions.includes('delete_account'), 'no license');
+  const before = await host.render();
+  assert(before.view.actions.includes('delete_account'));
   host.calls.length = 0;
 
   const pointerBefore = host.readPointer();
