@@ -24,6 +24,10 @@ const { entry } = workerData as { entry: string };
 for (const name of ['_linkedBinding', 'binding', 'dlopen']) {
   Object.defineProperty(process, name, { value: undefined });
 }
+// SQLite would load a native library as an extension.
+// (Without an import, because the types do not know this module.)
+const sqlite: object = nodeModule.createRequire(__filename)('node:sqlite');
+Object.assign(sqlite, { DatabaseSync: undefined });
 // Threads that would have both again: a worker, and the one for module hooks.
 Object.assign(workerThreads, { Worker: undefined });
 Object.assign(nodeModule, { register: undefined });
