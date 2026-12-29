@@ -228,6 +228,7 @@ import { addGlobalKeyboardShortcuts } from './services/addGlobalKeyboardShortcut
 import { createEventHandler } from './quill/signal-clipboard/util.dom.js';
 import { onCallLogEventSync } from './util/onCallLogEventSync.preload.js';
 import { handlePluginBackupRequest } from './services/pluginBackups.preload.js';
+import { handlePluginNetworkRequest } from './services/pluginNetwork.dom.js';
 import { pluginCalls } from './services/pluginCalls.preload.js';
 import { backupsService } from './services/backups/index.preload.js';
 import {
@@ -1287,11 +1288,16 @@ export async function startApp(): Promise<void> {
     });
   });
 
-  window.IPC.plugins.onRequest(request =>
-    request.type === 'call'
-      ? pluginCalls.start(request)
-      : handlePluginBackupRequest(request)
-  );
+  window.IPC.plugins.onRequest(request => {
+    switch (request.type) {
+      case 'call':
+        return pluginCalls.start(request);
+      case 'network':
+        return handlePluginNetworkRequest(request);
+      default:
+        return handlePluginBackupRequest(request);
+    }
+  });
 
   window.Whisper.events.on('stageLocalBackupForImport', () => {
     drop(backupsService._internalStageLocalBackupForImport());

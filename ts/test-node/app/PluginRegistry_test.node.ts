@@ -71,7 +71,7 @@ describe('PluginRegistry', () => {
   function createRegistry(): PluginRegistry {
     return new PluginRegistry({
       consents: new PluginConsentStore(join(root, 'consent.json')),
-      copiesRoot: join(root, 'copies'),
+      base: root,
       findDirectories: async () =>
         (['bundled', 'user-install'] as const).flatMap(origin =>
           existsSync(join(root, origin))
@@ -239,6 +239,7 @@ describe('PluginRegistry', () => {
         'index.mjs',
         'lib',
         'signal_plugin.json',
+        'signal_plugin.sig',
       ]);
     });
   });
@@ -251,7 +252,7 @@ describe('PluginRegistry', () => {
       const plugin = await registry.prepare(ID);
       writeFileSync(join(dir, 'index.mjs'), 'evil');
       const copy = plugin?.pluginDir ?? '';
-      assert.isTrue(copy.startsWith(join(root, 'copies')));
+      assert.isTrue(copy.startsWith(join(root, 'plugin-copies')));
       assert.strictEqual(
         readFileSync(join(copy, 'index.mjs'), 'utf8'),
         '// 1.0.0'
@@ -278,7 +279,7 @@ describe('PluginRegistry', () => {
       await registry.prepare(ID);
       registry = createRegistry();
       await registry.load();
-      assert.isFalse(existsSync(join(root, 'copies')));
+      assert.isFalse(existsSync(join(root, 'plugin-copies')));
       assert.deepEqual(registry.getAllowedIds(), [ID]);
     });
   });
@@ -376,7 +377,7 @@ describe('PluginRegistry', () => {
       await registry.load();
       assert.deepEqual(registry.getAllowedIds(), []);
       assert.isNull(await registry.prepare(ID));
-      assert.isFalse(existsSync(join(root, 'copies')));
+      assert.isFalse(existsSync(join(root, 'plugin-copies')));
     });
 
     it('grants only what is switched on', async () => {

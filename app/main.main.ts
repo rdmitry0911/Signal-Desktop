@@ -2084,7 +2084,10 @@ app.on('ready', async () => {
   updateDefaultSession(session.defaultSession, log);
 
   // Does nothing unless a plugin is installed.
-  const pluginHostPromise = setupRinqPluginHost();
+  const pluginHostPromise = setupRinqPluginHost({
+    getI18n: () => getResolvedMessagesLocale().i18n,
+    getMainWindow,
+  });
 
   if (getEnvironment() !== Environment.Test) {
     installFileHandler({

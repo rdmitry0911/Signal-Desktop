@@ -15,6 +15,7 @@
 // a host-side audit entry.
 
 import { app } from 'electron';
+import { rmSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 
 import { createLogger } from '../ts/logging/log.std.js';
@@ -33,6 +34,7 @@ import {
 } from '../ts/types/PluginSurface.std.js';
 import { spawnPlugin } from './PluginHost.main.js';
 import type { PluginRegistry, RunnablePlugin } from './PluginRegistry.node.js';
+import type { PluginDirectories } from './PluginState.node.js';
 import { GrantStore } from './GrantStore.main.js';
 import { PluginAuditLog } from './PluginAuditLog.main.js';
 import {
@@ -117,6 +119,7 @@ export class PluginLifecycle {
   #onSurfacesChanged: () => void;
   #onStarted: (pluginId: string) => void;
   #onStopped: (pluginId: string) => Promise<void>;
+  #onUserAction: (pluginId: string) => void;
   #getUnreadCount: () => number;
   #isShuttingDown = false;
 
@@ -129,12 +132,15 @@ export class PluginLifecycle {
     onStarted?: (pluginId: string) => void;
     /** The user withdrew or changed the consent. */
     onStopped?: (pluginId: string) => Promise<void>;
+    /** The user pressed a button in the UI of the plugin. */
+    onUserAction?: (pluginId: string) => void;
     /** For the badge of the tab. */
     getUnreadCount?: () => number;
   }) {
     this.#grants = args.grants ?? new GrantStore();
     this.#audit = args.audit ?? new PluginAuditLog();
     this.#signalHandlers = args.signalHandlers;
+    this.#onUserAction = args.onUserAction ?? (() => undefined);
     this.#getUnreadCount = args.getUnreadCount ?? (() => 0);
     this.#registry = args.registry;
     this.#onSurfacesChanged = args.onSurfacesChanged ?? (() => undefined);
@@ -157,6 +163,13 @@ export class PluginLifecycle {
           detail: item.detail ?? undefined,
         });
       }
+    }
+    if (this.#registry.getAllowedIds().length === 0) {
+      return;
+    }
+    if (!(await this.#registry.checkSandbox())) {
+      this.#onSurfacesChanged();
+      return;
     }
     await Promise.all(
       this.#registry
@@ -186,7 +199,8 @@ export class PluginLifecycle {
     }
     await this.#change(id, async () => {
       await this.#stop(id);
-      if (consent.isAllowed) {
+      // Tried again here: the user may have installed what was missing.
+      if (consent.isAllowed && (await this.#registry.checkSandbox())) {
         await this.#start(id, 0);
       }
     });
@@ -254,7 +268,16 @@ export class PluginLifecycle {
 
     let runtime;
     try {
-      runtime = await spawnPlugin(plugin);
+      runtime = await spawnPlugin(plugin, {
+        getApprovedNetwork: () => this.#registry.getApprovedNetwork(id),
+        onRefusedConnection: address =>
+          this.#audit.append({
+            plugin_id: id,
+            outcome: 'denied',
+            method: 'host/network',
+            detail: address,
+          }),
+      });
     } catch (error) {
       log.warn(`spawn ${id}`, Errors.toLogFormat(error));
     }
@@ -286,8 +309,12 @@ export class PluginLifecycle {
       dispose: runtime.dispose,
       exited: new Promise(resolve => {
         runtime.onExit(() => {
-          rm(plugin.pluginDir, { recursive: true, force: true })
-            .catch(error => log.warn(`remove copy of ${id}: ${String(error)}`))
+          Promise.all(
+            [plugin.pluginDir, plugin.exchangeDir].map(path =>
+              rm(path, { recursive: true, force: true })
+            )
+          )
+            .catch(error => log.warn(`remove files of ${id}: ${String(error)}`))
             .finally(resolve);
         });
       }),
@@ -450,7 +477,9 @@ export class PluginLifecycle {
     ...request
   }: PluginActionRequest): Promise<PluginActionResult> {
     try {
-      await this.#requireSurface(request).sendToPlugin('plugin/onUIAction', {
+      const dispatcher = this.#requireSurface(request);
+      this.#onUserAction(request.pluginId);
+      await dispatcher.sendToPlugin('plugin/onUIAction', {
         slot: request.slot,
         action_method: method,
         params,
@@ -557,6 +586,9 @@ export class PluginLifecycle {
   /** Generic broadcast notification to all running plugins (no response). */
   notifyAllPlugins(method: string, params: JsonValue = {}): void {
     for (const entry of this.#plugins.values()) {
+      if (entry.status !== 'running') {
+        continue; // `onStarted` tells it what it has missed.
+      }
       try {
         entry.dispatcher?.notifyPlugin(method, params);
       } catch (err) {
@@ -567,12 +599,29 @@ export class PluginLifecycle {
     }
   }
 
+  getRunningIds(): Array<string> {
+    return [...this.#plugins]
+      .filter(([, entry]) => entry.status === 'running')
+      .map(([id]) => id);
+  }
+
+  /** Where the files of a running plugin are. */
+  getDirectories(pluginId: string): PluginDirectories {
+    const entry = this.#plugins.get(pluginId);
+    if (!entry?.dispatcher) {
+      throw new RpcError(ERR_INTERNAL, 'the plugin is not running');
+    }
+    return entry.manifest;
+  }
+
   #shutdownAll(): void {
     this.#isShuttingDown = true;
     this.notifyAllPlugins('plugin/shutdown');
     for (const entry of this.#plugins.values()) {
       entry.grants?.stop();
       entry.dispose();
+      // May be large, and nobody waits for the exit here.
+      rmSync(entry.manifest.exchangeDir, { recursive: true, force: true });
     }
   }
 }

@@ -33,11 +33,6 @@ export interface RinqProfilePaths {
    *  for the Option β `RinqDonorAuditWriter` concrete resource. Pure path
    *  resolution — no multi-profile product policy. */
   donorRuntimeDir(profileId: string): string;
-  /** Per-profile pending-event dir under `<profilesDir>/<id>/pending/`.
-   *  Added by closure rinq-desktop-mp-004-switch-remount-navigation-tab-l3-proof
-   *  v3 §1.5.1 — `signal/importPendingProfileEvents` drains `*.json` files
-   *  from this dir after a successful remount. Pure path resolution. */
-  pendingDir(profileId: string): string;
 }
 
 export function resolveRinqProfilePaths(): RinqProfilePaths {
@@ -50,9 +45,6 @@ export function resolveRinqProfilePaths(): RinqProfilePaths {
     profilesDir,
     donorRuntimeDir(profileId: string): string {
       return path.join(profilesDir, profileId, 'donor-runtime');
-    },
-    pendingDir(profileId: string): string {
-      return path.join(profilesDir, profileId, 'pending');
     },
   };
 }

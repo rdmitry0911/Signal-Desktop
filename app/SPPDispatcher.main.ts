@@ -41,6 +41,8 @@ export const ERR_METHOD_NOT_FOUND = -32601;
 export const ERR_INVALID_PARAMS = -32602;
 export const ERR_INTERNAL = -32603;
 export const ERR_CAPABILITY_DENIED = -1003;
+/** The host asks the user only right after a click in the UI of the plugin. */
+export const ERR_CLICK_REQUIRED = -1011;
 
 export type JsonValue =
   | null
@@ -118,6 +120,7 @@ export class SPPDispatcher {
   #isolationMode: string;
   #onUiUpdated: () => void;
   #nextHostRequestId = 1;
+  #refusedWithoutClick = new Set<string>();
   #pendingHostRequests = new Map<
     number | string,
     {
@@ -279,14 +282,22 @@ export class SPPDispatcher {
       });
       this.#respondResult(id, result);
     } catch (err) {
-      this.#audit.append({
-        plugin_id: this.#pluginId,
-        direction: 'plugin->signal',
-        method,
-        outcome: 'error',
-        isolation_mode: this.#isolationMode,
-        detail: err instanceof Error ? err.message : String(err),
-      });
+      const isWithoutClick =
+        err instanceof RpcError && err.code === ERR_CLICK_REQUIRED;
+      // A plugin may try this again and again on its own: one entry is enough.
+      if (!isWithoutClick || !this.#refusedWithoutClick.has(method)) {
+        this.#audit.append({
+          plugin_id: this.#pluginId,
+          direction: 'plugin->signal',
+          method,
+          outcome: 'error',
+          isolation_mode: this.#isolationMode,
+          detail: err instanceof Error ? err.message : String(err),
+        });
+      }
+      if (isWithoutClick) {
+        this.#refusedWithoutClick.add(method);
+      }
       this.#respondError(
         id,
         err instanceof RpcError ? err.code : ERR_INTERNAL,

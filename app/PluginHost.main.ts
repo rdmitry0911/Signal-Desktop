@@ -1,43 +1,44 @@
 // Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Generic Rinq plugin host runtime for Signal-Desktop.
+// Starts a plugin that the user has allowed: a native program, or a JavaScript
+// module in the plugin-host mode of this app. Both run below the same sandbox and
+// reach the network only through the proxy of the host.
 //
-// Closure: rinq-desktop-plugin-runtime-contract
-// (D2 packaging / D3 in-process transport / D6 isolation).
 // Reference doc: Signal-plugin/docs/rinq-desktop-plugin-runtime-contract.md.
-//
-// Runs a JavaScript plugin in an Electron utility process and bridges the SPP
-// JSON-RPC channel via MessageChannelMain. This separates the plugin from the
-// app but does not confine it: it can reach the files and the network of the
-// user like any program.
 
-import {
-  utilityProcess,
-  type UtilityProcess,
-  MessageChannelMain,
-  type MessagePortMain,
-} from 'electron';
+import { app, type MessagePortMain } from 'electron';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 
 import { createLogger } from '../ts/logging/log.std.js';
 import type { PluginOrigin } from './PluginDiscovery.main.js';
+import { resolveCommand, startPluginProcess } from './PluginProcess.main.js';
+import { startPluginProxy, type PluginProxy } from './PluginProxy.node.js';
 import type { RunnablePlugin } from './PluginRegistry.node.js';
-import { spawnNativePlugin } from './PluginProcess.main.js';
+import { getSandboxCommand } from './PluginSandbox.node.js';
 
 const log = createLogger('PluginHost');
 
-export type IsolationMode = 'utility' | 'process';
+// The path of a socket has at most 104 bytes on macOS.
+const MAX_SOCKET_PATH_LENGTH = 103;
 
 export type PluginRuntime = Readonly<{
   pluginId: string;
   origin: PluginOrigin;
-  isolationMode: IsolationMode;
+  isolationMode: 'process';
   // The host-side end of the SPP JSON-RPC channel; SPPDispatcher consumes it.
   hostPort: MessagePortMain;
   // Best-effort termination handle.
   dispose(): void;
   // Notifier so PluginLifecycle can implement restart_on_crash.
   onExit(cb: (code: number | null) => void): void;
+}>;
+
+export type PluginNetworkOptions = Readonly<{
+  getApprovedNetwork: () => ReadonlyArray<string>;
+  onRefusedConnection: (address: string) => void;
 }>;
 
 function getPlatformTransport({ manifest }: RunnablePlugin) {
@@ -52,83 +53,104 @@ function getPlatformTransport({ manifest }: RunnablePlugin) {
   }
 }
 
-/**
- * Spawns the discovered plugin in the most-isolated runtime available
- * (utility process preferred). Returns the host-side end of the SPP port,
- * the isolation mode actually used, and lifecycle hooks. The caller wires
- * the port to SPPDispatcher and the lifecycle hooks to PluginLifecycle.
- */
-export async function spawnPlugin(
-  plugin: RunnablePlugin,
-  initMessage: unknown = {}
-): Promise<PluginRuntime | null> {
-  const transport = getPlatformTransport(plugin);
-  const entrypoint = transport?.in_process_module;
-  if (!entrypoint && transport?.command) {
-    return spawnNativePlugin(plugin, transport.command, transport.args ?? []);
-  }
-  if (!entrypoint) {
-    log.warn(
-      `plugin ${plugin.manifest.plugin.id} declares no in_process_module or command ` +
-        `for ${process.platform}; skipping`
-    );
-    return null;
-  }
-  // path is RELATIVE to the plugin directory by contract D2 / manifest spec.
-  const absoluteEntrypoint = `${plugin.pluginDir}/${entrypoint}`;
-
-  return spawnUtility(plugin, absoluteEntrypoint, initMessage);
+/** The program and its files, for the plugin-host mode. */
+async function getAppPaths(): Promise<Array<string>> {
+  const program = await realpath(process.execPath);
+  const directory =
+    process.platform === 'darwin'
+      ? resolve(program, '..', '..', '..') // Signal.app
+      : dirname(program);
+  return app.isPackaged
+    ? [directory]
+    : [directory, await realpath(app.getAppPath())];
 }
 
-function spawnUtility(
+function getAppArgs(tmpDir: string): Array<string> {
+  return [
+    ...(app.isPackaged ? [] : [app.getAppPath()]),
+    // Chromium cannot make its own sandbox inside of ours.
+    '--no-sandbox',
+    '--disable-gpu',
+    '--log-level=3', // Only fatal errors; it misses its D-Bus loudly.
+    ...(process.platform === 'linux' ? ['--ozone-platform=headless'] : []),
+    `--user-data-dir=${join(tmpDir, 'app')}`,
+  ];
+}
+
+/** Returns null when the package has nothing for this system. */
+export async function spawnPlugin(
   plugin: RunnablePlugin,
-  entrypoint: string,
-  initMessage: unknown
-): PluginRuntime {
-  const child: UtilityProcess = utilityProcess.fork(entrypoint, [], {
-    serviceName: plugin.manifest.plugin.id,
-    stdio: 'pipe',
-  });
+  { getApprovedNetwork, onRefusedConnection }: PluginNetworkOptions
+): Promise<PluginRuntime | null> {
+  const { id } = plugin.manifest.plugin;
+  const transport = getPlatformTransport(plugin);
+  const module = transport?.in_process_module;
+  const command = transport?.command;
+  if (!module && !command) {
+    log.warn(`plugin ${id} has no program for ${process.platform}`);
+    return null;
+  }
 
-  const channel = new MessageChannelMain();
-  // Hand the plugin-side port to the utility process. The plugin's
-  // index.mjs picks it up via `process.parentPort.on('message', ...)`.
-  child.postMessage({ init: initMessage }, [channel.port2]);
-
-  // pipe stdout/stderr into the host log for diagnostics.
-  child.stdout?.on('data', (b: Buffer) =>
-    log.info(`[plugin ${plugin.manifest.plugin.id}] ${b.toString().trimEnd()}`)
+  // The rules of macOS compare real paths.
+  const [pluginDir, stateDir, exchangeDir, temporary] = await Promise.all(
+    [plugin.pluginDir, plugin.stateDir, plugin.exchangeDir, tmpdir()].map(
+      path => realpath(path)
+    )
   );
-  child.stderr?.on('data', (b: Buffer) =>
-    log.warn(`[plugin ${plugin.manifest.plugin.id}] ${b.toString().trimEnd()}`)
-  );
-
-  const exitCallbacks: Array<(code: number | null) => void> = [];
-  child.on('exit', code => {
-    log.info(`plugin ${plugin.manifest.plugin.id} exited code=${code}`);
-    for (const cb of exitCallbacks) {
-      try {
-        cb(code ?? null);
-      } catch (err) {
-        log.warn(String(err));
-      }
-    }
-  });
-
-  return {
-    pluginId: plugin.manifest.plugin.id,
-    origin: plugin.origin,
-    isolationMode: 'utility',
-    hostPort: channel.port1,
-    dispose: () => {
-      try {
-        child.kill();
-      } catch (err) {
-        log.warn(String(err));
-      }
-    },
-    onExit: cb => {
-      exitCallbacks.push(cb);
-    },
+  const socketDir = await mkdtemp(join(temporary, 'spp-'));
+  const removeSocket = () => {
+    rm(socketDir, { recursive: true, force: true }).catch(error =>
+      log.warn(`cannot remove the socket of ${id}: ${String(error)}`)
+    );
   };
+  const socketPath = join(socketDir, 'proxy.sock');
+  let proxy: PluginProxy | undefined;
+  try {
+    if (Buffer.byteLength(socketPath) > MAX_SOCKET_PATH_LENGTH) {
+      throw new Error('the path of the temporary directory is too long');
+    }
+    proxy = await startPluginProxy({
+      socketPath,
+      getApproved: getApprovedNetwork,
+      onRefused: onRefusedConnection,
+    });
+    const tmpDir = join(stateDir, 'tmp');
+    const { LANG = 'C.UTF-8', LC_ALL, TZ } = process.env;
+    const sandboxed = getSandboxCommand({
+      pluginDir,
+      stateDir,
+      exchangeDir,
+      socketDir,
+      appPaths: module ? await getAppPaths() : [],
+      program: module
+        ? await realpath(process.execPath)
+        : resolveCommand(pluginDir, command ?? ''),
+      args: module
+        ? [...getAppArgs(tmpDir), '--plugin-host', pluginDir, module]
+        : (transport?.args ?? []),
+      env: {
+        PATH: '/usr/bin:/bin',
+        HOME: stateDir,
+        TMPDIR: tmpDir,
+        LANG,
+        ...(LC_ALL && { LC_ALL }),
+        ...(TZ && { TZ }),
+        SPP_PLUGIN_STATE_DIR: stateDir,
+        SPP_PLUGIN_FILES_DIR: exchangeDir,
+        SPP_NETWORK_PROXY: socketPath,
+      },
+    });
+    const runtime = startPluginProcess(plugin, sandboxed, {
+      isNative: !module,
+    });
+    runtime.onExit(() => {
+      proxy?.close();
+      removeSocket();
+    });
+    return runtime;
+  } catch (error) {
+    proxy?.close();
+    removeSocket();
+    throw error;
+  }
 }

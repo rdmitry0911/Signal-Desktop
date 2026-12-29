@@ -13,7 +13,7 @@
     "email": "support@signal.org"
   },
   "browserslist": "last 1 chrome versions",
-  "main": "app/main.main.js",
+  "main": "app/entry.main.js",
   "scripts": {
     "postinstall": "pnpm run build:acknowledgments && pnpm run electron:install-app-deps",
     "postuninstall": "pnpm run build:acknowledgments",
@@ -602,6 +602,7 @@
     },
     "deb": {
       "depends": [
+        "bubblewrap",
         "libnotify4",
         "libxtst6",
         "libnss3",

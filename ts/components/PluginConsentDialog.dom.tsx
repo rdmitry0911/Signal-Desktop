@@ -9,7 +9,9 @@ import { AxoSwitch } from '../axo/AxoSwitch.dom.js';
 import { tw } from '../axo/tw.dom.js';
 import {
   PluginConsentState,
+  PluginNetworkScope,
   PluginProblem,
+  PluginSandboxProblem,
   type PluginCapability,
   type PluginConsent,
   type PluginPackageInfo,
@@ -27,7 +29,14 @@ function getStateText(i18n: LocalizerType, item: PluginPackageInfo): string {
     case PluginConsentState.Waiting:
       return i18n('icu:PluginConsent__state-waiting');
     case PluginConsentState.Allowed:
-      return i18n('icu:PluginConsent__state-allowed');
+      if (item.sandboxProblem?.problem === PluginSandboxProblem.Missing) {
+        return i18n('icu:PluginConsent__sandbox-missing');
+      }
+      return item.sandboxProblem
+        ? i18n('icu:PluginConsent__sandbox-failed', {
+            detail: item.sandboxProblem.detail ?? '',
+          })
+        : i18n('icu:PluginConsent__state-allowed');
     case PluginConsentState.Refused:
       return i18n('icu:PluginConsent__state-refused');
     case 'blocked':
@@ -52,9 +61,27 @@ function getStateText(i18n: LocalizerType, item: PluginPackageInfo): string {
   }
 }
 
+function getScopeText(
+  i18n: LocalizerType,
+  scope: PluginNetworkScope | undefined
+): string | null {
+  switch (scope) {
+    case undefined:
+    case PluginNetworkScope.Internet:
+      return null;
+    case PluginNetworkScope.Local:
+    case PluginNetworkScope.Link:
+      return i18n('icu:PluginConsent__network-local');
+    case PluginNetworkScope.Computer:
+      return i18n('icu:PluginConsent__network-computer');
+    default:
+      throw missingCaseError(scope);
+  }
+}
+
 function Capability({
   i18n,
-  capability: { name, description, reason, isRequired },
+  capability: { name, description, reason, network, isRequired },
   isOn,
   onChange,
 }: {
@@ -63,13 +90,18 @@ function Capability({
   isOn: boolean;
   onChange: (isOn: boolean) => void;
 }): React.JSX.Element {
+  const note = [getScopeText(i18n, network?.scope), reason]
+    .filter(it => it != null)
+    .join(' · ');
   const content = (
     <>
       <span dir="auto" className={tw('flex min-w-0 flex-1 flex-col')}>
         <span className={tw('type-body-medium text-label-primary')}>
-          {description ?? name}
+          {network
+            ? i18n('icu:PluginConsent__network', { address: network.address })
+            : (description ?? name)}
         </span>
-        {reason && <span className={NOTE}>{reason}</span>}
+        {note && <span className={NOTE}>{note}</span>}
       </span>
       {isRequired ? (
         <span className={NOTE}>{i18n('icu:PluginConsent__required')}</span>
@@ -172,6 +204,9 @@ function Review({
               />
             ))}
           </ul>
+          {!capabilities.some(it => it.network) && (
+            <div className={NOTE}>{i18n('icu:PluginConsent__no-network')}</div>
+          )}
           <AxoDialog.Description>
             <span className={NOTE}>{i18n('icu:PluginConsent__warning')}</span>
           </AxoDialog.Description>

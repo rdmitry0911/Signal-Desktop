@@ -283,6 +283,13 @@ export type PluginWindowRequest =
       recipient: string;
       opaqueData: string | null;
       info: PluginCallInfo;
+    }>
+  | Readonly<{
+      type: 'network';
+      address: string;
+      scope: PluginNetworkScope;
+      reason: string | null;
+      pluginName: string;
     }>;
 
 export const pluginWindowResultSchema = z.discriminatedUnion('ok', [
@@ -325,11 +332,34 @@ export enum PluginConsentState {
   Refused = 'refused',
 }
 
+/** Where a network address leads. */
+export enum PluginNetworkScope {
+  Internet = 'internet',
+  Local = 'local',
+  /** Reachable without a router, for example a device on the same cable. */
+  Link = 'link',
+  Computer = 'computer',
+}
+
+/** Why no plugin can start on this system. */
+export enum PluginSandboxProblem {
+  Missing = 'missing',
+  Failed = 'failed',
+}
+
+/** `detail` is what the system answered. */
+export type PluginSandboxProblemInfo = Readonly<{
+  problem: PluginSandboxProblem;
+  detail: string | null;
+}>;
+
 export type PluginCapability = Readonly<{
   name: string;
   /** Text of the developer. */
   description: string | null;
   reason: string | null;
+  /** Set for a network address; there is no `description` then. */
+  network: Readonly<{ address: string; scope: PluginNetworkScope }> | null;
   isRequired: boolean;
   /** The user has not decided about it yet. */
   isNew: boolean;
@@ -355,6 +385,8 @@ export type PluginPackageInfo = Readonly<{
         /** The user allowed a plugin with this id and another key. */
         isOtherKey: boolean;
         capabilities: ReadonlyArray<PluginCapability>;
+        /** The user allowed it, but this system cannot confine it. */
+        sandboxProblem: PluginSandboxProblemInfo | null;
       }>
   );
 
@@ -362,7 +394,7 @@ export const pluginConsentSchema = z.object({
   digest: z.string().regex(/^[0-9a-f]{64}$/),
   isAllowed: z.boolean(),
   /** The capabilities that stay switched on. */
-  capabilities: z.array(z.string().max(256)).max(1000),
+  capabilities: z.array(z.string().max(512)).max(1000),
 });
 
 export type PluginConsent = z.infer<typeof pluginConsentSchema>;

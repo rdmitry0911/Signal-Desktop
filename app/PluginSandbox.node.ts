@@ -1,0 +1,260 @@
+// Copyright 2026 Signal Messenger, LLC
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// Starts every plugin below the sandbox of the system: bubblewrap on Linux,
+// sandbox-exec on macOS. A plugin gets its package (read-only), its own state
+// directory, files that the user has brought in (read-only), one socket to the
+// proxy of the host, and the libraries of the system. It gets no other file of
+// the user, no network, no D-Bus and no display. There is no start without it.
+
+import { execFile } from 'node:child_process';
+import { lstatSync, readlinkSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
+
+import {
+  PluginSandboxProblem,
+  type PluginSandboxProblemInfo,
+} from '../ts/types/PluginSurface.std.js';
+
+const CHECK_TIMEOUT_MS = 5000;
+const MAX_DETAIL_LENGTH = 300;
+
+export type SandboxDirectories = Readonly<{
+  pluginDir: string;
+  stateDir: string;
+  /** Files that the user brought in; the plugin cannot write here. */
+  exchangeDir: string;
+  /** Has only the socket of the proxy. */
+  socketDir: string;
+}>;
+
+export type SandboxOptions = SandboxDirectories &
+  Readonly<{
+    program: string;
+    args: ReadonlyArray<string>;
+    /** Everything the plugin gets from the environment. */
+    env: Readonly<Record<string, string>>;
+    /** The files of this app, when it is the program: the plugin-host mode. */
+    appPaths: ReadonlyArray<string>;
+  }>;
+
+export type SandboxCommand = Readonly<{
+  file: string;
+  args: Array<string>;
+  env: NodeJS.ProcessEnv;
+  cwd: string;
+}>;
+
+// ---- Linux
+
+const BWRAP = 'bwrap';
+
+// Links on most systems (`/lib` -> `usr/lib`), directories on others.
+const SYSTEM_DIRECTORIES = ['/bin', '/sbin', '/lib', '/lib32', '/lib64'];
+const SYSTEM_FILES = [
+  '/etc/alternatives',
+  '/etc/ca-certificates',
+  '/etc/fonts',
+  '/etc/ld.so.cache',
+  '/etc/localtime',
+  '/etc/pki',
+  '/etc/ssl',
+  // Distributions without /usr.
+  '/gnu/store',
+  '/nix/store',
+  '/run/current-system',
+];
+
+function getSystemArgs(): Array<string> {
+  const args = [
+    '--unshare-all',
+    '--die-with-parent',
+    '--new-session',
+    ...['--cap-drop', 'ALL'],
+    '--clearenv',
+    ...['--ro-bind-try', '/usr', '/usr'],
+  ];
+  for (const path of SYSTEM_DIRECTORIES) {
+    const stats = lstatSync(path, { throwIfNoEntry: false });
+    if (stats?.isSymbolicLink()) {
+      args.push('--symlink', readlinkSync(path), path);
+    } else if (stats?.isDirectory()) {
+      args.push('--ro-bind', path, path);
+    }
+  }
+  for (const path of SYSTEM_FILES) {
+    args.push('--ro-bind-try', path, path);
+  }
+  args.push('--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp');
+  return args;
+}
+
+function getLinuxCommand(options: SandboxOptions): SandboxCommand {
+  const { pluginDir, stateDir, exchangeDir, socketDir, appPaths } = options;
+  const args = getSystemArgs();
+  for (const path of [...appPaths, pluginDir, exchangeDir, socketDir]) {
+    args.push('--ro-bind', path, path);
+  }
+  args.push('--bind', stateDir, stateDir);
+  args.push('--remount-ro', '/'); // Has only the way to these directories.
+  for (const [name, value] of Object.entries(options.env)) {
+    args.push('--setenv', name, value);
+  }
+  args.push('--chdir', pluginDir, '--', options.program, ...options.args);
+  // Not the environment of the app: a helper of bubblewrap stays in the sandbox, and
+  // the plugin can read what it was started with, whatever `--clearenv` clears.
+  return { file: BWRAP, args, env: { PATH: process.env.PATH }, cwd: '/' };
+}
+
+// ---- macOS
+
+const SANDBOX_EXEC = '/usr/bin/sandbox-exec';
+
+// Not all: `kern.procargs2` gives the arguments and the environment of the other
+// programs of the user. That one also works as long as `process-info*` is not
+// denied by name, `(deny default)` does not count.
+const KERNEL_VALUES = [
+  'kern.argmax',
+  'kern.bootargs',
+  'kern.hostname', // Without it Electron does not start.
+  'kern.hv_vmm_present',
+  'kern.maxfilesperproc',
+  'kern.ngroups',
+  'kern.osproductversion',
+  'kern.osrelease',
+  'kern.ostype',
+  'kern.osvariant_status',
+  'kern.osversion',
+  'kern.secure_kernel',
+  'kern.usrstack64',
+  'kern.version',
+  'security.mac.lockdown_mode_state',
+  'sysctl.proc_cputype',
+];
+// Without it Electron does not start. Everything else that the frameworks look up
+// is not here, on purpose: the window server, the Keychain (SecurityServer), the
+// clipboard, privacy permissions (tccd), sound, camera, and notifications.
+const APP_SERVICES = ['com.apple.coreservices.launchservicesd'];
+const COMMON_SERVICES = [
+  'com.apple.logd',
+  'com.apple.system.logger',
+  'com.apple.system.notification_center',
+  'com.apple.system.opendirectoryd.libinfo',
+];
+
+// A string of the profile language; the escapes are the same as in JSON.
+const quote = (text: string) => JSON.stringify(text);
+const subpaths = (paths: ReadonlyArray<string>) =>
+  paths.map(path => `(subpath ${quote(path)})`).join(' ');
+const literals = (paths: ReadonlyArray<string>) =>
+  paths.map(path => `(literal ${quote(path)})`).join(' ');
+
+function getAncestors(paths: ReadonlyArray<string>): Array<string> {
+  const result = new Set<string>();
+  for (const path of paths) {
+    for (let it = dirname(path); it !== dirname(it); it = dirname(it)) {
+      result.add(it);
+    }
+  }
+  return [...result];
+}
+
+/** Exported for the test. All paths must be real paths, without links. */
+export function getMacProfile({
+  pluginDir,
+  stateDir,
+  exchangeDir,
+  socketDir,
+  appPaths,
+}: SandboxDirectories & Pick<SandboxOptions, 'appPaths'>): string {
+  const isApp = appPaths.length > 0;
+  const services = [...COMMON_SERVICES, ...(isApp ? APP_SERVICES : [])];
+  const code = isApp ? appPaths : [pluginDir];
+  const own = [pluginDir, stateDir, exchangeDir];
+  return `(version 1)
+(deny default)
+(allow process-fork)
+(allow process-exec* ${subpaths(code)})
+(deny process-info*)
+(allow process-info* (target self))
+(allow signal (target same-sandbox))
+(allow sysctl-read
+  (sysctl-name-prefix "hw.") (sysctl-name-prefix "machdep.")
+  ${KERNEL_VALUES.map(it => `(sysctl-name ${quote(it)})`).join(' ')})
+(allow file-read-metadata
+  (literal "/") (literal "/etc") (literal "/tmp") (literal "/var")
+  (literal "/private/etc") (literal "/private/var/db")
+  ${literals(getAncestors([...own, ...code, join(socketDir, 'proxy.sock')]))})
+(allow file-read* file-map-executable
+  (subpath "/System/Library") (subpath "/System/Cryptexes")
+  (subpath "/System/Volumes/Preboot/Cryptexes")
+  (subpath "/usr/lib") (subpath "/usr/share")
+  ${subpaths(code)})
+(allow file-read*
+  (literal "/") (literal "/dev/null") (literal "/dev/zero")
+  (literal "/dev/random") (literal "/dev/urandom")
+  (literal "/private/etc/localtime") (literal "/private/etc/ssl/cert.pem")
+  (subpath "/private/etc/ssl/certs") (subpath "/private/var/db/timezone")
+  ${subpaths(own)})
+(allow file-write* (literal "/dev/null") (subpath ${quote(stateDir)}))
+(allow network-outbound
+  (literal ${quote(join(socketDir, 'proxy.sock'))}))
+(allow mach-lookup ${services.map(it => `(global-name ${quote(it)})`).join(' ')})
+${
+  isApp
+    ? `(allow mach-lookup mach-register
+  (global-name-regex #"^org\\.chromium\\.")
+  (global-name-regex #"\\.MachPortRendezvousServer\\."))
+(allow ipc-posix-shm*)
+(allow iokit-open-user-client
+  (iokit-user-client-class "RootDomainUserClient"))`
+    : ''
+}
+`;
+}
+
+function getMacCommand(options: SandboxOptions): SandboxCommand {
+  return {
+    file: SANDBOX_EXEC,
+    args: ['-p', getMacProfile(options), options.program, ...options.args],
+    env: options.env,
+    cwd: options.pluginDir,
+  };
+}
+
+// ----
+
+export function getSandboxCommand(options: SandboxOptions): SandboxCommand {
+  switch (process.platform) {
+    case 'linux':
+      return getLinuxCommand(options);
+    case 'darwin':
+      return getMacCommand(options);
+    default:
+      throw new Error(`no sandbox for ${process.platform}`);
+  }
+}
+
+/**
+ * Tries the sandbox with a program that does nothing. Looking for the file is not
+ * enough: a system can have bubblewrap and still forbid it to work.
+ */
+export async function checkSandbox(): Promise<PluginSandboxProblemInfo | null> {
+  const [file, args] =
+    process.platform === 'darwin'
+      ? [SANDBOX_EXEC, ['-p', '(version 1)(allow default)', '/usr/bin/true']]
+      : [BWRAP, [...getSystemArgs(), '--', '/usr/bin/env', 'true']];
+  try {
+    await promisify(execFile)(file, args, { timeout: CHECK_TIMEOUT_MS });
+    return null;
+  } catch (error) {
+    const { code, stderr } = error as { code?: unknown; stderr?: string };
+    return code === 'ENOENT'
+      ? { problem: PluginSandboxProblem.Missing, detail: null }
+      : {
+          problem: PluginSandboxProblem.Failed,
+          detail: (stderr || String(error)).trim().slice(0, MAX_DETAIL_LENGTH),
+        };
+  }
+}

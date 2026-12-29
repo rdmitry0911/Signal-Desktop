@@ -527,8 +527,64 @@
     "messageformat": "Required",
     "description": "Next to an access that a plugin cannot work without"
   },
+  "icu:PluginConsent__network": {
+    "messageformat": "Connect to {address}",
+    "description": "A permission in the list of what a plugin asks for. The address is a host and a port, for example example.com:443"
+  },
+  "icu:PluginConsent__network-local": {
+    "messageformat": "In your local network",
+    "description": "Note below a network address that a plugin may connect to"
+  },
+  "icu:PluginConsent__network-computer": {
+    "messageformat": "On your own computer",
+    "description": "Note below a network address that a plugin may connect to"
+  },
+  "icu:PluginConsent__no-network": {
+    "messageformat": "It has no access to the network. If it needs an address, Signal asks you first.",
+    "description": "Shown when a plugin asks for no network address"
+  },
+  "icu:PluginConsent__sandbox-missing": {
+    "messageformat": "Not started: plugins run only in a sandbox. Install the package “bubblewrap” with the software manager of your system, then restart Signal.",
+    "description": "State of an allowed plugin in the list of plugins on Linux"
+  },
+  "icu:PluginConsent__sandbox-failed": {
+    "messageformat": "Not started: plugins run only in a sandbox, and your system does not let Signal create one. It answered: {detail}",
+    "description": "State of an allowed plugin in the list of plugins. The detail is an English message of the system"
+  },
+  "icu:PluginNetwork__title": {
+    "messageformat": "Allow {plugin} to connect to {address}?",
+    "description": "Title of the question when a plugin wants to use an address that the user has entered"
+  },
+  "icu:PluginNetwork__body": {
+    "messageformat": "The plugin can then send data to this address and receive data from it. You can take this back under Plugins in the settings.",
+    "description": "Text of the question when a plugin wants to connect to an address"
+  },
+  "icu:PluginNetwork__local": {
+    "messageformat": "This address is in your local network.",
+    "description": "Added to the question when a plugin wants to connect to an address"
+  },
+  "icu:PluginNetwork__computer": {
+    "messageformat": "This address is your own computer: the plugin could then reach a program that runs on it.",
+    "description": "Added to the question when a plugin wants to connect to an address"
+  },
+  "icu:PluginNetwork__reason": {
+    "messageformat": "The plugin says: {reason}",
+    "description": "The reason that the plugin gives for a connection"
+  },
+  "icu:PluginNetwork__confirm": {
+    "messageformat": "Allow",
+    "description": "Button that allows a plugin to connect to an address"
+  },
+  "icu:PluginFiles__open": {
+    "messageformat": "{plugin}: choose a file to give to the plugin",
+    "description": "Title of the dialog of the system for opening a file"
+  },
+  "icu:PluginFiles__save": {
+    "messageformat": "{plugin}: save a copy of its file",
+    "description": "Title of the dialog of the system for saving a file"
+  },
   "icu:PluginConsent__warning": {
-    "messageformat": "A plugin is a program on your computer. These permissions cover what it gets from Signal, not your files or network. Allow it only if you trust the developer.",
+    "messageformat": "The plugin runs separately from Signal. It can use only what is listed here, its own files, and files that you give to it. It could send what it gets from Signal to an address that you allow. Allow it only if you trust the developer.",
     "description": "Warning on the screen where the user allows an installed plugin"
   },
   "icu:PluginConsent__allow": {

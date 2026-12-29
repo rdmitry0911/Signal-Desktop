@@ -73,7 +73,10 @@ export const SmartPluginConsent = memo(function SmartPluginConsent() {
     hasAskedRef.current = true;
     if (
       packages.some(
-        it => it.state === PluginConsentState.Waiting || it.state === 'blocked'
+        it =>
+          it.state === 'blocked' ||
+          it.state === PluginConsentState.Waiting ||
+          (it.state === PluginConsentState.Allowed && it.sandboxProblem)
       )
     ) {
       setOpenState('asking');

@@ -5,15 +5,11 @@
 // open: receive their messages, show their state and notify the user. Which
 // profiles, when, and what the user sees is decided by the plugin.
 
-import { readdir, rm } from 'node:fs/promises';
-import { join } from 'node:path';
-
 import { BrowserWindow, Notification } from 'electron';
 
 import type { MainSQL } from '../ts/sql/main.main.js';
 import { pluginCallSchema } from '../ts/types/PluginSurface.std.js';
 import {
-  getProfileDir,
   getProfileUserDataPath,
   isValidProfileId,
   profileExists,
@@ -66,6 +62,8 @@ export type ProfileTransports = Readonly<{
   /** Call before another process opens one of the databases. */
   closeAll: () => Promise<void>;
 }>;
+
+const MAX_EVENT_IDS = 100_000;
 
 export function createTransportHandlers({
   base,
@@ -177,33 +175,31 @@ export function createTransportHandlers({
     },
 
     // The messages are already in the database of the profile, and the app itself
-    // processes them when it starts. An event file is removed when that is done.
+    // processes them when it starts. The plugin keeps one mark for each event and
+    // asks here which of them it can remove.
     'signal/importPendingProfileEvents': async (_pluginId, params) => {
       const id = requireProfile(params as JsonObject);
       const sql = getMountedSql();
       if (id !== mountedProfileId || !sql) {
         throw new RpcError(ERR_INVALID_PARAMS, 'profile_id: not mounted');
       }
-      const directory = join(getProfileDir(root, id), 'pending');
-      const files = (await readdir(directory).catch(() => [])).filter(name =>
-        name.endsWith('.json')
-      );
-      let imported = 0;
-      if (files.length > 0) {
-        const waiting = new Set(
-          (await sql.sqlRead('peekUnprocessed')).map(row => row.id)
-        );
-        for (const name of files) {
-          if (!waiting.has(name.slice(0, -'.json'.length))) {
-            // eslint-disable-next-line no-await-in-loop
-            await rm(join(directory, name), { force: true });
-            imported += 1;
-          }
-        }
+      const { event_ids: eventIds } = params as JsonObject;
+      if (
+        !Array.isArray(eventIds) ||
+        eventIds.length > MAX_EVENT_IDS ||
+        !eventIds.every(it => typeof it === 'string')
+      ) {
+        throw new RpcError(ERR_INVALID_PARAMS, 'event_ids: invalid');
       }
-      const remaining = files.length - imported;
+      const waiting = new Set(
+        eventIds.length > 0
+          ? (await sql.sqlRead('peekUnprocessed')).map(row => row.id)
+          : []
+      );
+      const imported = eventIds.filter(it => !waiting.has(it));
+      const remaining = eventIds.length - imported.length;
       audit(
-        `signal/importPendingProfileEvents: profile_id=${id} imported=${imported} remaining=${remaining}`
+        `signal/importPendingProfileEvents: profile_id=${id} imported=${imported.length} remaining=${remaining}`
       );
       return { imported, remaining };
     },

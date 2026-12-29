@@ -29,6 +29,15 @@ const RequestSchema = z
   })
   .passthrough();
 
+// An address that the plugin always needs. One that the user enters is asked for
+// with `signal/requestNetworkAccess`.
+const NetworkSchema = z.object({
+  host: z.string().max(253),
+  port: z.number().int().min(1).max(65535),
+  reason: z.string().optional(),
+  required: z.boolean().optional(),
+});
+
 const ProvideSchema = z
   .object({
     method: z.string().min(1),
@@ -77,6 +86,7 @@ const TransportSchema = z
 const PluginManifestSchema = z.object({
   plugin: PluginMetaSchema,
   requests: z.record(z.string(), RequestSchema).optional().default({}),
+  network: z.array(NetworkSchema).max(50).optional().default([]),
   provides: z.record(z.string(), ProvideSchema).optional().default({}),
   lifecycle: LifecycleSchema.optional().default({}),
   transport: TransportSchema,

@@ -86,7 +86,8 @@ async function startHost({
   const selection = load('ts/util/rinqProfileSelection.node.js');
 
   const mounted = selection.readPointer(root) ?? 'default';
-  process.env.RINQ_PLUGIN_PROFILES_DIR = path.join(root, 'profiles');
+  // The plugin finds `profiles/<id>/plugin-state.json` below it.
+  process.env.SPP_PLUGIN_STATE_DIR ??= root;
   const auditLog = new PluginAuditLog();
   const audit = detail =>
     auditLog.append({

@@ -78,6 +78,8 @@ export type PluginPackage = Readonly<{
   /** Names this exact package: it covers the hash of every file. */
   digest: string;
   files: ReadonlyMap<string, Buffer>;
+  /** The content of the signature file. */
+  signature: string;
 }>;
 
 /** SHA-256 of the developer key, for the user to compare. */
@@ -220,18 +222,22 @@ export async function readPluginPackage(root: string): Promise<PluginPackage> {
     developerKey: claims.developer_key,
     digest: createHash('sha256').update(token).digest('hex'),
     files,
+    signature: token,
   };
 }
 
-/** Writes the checked bytes to a new directory below `root`. */
+/** Writes the checked bytes and the signature to a new directory below `root`. */
 export async function copyPluginPackage(
-  { files, manifest }: PluginPackage,
+  { files, manifest, signature }: PluginPackage,
   root: string
 ): Promise<string> {
   await mkdir(root, { recursive: true, mode: 0o700 });
   const copy = await mkdtemp(join(root, `${manifest.plugin.id}-`));
   try {
-    for (const [path, data] of files) {
+    for (const [path, data] of [
+      ...files,
+      [SIGNATURE_FILE, signature] as const,
+    ]) {
       const target = join(copy, path);
       // eslint-disable-next-line no-await-in-loop
       await mkdir(dirname(target), { recursive: true, mode: 0o700 });

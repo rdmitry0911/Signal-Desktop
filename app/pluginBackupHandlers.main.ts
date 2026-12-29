@@ -5,7 +5,8 @@
 // account, or hands one over for import. Both are done by the window with
 // Signal's own backup code. What happens to a backup is the plugin's business.
 
-import { isAbsolute } from 'node:path';
+import { realpath } from 'node:fs/promises';
+import { isAbsolute, sep } from 'node:path';
 
 import { LinkState } from '../ts/types/PluginSurface.std.js';
 import type {
@@ -13,6 +14,7 @@ import type {
   PluginWindowResult,
 } from '../ts/types/PluginSurface.std.js';
 import type { PluginAccount } from './PluginAccount.main.js';
+import type { PluginDirectories } from './PluginState.node.js';
 import {
   ERR_INTERNAL,
   ERR_INVALID_PARAMS,
@@ -21,12 +23,26 @@ import {
   type SignalHandlerMap,
 } from './SPPDispatcher.main.js';
 
+/** The host may reach more than the plugin, so it must not be sent elsewhere. */
+async function isInside(parent: string, directory: string): Promise<boolean> {
+  try {
+    const [root, path] = await Promise.all(
+      [parent, directory].map(it => realpath(it))
+    );
+    return path.startsWith(root + sep);
+  } catch {
+    return false;
+  }
+}
+
 export function createBackupHandlers({
   account,
+  getDirectories,
   getPluginName,
   askWindow,
 }: Readonly<{
   account: PluginAccount;
+  getDirectories: (pluginId: string) => PluginDirectories;
   getPluginName: (pluginId: string) => string;
   askWindow: (request: PluginWindowRequest) => Promise<PluginWindowResult>;
 }>): SignalHandlerMap {
@@ -40,6 +56,12 @@ export function createBackupHandlers({
     const directory = (params as { directory?: unknown } | null)?.directory;
     if (typeof directory !== 'string' || !isAbsolute(directory)) {
       throw new RpcError(ERR_INVALID_PARAMS, 'directory: not an absolute path');
+    }
+    if (!(await isInside(getDirectories(pluginId).stateDir, directory))) {
+      throw new RpcError(
+        ERR_INVALID_PARAMS,
+        'directory: not in the state directory of the plugin'
+      );
     }
     const isLinked = account.status?.state === LinkState.Linked;
     if (type === 'export' && !isLinked) {

@@ -57,4 +57,49 @@ describe('rinqTransportHandlers', () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it('tells which events the app has imported', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'transports-'));
+    try {
+      const { handlers } = createTransportHandlers({
+        base: root,
+        root,
+        mountedProfileId: 'default',
+        serverUrl: 'https://localhost:1',
+        transportHost: {
+          getAccount: async () => assert.fail(),
+          drain: async () => assert.fail(),
+          close: async () => undefined,
+          closeAll: async () => undefined,
+        },
+        getMountedSql: () =>
+          ({ sqlRead: async () => [{ id: 'b' }, { id: 'x' }] }) as never,
+        onShellStateChanged: () => undefined,
+        onNotificationClick: () => undefined,
+        audit: () => undefined,
+      });
+      const ask = (eventIds: unknown) =>
+        handlers['signal/importPendingProfileEvents']?.('one', {
+          profile_id: 'default',
+          event_ids: eventIds as never,
+        });
+      assert.deepEqual(await ask(['a', 'b', 'c']), {
+        imported: ['a', 'c'],
+        remaining: 1,
+      });
+      assert.deepEqual(await ask([]), { imported: [], remaining: 0 });
+      for (const bad of [undefined, 'a', [1]]) {
+        let failed = false;
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          await ask(bad);
+        } catch {
+          failed = true;
+        }
+        assert.isTrue(failed);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

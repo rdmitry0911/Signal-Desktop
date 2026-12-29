@@ -9,6 +9,7 @@
 //   - a version older than one that has already run does not start.
 
 import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import semver from 'semver';
 
 import { createLogger } from '../ts/logging/log.std.js';
@@ -17,12 +18,26 @@ import {
   PluginProblem,
   type PluginCapability,
   type PluginConsent,
+  type PluginNetworkScope,
   type PluginPackageInfo,
   type PluginProblemInfo,
+  type PluginSandboxProblemInfo,
 } from '../ts/types/PluginSurface.std.js';
-import type { PluginConsentStore } from './PluginConsentStore.node.js';
+import type {
+  ConsentRecord,
+  PluginConsentStore,
+} from './PluginConsentStore.node.js';
 import type { PluginDirectory, PluginOrigin } from './PluginDiscovery.main.js';
 import type { PluginManifest } from './PluginManifest.std.js';
+import {
+  formatAddress,
+  getStatedScope,
+  isNetworkCapability,
+  parseAddress,
+  parseCapability,
+  toCapability,
+  type NetworkAddress,
+} from './PluginNetwork.node.js';
 import {
   PluginPackageError,
   copyPluginPackage,
@@ -30,6 +45,11 @@ import {
   readPluginPackage,
   type PluginPackage,
 } from './PluginPackage.node.js';
+import { checkSandbox } from './PluginSandbox.node.js';
+import {
+  preparePluginDirectories,
+  type PluginDirectories,
+} from './PluginState.node.js';
 
 const log = createLogger('PluginRegistry');
 
@@ -41,15 +61,20 @@ export type RunnablePlugin = Readonly<{
   /** The private copy; the plugin runs from here. */
   pluginDir: string;
   origin: PluginOrigin;
+  /** Methods; the network addresses are in `getApprovedNetwork`. */
   approved: ReadonlyArray<string>;
   denied: ReadonlyArray<string>;
-}>;
+}> &
+  PluginDirectories;
 
 type Entry = Readonly<{ directory: PluginDirectory }> &
   (
     | Readonly<{ info: PluginProblemInfo; name: string }>
     // Without the bytes of the files.
-    | Readonly<{ info: null; package: Omit<PluginPackage, 'files'> }>
+    | Readonly<{
+        info: null;
+        package: Omit<PluginPackage, 'files' | 'signature'>;
+      }>
   );
 type ValidEntry = Extract<Entry, { info: null }>;
 
@@ -74,25 +99,58 @@ export function getRequests(
   );
 }
 
+type Request = PluginManifest['requests'][string] &
+  Pick<PluginCapability, 'network'>;
+
+/** What the user is asked for: methods of Signal and network addresses. */
+function getAllRequests(manifest: PluginManifest): Map<string, Request> {
+  const requests = new Map<string, Request>();
+  for (const [name, request] of getRequests(manifest)) {
+    requests.set(name, { ...request, network: null });
+  }
+  for (const { host, port, ...request } of manifest.network) {
+    const address = parseAddress(host, port);
+    const scope = getStatedScope(address.host);
+    requests.set(toCapability(address, scope), {
+      ...request,
+      network: { address: formatAddress(address), scope },
+    });
+  }
+  return requests;
+}
+
 export class PluginRegistry {
   readonly #findDirectories: () => Promise<Array<PluginDirectory>>;
   readonly #consents: PluginConsentStore;
-  readonly #copiesRoot: string;
+  readonly #base: string;
   #entries: ReadonlyArray<Entry> = [];
+  #sandboxProblem: PluginSandboxProblemInfo | null = null;
 
   constructor(options: {
     findDirectories: () => Promise<Array<PluginDirectory>>;
     consents: PluginConsentStore;
-    /** Private copies of an earlier process are removed from here. */
-    copiesRoot: string;
+    /** The data directory that all profiles share. */
+    base: string;
   }) {
     this.#findDirectories = options.findDirectories;
     this.#consents = options.consents;
-    this.#copiesRoot = options.copiesRoot;
+    this.#base = options.base;
+  }
+
+  /** Private copies of the packages, only while they run. */
+  get #copiesRoot(): string {
+    return join(this.#base, 'plugin-copies');
   }
 
   async load(): Promise<void> {
-    await rm(this.#copiesRoot, { recursive: true, force: true });
+    // What an earlier process has left behind.
+    for (const path of [
+      this.#copiesRoot,
+      join(this.#base, 'plugin-exchange'),
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      await rm(path, { recursive: true, force: true });
+    }
     await this.refresh();
   }
 
@@ -109,6 +167,7 @@ export class PluginRegistry {
       const { manifest, developerKey, digest } = await readPluginPackage(
         directory.path
       );
+      getAllRequests(manifest); // An address that is not one makes it invalid.
       return {
         directory,
         info: null,
@@ -191,7 +250,13 @@ export class PluginRegistry {
     package: { manifest, developerKey },
   }: ValidEntry): Array<PluginCapability> {
     const record = this.#consents.get(manifest.plugin.id, developerKey);
-    return [...getRequests(manifest)].map(([name, request]) => {
+    const declared = getAllRequests(manifest);
+    // Addresses that the user entered in the plugin and allowed.
+    const entered = (record?.approved ?? []).flatMap(name => {
+      const network = declared.has(name) ? null : parseCapability(name);
+      return network ? [[name, { network }] as [string, Request]] : [];
+    });
+    return [...declared, ...entered].map(([name, request]) => {
       const isRequired = request.required === true;
       const isApproved = record?.approved.includes(name) ?? false;
       // Switched off as optional, but required now: the user decides again.
@@ -200,6 +265,7 @@ export class PluginRegistry {
         name,
         description: clean(request.description),
         reason: clean(request.reason),
+        network: request.network,
         isRequired,
         isNew: !isApproved && !isDenied,
         isAllowed: isApproved,
@@ -250,6 +316,7 @@ export class PluginRegistry {
         ),
         isUpdate: this.#consents.get(id, developerKey)?.isAllowed ?? false,
         capabilities: this.#getCapabilities(entry),
+        sandboxProblem: this.#sandboxProblem,
       };
     });
   }
@@ -275,15 +342,19 @@ export class PluginRegistry {
       throw new Error('the package has changed in the meantime');
     }
     const { manifest, developerKey } = entry.package;
-    const requests = getRequests(manifest);
+    const declared = getAllRequests(manifest);
     const approved: Array<string> = [];
     const denied: Array<string> = [];
-    for (const [name, { required }] of requests) {
+    for (const { name, isRequired } of this.#getCapabilities(entry)) {
       const isOn = isAllowed && capabilities.includes(name);
-      if (isAllowed && required === true && !isOn) {
+      if (isAllowed && isRequired && !isOn) {
         throw new Error(`${name} is required`);
       }
-      (isOn ? approved : denied).push(name);
+      if (isOn) {
+        approved.push(name);
+      } else if (declared.has(name)) {
+        denied.push(name);
+      }
     }
     this.#consents.set(manifest.plugin.id, developerKey, {
       isAllowed,
@@ -292,6 +363,46 @@ export class PluginRegistry {
       denied: isAllowed ? denied : [],
     });
     return manifest.plugin.id;
+  }
+
+  /** The user allowed an address that they entered in the plugin. */
+  allowNetwork(
+    pluginId: string,
+    address: NetworkAddress,
+    scope: PluginNetworkScope
+  ): void {
+    const record = this.#getRecord(pluginId);
+    if (!record?.isAllowed) {
+      throw new Error('the plugin is not allowed');
+    }
+    const name = toCapability(address, scope);
+    this.#consents.set(pluginId, record.developerKey, {
+      ...record,
+      approved: [...new Set([...record.approved, name])],
+      denied: record.denied.filter(it => it !== name),
+    });
+  }
+
+  getApprovedNetwork(pluginId: string): ReadonlyArray<string> {
+    const record = this.#getRecord(pluginId);
+    return record?.isAllowed ? record.approved.filter(isNetworkCapability) : [];
+  }
+
+  #getRecord(pluginId: string): ConsentRecord | undefined {
+    const entry = this.#getValid().find(
+      it => it.package.manifest.plugin.id === pluginId
+    );
+    return entry && this.#consents.get(pluginId, entry.package.developerKey);
+  }
+
+  /** Tries the sandbox. Without it nothing starts, and the user sees why. */
+  async checkSandbox(): Promise<boolean> {
+    this.#sandboxProblem = await checkSandbox();
+    if (this.#sandboxProblem != null) {
+      const { problem, detail } = this.#sandboxProblem;
+      log.warn(`no sandbox: ${problem} ${detail ?? ''}`);
+    }
+    return this.#sandboxProblem == null;
   }
 
   /**
@@ -333,12 +444,21 @@ export class PluginRegistry {
       manifest.plugin.version
     );
     const names = (isAllowed: boolean) =>
-      capabilities.filter(it => it.isAllowed === isAllowed).map(it => it.name);
+      capabilities
+        .filter(it => it.isAllowed === isAllowed && it.network == null)
+        .map(it => it.name);
+    const approved = names(true);
     return {
+      ...(await preparePluginDirectories({
+        base: this.#base,
+        pluginId,
+        developerKey,
+        servesProfiles: approved.includes('signal/drainProfileTransport'),
+      })),
       manifest,
       pluginDir: await copyPluginPackage(checked, this.#copiesRoot),
       origin: entry.directory.origin,
-      approved: names(true),
+      approved,
       denied: names(false),
     };
   }

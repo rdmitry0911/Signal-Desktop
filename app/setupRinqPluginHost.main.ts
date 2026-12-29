@@ -7,7 +7,7 @@
 //
 // Reference doc: Signal-plugin/docs/rinq-desktop-plugin-runtime-contract.md.
 
-import { BrowserWindow, app, ipcMain, powerMonitor } from 'electron';
+import { BrowserWindow, app, dialog, ipcMain, powerMonitor } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import config from './config.main.js';
@@ -15,6 +15,7 @@ import config from './config.main.js';
 import { Environment, getEnvironment } from '../ts/environment.std.js';
 import { createLogger } from '../ts/logging/log.std.js';
 import type { MainSQL } from '../ts/sql/main.main.js';
+import type { LocalizerType } from '../ts/types/I18N.std.js';
 import * as Errors from '../ts/types/errors.std.js';
 import {
   LinkState,
@@ -36,6 +37,7 @@ import {
   getBaseUserDataPath,
   getMountedProfileId,
   getProfilesRoot,
+  readPointer,
   readProfileConfig,
   readRemount,
   selectProfile,
@@ -46,6 +48,7 @@ import { isStaging } from '../ts/util/version.std.js';
 import { PluginAccount } from './PluginAccount.main.js';
 import { PluginAuditLog } from './PluginAuditLog.main.js';
 import { PluginConsentStore } from './PluginConsentStore.node.js';
+import { PluginDialogs } from './PluginDialogs.main.js';
 import { findPluginDirectories } from './PluginDiscovery.main.js';
 import { PluginLifecycle } from './PluginLifecycle.main.js';
 import { PluginRegistry } from './PluginRegistry.node.js';
@@ -54,6 +57,11 @@ import type { TransportSettings } from './ProfileTransportProcess.main.js';
 import type { JsonValue } from './SPPDispatcher.main.js';
 import { createBackupHandlers } from './pluginBackupHandlers.main.js';
 import { PluginCalls } from './pluginCallHandlers.main.js';
+import {
+  createFileHandlers,
+  type FileDialogs,
+} from './pluginFileHandlers.main.js';
+import { createNetworkHandlers } from './pluginNetworkHandlers.main.js';
 import { createProfileHandlers } from './rinqProfileHandlers.main.js';
 import {
   MAX_DRAIN_BUDGET_MS,
@@ -68,6 +76,12 @@ const HOST_PLUGIN_ID = 'host-substrate';
 const RELAUNCH_DELAY_MS = 200;
 
 type OnMounted = (sql: MainSQL) => void;
+
+type SetupOptions = Readonly<{
+  /** Called only when a dialog opens; the texts are not loaded yet at the start. */
+  getI18n: () => LocalizerType;
+  getMainWindow: () => BrowserWindow | undefined;
+}>;
 
 function sendToWindows(channel: string, ...args: Array<unknown>): void {
   for (const window of BrowserWindow.getAllWindows()) {
@@ -140,22 +154,70 @@ ipcMain.handle('plugins:call-event', (_event, event: unknown) => {
   calls.report(pluginCallEventSchema.parse(event));
 });
 
-async function start(base: string): Promise<OnMounted> {
+function createFileDialogs({
+  getI18n,
+  getMainWindow,
+}: SetupOptions): FileDialogs {
+  const requireWindow = () => {
+    const window = getMainWindow();
+    if (window == null) {
+      throw new Error('no window');
+    }
+    return window;
+  };
+  return {
+    chooseFile: async (plugin, extensions) => {
+      const title = getI18n()('icu:PluginFiles__open', { plugin });
+      const { canceled, filePaths } = await dialog.showOpenDialog(
+        requireWindow(),
+        {
+          title,
+          message: title, // The only text that macOS shows.
+          properties: ['openFile'],
+          ...(extensions.length > 0 && {
+            filters: [
+              {
+                name: extensions.map(it => `.${it}`).join(', '),
+                // The systems know only the last part of `tar.gz`.
+                extensions: [
+                  ...new Set(extensions.map(it => it.split('.').at(-1) ?? it)),
+                ],
+              },
+            ],
+          }),
+        }
+      );
+      return canceled ? null : (filePaths[0] ?? null);
+    },
+    chooseTarget: async (plugin, name) => {
+      const title = getI18n()('icu:PluginFiles__save', { plugin });
+      const { canceled, filePath } = await dialog.showSaveDialog(
+        requireWindow(),
+        {
+          title,
+          message: title,
+          defaultPath: join(app.getPath('downloads'), name),
+          properties: ['showOverwriteConfirmation', 'createDirectory'],
+          showsTagField: false,
+        }
+      );
+      return canceled ? null : filePath || null;
+    },
+  };
+}
+
+async function start(base: string, options: SetupOptions): Promise<OnMounted> {
   const root = getProfilesRoot(base);
+  if ((await findPluginDirectories()).length === 0) {
+    return () => clearRemount(root);
+  }
   const registry = new PluginRegistry({
     findDirectories: findPluginDirectories,
     consents: new PluginConsentStore(join(base, 'plugins', 'consent.json')),
-    copiesRoot: join(base, 'plugin-copies'),
+    base,
   });
-  await registry.load();
-  if (registry.getPackages().length === 0) {
-    return () => clearRemount(root);
-  }
 
   const mountedProfileId = getMountedProfileId();
-
-  // Plugins read their own per-profile files below this directory.
-  process.env.RINQ_PLUGIN_PROFILES_DIR = join(root, 'profiles');
 
   const auditLog = new PluginAuditLog();
   const audit = (detail: string) => {
@@ -215,6 +277,22 @@ async function start(base: string): Promise<OnMounted> {
     onWake: (profileId, reason) => sendWake(reason, profileId),
   });
   let mountedSql: MainSQL | undefined;
+  // What the plugins have to know about the mount, once per process. A plugin
+  // that starts again later has already dealt with it.
+  let mount = {
+    profileId: mountedProfileId,
+    ok: true,
+    reason: 'startup_mount',
+  };
+  const informed = new Set<string>();
+  const inform = (pluginId: string) => {
+    const { profileId, ok, reason } = informed.has(pluginId)
+      ? { profileId: mountedProfileId, ok: true, reason: 'startup_mount' }
+      : mount;
+    informed.add(pluginId);
+    sendRemountComplete(profileId, ok, reason, pluginId);
+    sendWake('app_start', undefined, pluginId);
+  };
   const transports = createTransportHandlers({
     base,
     root,
@@ -235,7 +313,8 @@ async function start(base: string): Promise<OnMounted> {
     app.quit();
   };
 
-  const host = new PluginLifecycle({
+  const dialogs = new PluginDialogs();
+  const host: PluginLifecycle = new PluginLifecycle({
     registry,
     audit: auditLog,
     signalHandlers: {
@@ -243,7 +322,22 @@ async function start(base: string): Promise<OnMounted> {
       ...createBackupHandlers({
         account,
         askWindow,
+        getDirectories: id => host.getDirectories(id),
         getPluginName: id => registry.getName(id),
+      }),
+      ...createNetworkHandlers({ registry, dialogs, askWindow }),
+      ...createFileHandlers({
+        dialogs,
+        fileDialogs: createFileDialogs(options),
+        getName: id => registry.getName(id),
+        getDirectories: id => host.getDirectories(id),
+        onCopied: (id, method, size) =>
+          auditLog.append({
+            plugin_id: id,
+            outcome: 'lifecycle',
+            method,
+            detail: `size=${size}`,
+          }),
       }),
       ...calls.signalHandlers,
       ...createProfileHandlers({
@@ -261,17 +355,27 @@ async function start(base: string): Promise<OnMounted> {
     },
     onSurfacesChanged: () => sendToWindows('plugins:changed'),
     onStarted: pluginId => {
-      // Allowed or restarted while the app is open: it missed the start.
+      // Otherwise it is told when the profile is open.
       if (mountedSql != null) {
-        sendRemountComplete(mountedProfileId, true, 'startup_mount', pluginId);
-        sendWake('app_start', undefined, pluginId);
+        inform(pluginId);
       }
     },
+    onUserAction: pluginId => dialogs.noteClick(pluginId),
     // Nothing goes on receiving for a plugin that may not run any more.
     onStopped: pluginId => transports.closePlugin(pluginId),
     getUnreadCount: transports.getUnreadCount,
   });
   lifecycle = host;
+  const startPlugins = async () => {
+    try {
+      await registry.load();
+      sendToWindows('plugins:changed');
+      await host.startAll();
+    } catch (error) {
+      log.warn('plugins did not start', Errors.toLogFormat(error));
+    }
+  };
+  let started: Promise<void> = Promise.resolve();
   onAccountChanged = status => {
     const isLinked = status.state === LinkState.Linked;
     const { linked } = readProfileConfig(root, mountedProfileId);
@@ -281,13 +385,17 @@ async function start(base: string): Promise<OnMounted> {
     // `linked` is on disk, so this also works after a crash during linking. It is
     // not false for an account that was linked before the plugin was installed.
     if (isLinked && linked === false) {
-      audit(`plugin/onDeviceLinked profile_id=${mountedProfileId}`);
-      host.notifyAllPlugins('plugin/onDeviceLinked', {
-        account_id: mountedProfileId,
-        device_id: status.deviceId,
-        user_number: status.number,
-        status: 'linked',
-      });
+      const notifyLinked = async () => {
+        await started;
+        audit(`plugin/onDeviceLinked profile_id=${mountedProfileId}`);
+        host.notifyAllPlugins('plugin/onDeviceLinked', {
+          account_id: mountedProfileId,
+          device_id: status.deviceId,
+          user_number: status.number,
+          status: 'linked',
+        });
+      };
+      drop(notifyLinked());
     }
     sendToWindows('plugins:changed');
   };
@@ -301,11 +409,20 @@ async function start(base: string): Promise<OnMounted> {
     drop(wake());
   });
   app.on('will-quit', () => transportHost.kill());
-  await host.startAll();
+  started = startPlugins();
 
-  // A plugin may repair the pointer here, before any profile data is opened.
+  // The window does not wait for the plugins, with one exception: a switch went
+  // wrong, or the pointer names a profile that is gone. A plugin may then repair
+  // the pointer, before any profile data is opened.
   const remount = readRemount(root);
-  await host.preMountProfile(mountedProfileId);
+  const pointer = readPointer(root);
+  if (
+    remount?.state === 'failed' ||
+    (pointer != null && pointer !== mountedProfileId)
+  ) {
+    await started;
+    await host.preMountProfile(mountedProfileId);
+  }
   const { id: target } = selectProfile(base);
   if (target !== mountedProfileId && remount == null) {
     audit(`relaunch before mount, from=${mountedProfileId} to=${target}`);
@@ -319,16 +436,14 @@ async function start(base: string): Promise<OnMounted> {
     mountedSql = sql;
     clearRemount(root);
     audit(`profile mounted profile_id=${mountedProfileId}`);
-    if (remount == null) {
-      sendRemountComplete(mountedProfileId, true, 'startup_mount');
-    } else {
-      sendRemountComplete(
-        remount.target,
-        remount.target === mountedProfileId,
-        remount.reason
-      );
+    if (remount != null) {
+      mount = {
+        profileId: remount.target,
+        ok: remount.target === mountedProfileId,
+        reason: remount.reason,
+      };
     }
-    sendWake('app_start');
+    host.getRunningIds().forEach(inform);
   };
 }
 
@@ -336,10 +451,12 @@ async function start(base: string): Promise<OnMounted> {
  * Starts the plugins. Await the result before opening the database, and call
  * the returned function when the database is open.
  */
-export async function setupRinqPluginHost(): Promise<OnMounted> {
+export async function setupRinqPluginHost(
+  options: SetupOptions
+): Promise<OnMounted> {
   const base = getBaseUserDataPath() ?? app.getPath('userData');
   try {
-    return await start(base);
+    return await start(base, options);
   } catch (error) {
     log.warn('plugin host setup failed', Errors.toLogFormat(error));
     return () => clearRemount(getProfilesRoot(base));

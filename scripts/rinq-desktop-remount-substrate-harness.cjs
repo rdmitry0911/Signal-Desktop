@@ -40,7 +40,7 @@
 //   RINQ_DESKTOP_RUNTIME_ROOT          runtime-root layout dir
 //   RINQ_PLUGIN_AUDIT_DIR              isolated audit dir
 //   RINQ_DESKTOP_PLUGIN_DISCOVERY_ROOT staged plugins dir
-//   RINQ_PLUGIN_PROFILES_DIR           profiles dir (also set by harness)
+//   SPP_PLUGIN_STATE_DIR               parent of the profiles dir (also set by harness)
 
 'use strict';
 
@@ -127,7 +127,7 @@ const HOST_SUBSTRATE_PLUGIN_ID = 'host-substrate';
 async function bootRuntime() {
   __resetMountedRuntimeForTests();
   const paths = resolveRinqProfilePaths();
-  process.env.RINQ_PLUGIN_PROFILES_DIR = paths.profilesDir;
+  process.env.SPP_PLUGIN_STATE_DIR ??= path.dirname(paths.profilesDir);
 
   // Shared PluginAuditLog (production v2-rework pattern).
   const sharedAudit = new PluginAuditLog();
