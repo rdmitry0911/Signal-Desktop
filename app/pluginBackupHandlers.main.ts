@@ -10,10 +10,13 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 
 import { LinkState } from '../ts/types/PluginSurface.std.js';
 import type {
+  PluginHostProgress,
   PluginWindowRequest,
   PluginWindowResult,
+  ReportProgress,
 } from '../ts/types/PluginSurface.std.js';
 import type { PluginAccount } from './PluginAccount.main.js';
+import type { PluginDialogs } from './PluginDialogs.main.js';
 import type { PluginDirectories } from './PluginState.node.js';
 import {
   ERR_INTERNAL,
@@ -45,14 +48,25 @@ async function requireEmpty(directory: string): Promise<void> {
 
 export function createBackupHandlers({
   account,
+  dialogs,
   getDirectories,
   getPluginName,
   askWindow,
+  sendProgress,
 }: Readonly<{
   account: PluginAccount;
+  dialogs: PluginDialogs;
   getDirectories: (pluginId: string) => PluginDirectories;
   getPluginName: (pluginId: string) => string;
-  askWindow: (request: PluginWindowRequest) => Promise<PluginWindowResult>;
+  askWindow: (
+    request: PluginWindowRequest,
+    onProgress: ReportProgress
+  ) => Promise<PluginWindowResult>;
+  sendProgress: (
+    pluginId: string,
+    method: string,
+    progress: PluginHostProgress
+  ) => void;
 }>): SignalHandlerMap {
   let isBusy = false;
 
@@ -61,11 +75,17 @@ export function createBackupHandlers({
     pluginId: string,
     directory: string
   ): Promise<JsonValue> {
-    const result = await askWindow({
-      type,
-      directory,
-      pluginName: getPluginName(pluginId),
-    });
+    const shared = { directory, pluginName: getPluginName(pluginId) };
+    const result = await askWindow(
+      type === 'export'
+        ? { type, ...shared }
+        : {
+            type,
+            ...shared,
+            agreedToReplace: dialogs.takeAgreedToReplace(pluginId),
+          },
+      progress => sendProgress(pluginId, `signal/${type}LocalBackup`, progress)
+    );
     if (!result.ok) {
       throw new RpcError(ERR_INTERNAL, result.error);
     }

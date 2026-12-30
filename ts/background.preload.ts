@@ -227,8 +227,10 @@ import { parseRemoteClientExpiration } from './util/parseRemoteClientExpiration.
 import { addGlobalKeyboardShortcuts } from './services/addGlobalKeyboardShortcuts.preload.js';
 import { createEventHandler } from './quill/signal-clipboard/util.dom.js';
 import { onCallLogEventSync } from './util/onCallLogEventSync.preload.js';
-import { handlePluginBackupRequest } from './services/pluginBackups.preload.js';
-import { handlePluginHistoryRequest } from './services/pluginHistory.dom.js';
+import {
+  handlePluginBackupRequest,
+  handlePluginHistoryRequest,
+} from './services/pluginBackups.preload.js';
 import { handlePluginNetworkRequest } from './services/pluginNetwork.dom.js';
 import { pluginCalls } from './services/pluginCalls.preload.js';
 import { backupsService } from './services/backups/index.preload.js';
@@ -1289,7 +1291,7 @@ export async function startApp(): Promise<void> {
     });
   });
 
-  window.IPC.plugins.onRequest(request => {
+  window.IPC.plugins.onRequest((request, report) => {
     switch (request.type) {
       case 'call':
         return pluginCalls.start(request);
@@ -1298,7 +1300,7 @@ export async function startApp(): Promise<void> {
       case 'history':
         return handlePluginHistoryRequest(request);
       default:
-        return handlePluginBackupRequest(request);
+        return handlePluginBackupRequest(request, report);
     }
   });
 

@@ -704,7 +704,7 @@
     "description": "Title of a dialog shown before a plugin imports a backup into an app that was linked before and still has messages"
   },
   "icu:PluginBackup__replace-body": {
-    "messageformat": "{count, plural, one {This device was linked before and still has # message.} other {This device was linked before and still has # messages.}} The backup can only replace them: they are deleted here now, with their files and with your settings. Your phone and your other devices keep theirs.",
+    "messageformat": "{count, plural, one {This device was linked before and still has # message.} other {This device was linked before and still has # messages.}} The backup can only replace them: when it is ready, they are deleted here, with their files and with your settings. Your phone and your other devices keep theirs.",
     "description": "Text of a dialog shown before a plugin imports a backup into an app that was linked before and still has messages"
   },
   "icu:PluginBackup__replace-confirm": {

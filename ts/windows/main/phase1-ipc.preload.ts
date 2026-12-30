@@ -151,7 +151,10 @@ const IPC: IPCType = {
     reportCall: event => ipc.invoke('plugins:call-event', event),
     onRequest: callback => {
       ipc.on('plugins:window-request', async (_event, id, request) => {
-        await ipc.invoke('plugins:window-result', id, await callback(request));
+        const result = await callback(request, progress =>
+          ipc.send('plugins:window-progress', id, progress)
+        );
+        await ipc.invoke('plugins:window-result', id, result);
       });
     },
   },

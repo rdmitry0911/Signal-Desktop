@@ -14,7 +14,8 @@ describe('parsePluginUi', () => {
       title: 'Go',
       action: { type: 'plugin_call', method: 'go', params: { id: 'a', n: 1 } },
     };
-    const children = [text, button, { type: 'divider' }];
+    const bar = { type: 'indicator', color: 'gray', label: 'a', progress: 40 };
+    const children = [text, button, bar, { type: 'divider' }];
     assert.deepEqual(
       parsePluginUi({
         title: 'Title',
@@ -39,6 +40,8 @@ describe('parsePluginUi', () => {
       { type: 'text', value: { toString: 'x' } },
       { type: 'text', value: 'x'.repeat(5000) },
       { type: 'indicator', color: 'red; background: url(x)' },
+      { type: 'indicator', color: 'gray', progress: 101 },
+      { type: 'indicator', color: 'gray', progress: '50%' },
       { type: 'grid', columns: 1e9, children: [] },
       { type: 'button', title: 'x', action: { type: 'open_url', url: 'x' } },
       { type: 'button', title: 'x', action: { ...action, method: 'a/b' } },

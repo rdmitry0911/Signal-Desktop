@@ -15,12 +15,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { PluginAccount } from '../../../app/PluginAccount.main.js';
+import { PluginDialogs } from '../../../app/PluginDialogs.main.js';
 import { createBackupHandlers } from '../../../app/pluginBackupHandlers.main.js';
 import {
   LinkState,
   type PluginAccountStatus,
+  type PluginHostProgress,
   type PluginWindowRequest,
   type PluginWindowResult,
+  type ReportProgress,
 } from '../../types/PluginSurface.std.js';
 
 describe('pluginBackupHandlers', () => {
@@ -28,6 +31,8 @@ describe('pluginBackupHandlers', () => {
   let wanted: string;
   let state: LinkState;
   let onAsk: () => Promise<void>;
+  let dialogs: PluginDialogs;
+  let progress: Array<[string, string, PluginHostProgress]>;
 
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'plugin-backup-'));
@@ -37,6 +42,8 @@ describe('pluginBackupHandlers', () => {
     await mkdir(join(root, 'elsewhere'));
     state = LinkState.Linked;
     onAsk = async () => undefined;
+    dialogs = new PluginDialogs();
+    progress = [];
   });
   afterEach(() => rm(root, { recursive: true }));
 
@@ -45,6 +52,8 @@ describe('pluginBackupHandlers', () => {
     account.update({ state } as PluginAccountStatus);
     const handlers = createBackupHandlers({
       account,
+      dialogs,
+      sendProgress: (...all) => progress.push(all),
       getDirectories: () => ({
         stateDir: join(root, 'state'),
         exchangeDir: join(root, 'exchange'),
@@ -52,13 +61,18 @@ describe('pluginBackupHandlers', () => {
       getPluginName: () => 'Test',
       // Plays the window.
       askWindow: async (
-        request: PluginWindowRequest
+        request: PluginWindowRequest,
+        report: ReportProgress
       ): Promise<PluginWindowResult> => {
         await onAsk();
         if (request.type === 'import') {
-          return { ok: true, value: { from: request.directory } };
+          return {
+            ok: true,
+            value: { from: request.directory, agreed: request.agreedToReplace },
+          };
         }
         assert(request.type === 'export');
+        report({ done: 1, total: 2 });
         const snapshot = join(request.directory, 'snapshot-1');
         await mkdir(snapshot);
         await writeFile(join(snapshot, 'main'), 'backup');
@@ -91,6 +105,9 @@ describe('pluginBackupHandlers', () => {
       'backup'
     );
     assert.isEmpty(await readdir(join(root, 'exchange')));
+    assert.deepEqual(progress, [
+      ['test', 'signal/exportLocalBackup', { done: 1, total: 2 }],
+    ]);
   });
 
   const swap = async (name: string, directory: string) => {
@@ -127,7 +144,11 @@ describe('pluginBackupHandlers', () => {
       await getError(call('import', join(root, 'elsewhere'))),
       'not in the state directory'
     );
-    assert.deepEqual(await call('import', wanted), { from: wanted });
+    dialogs.noteAgreedToReplace('test', 7);
+    for (const agreed of [7, 0]) {
+      // eslint-disable-next-line no-await-in-loop
+      assert.deepEqual(await call('import', wanted), { from: wanted, agreed });
+    }
   });
 
   it('imports only before the device is linked', async () => {
@@ -135,6 +156,6 @@ describe('pluginBackupHandlers', () => {
     state = LinkState.InProgress;
     assert.include(await getError(call('import', wanted)), 'only before that');
     state = LinkState.Failed;
-    assert.deepEqual(await call('import', wanted), { from: wanted });
+    assert.deepEqual(await call('import', wanted), { from: wanted, agreed: 0 });
   });
 });

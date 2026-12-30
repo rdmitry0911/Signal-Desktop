@@ -38,6 +38,7 @@ import type {
   PluginRenderResult,
   PluginSurface,
   PluginSurfaceRequest,
+  ReportProgress,
 } from './types/PluginSurface.std.js';
 
 export type IPCType = {
@@ -74,7 +75,10 @@ export type IPCType = {
     announceCall: (call: PluginIncomingCall) => Promise<PluginCallInfo | null>;
     reportCall: (event: PluginCallEvent) => Promise<void>;
     onRequest: (
-      callback: (request: PluginWindowRequest) => Promise<PluginWindowResult>
+      callback: (
+        request: PluginWindowRequest,
+        report: ReportProgress
+      ) => Promise<PluginWindowResult>
     ) => void;
   };
   readyForUpdates: () => void;

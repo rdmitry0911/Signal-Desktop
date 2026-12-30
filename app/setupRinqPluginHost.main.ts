@@ -18,6 +18,7 @@ import type { MainSQL } from '../ts/sql/main.main.js';
 import type { LocalizerType } from '../ts/types/I18N.std.js';
 import * as Errors from '../ts/types/errors.std.js';
 import {
+  pluginHostProgressSchema,
   LinkState,
   pluginCallEventSchema,
   pluginIncomingCallSchema,
@@ -29,6 +30,8 @@ import {
   type PluginAccountStatus,
   type PluginWindowRequest,
   type PluginWindowResult,
+  type PluginHostProgress,
+  type ReportProgress,
 } from '../ts/types/PluginSurface.std.js';
 import { drop } from '../ts/util/drop.std.js';
 import { appRelaunch } from '../ts/util/relaunch.main.js';
@@ -138,17 +141,42 @@ function getTransportSettings(): TransportSettings {
   };
 }
 
-const windowRequests = new Map<string, (result: PluginWindowResult) => void>();
+const windowRequests = new Map<
+  string,
+  Readonly<{
+    resolve: (result: PluginWindowResult) => void;
+    onProgress: ReportProgress | undefined;
+  }>
+>();
 ipcMain.handle('plugins:window-result', (_event, id: string, value) => {
-  windowRequests.get(id)?.(pluginWindowResultSchema.parse(value));
+  windowRequests.get(id)?.resolve(pluginWindowResultSchema.parse(value));
   windowRequests.delete(id);
 });
-function askWindow(request: PluginWindowRequest): Promise<PluginWindowResult> {
+ipcMain.on('plugins:window-progress', (_event, id: string, value) => {
+  windowRequests.get(id)?.onProgress?.(pluginHostProgressSchema.parse(value));
+});
+function askWindow(
+  request: PluginWindowRequest,
+  onProgress?: ReportProgress
+): Promise<PluginWindowResult> {
   return new Promise(resolve => {
     const id = randomUUID();
-    windowRequests.set(id, resolve);
+    windowRequests.set(id, { resolve, onProgress });
     sendToWindows('plugins:window-request', id, request);
   });
+}
+
+/** Nobody sees a question in a window that is behind others. */
+function drawAttention(window: BrowserWindow | undefined): void {
+  if (window == null || window.isFocused()) {
+    return;
+  }
+  if (app.dock) {
+    app.dock.bounce('critical'); // until the user comes
+  } else {
+    window.once('focus', () => window.flashFrame(false));
+    window.flashFrame(true);
+  }
 }
 
 const calls = new PluginCalls({ getHost: () => lifecycle, askWindow });
@@ -319,6 +347,19 @@ async function start(base: string, options: SetupOptions): Promise<OnMounted> {
   };
 
   const dialogs = new PluginDialogs();
+  const sendProgress = (
+    pluginId: string,
+    method: string,
+    progress: PluginHostProgress
+  ) => {
+    if (progress.waiting_for === 'user') {
+      drawAttention(options.getMainWindow());
+    }
+    host.notifyPlugin(pluginId, 'plugin/onHostProgress', {
+      method,
+      ...progress,
+    });
+  };
   const onCopied = (id: string, method: string, size: number) =>
     auditLog.append({
       plugin_id: id,
@@ -333,7 +374,9 @@ async function start(base: string, options: SetupOptions): Promise<OnMounted> {
       ...transports.handlers,
       ...createBackupHandlers({
         account,
+        dialogs,
         askWindow,
+        sendProgress,
         getDirectories: id => host.getDirectories(id),
         getPluginName: id => registry.getName(id),
       }),
@@ -354,6 +397,7 @@ async function start(base: string, options: SetupOptions): Promise<OnMounted> {
         getDirectories: id => host.getDirectories(id),
         getName: id => registry.getName(id),
         onCopied,
+        sendProgress,
       }),
       ...calls.signalHandlers,
       ...createProfileHandlers({

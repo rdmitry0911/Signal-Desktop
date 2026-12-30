@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Does what a plugin asked for with `signal/exportLocalBackup` and
-// `signal/importLocalBackup`; see app/pluginBackupHandlers.main.ts.
+// `signal/importLocalBackup`; see app/pluginBackupHandlers.main.ts. Also asks the
+// questions of `signal/openDesktopHistory`.
 
-import noop from 'lodash/noop.js';
+import lodash from 'lodash';
 
 import { createLogger } from '../logging/log.std.js';
 import { signalProtocolStore } from '../SignalProtocolStore.preload.js';
@@ -16,12 +17,18 @@ import { InstallScreenStep } from '../types/InstallScreen.std.js';
 import type {
   PluginWindowRequest,
   PluginWindowResult,
+  ReportProgress,
 } from '../types/PluginSurface.std.js';
 import * as Registration from '../util/registration.preload.js';
 import { showConfirmationDialog } from '../util/showConfirmationDialog.dom.js';
 import { backupsService } from './backups/index.preload.js';
+import { askForHistory } from './pluginHistory.dom.js';
+
+const { throttle } = lodash;
 
 const log = createLogger('pluginBackups');
+
+const PROGRESS_INTERVAL = 200;
 
 type PluginBackupRequest = Extract<PluginWindowRequest, { directory: string }>;
 
@@ -69,30 +76,63 @@ function isWaitingForLink(): boolean {
   );
 }
 
+const BUSY = {
+  ok: false,
+  error:
+    'Rinq is linking this device now. It imports a backup only before that.',
+} as const;
+const KEPT = {
+  ok: false,
+  error:
+    'you kept the messages that are already in Rinq, and a backup can only replace them',
+} as const;
+
+/**
+ * Both questions come before the long work, so that nothing waits at its end. The
+ * messages stay until the backup is ready, and `importBackup` checks again.
+ */
+export async function handlePluginHistoryRequest({
+  pluginName,
+}: Extract<
+  PluginWindowRequest,
+  { type: 'history' }
+>): Promise<PluginWindowResult> {
+  if (!isWaitingForLink()) {
+    return BUSY;
+  }
+  if (!(await askForHistory(pluginName))) {
+    return { ok: true, value: { allowed: false } };
+  }
+  const count = await DataReader.getMessageCount();
+  if (count > 0 && !(await askToReplace(count))) {
+    return KEPT;
+  }
+  return { ok: true, value: { allowed: true, agreedToReplace: count } };
+}
+
 /**
  * A backup is only right in an empty database: the messages would be there twice. It is
  * not empty when this device was linked before. Its messages stay after it was unlinked,
  * and also after a failed attempt to link again, which `Registration` does not know.
  */
-async function importBackup(directory: string): Promise<PluginWindowResult> {
-  const busy = {
-    ok: false,
-    error:
-      'Rinq is linking this device now. It imports a backup only before that.',
-  } as const;
+async function importBackup(
+  directory: string,
+  agreedToReplace: number,
+  report: ReportProgress
+): Promise<PluginWindowResult> {
   if (!isWaitingForLink()) {
-    return busy;
+    return BUSY;
   }
   const count = await DataReader.getMessageCount();
-  if (count > 0 && !(await askToReplace(count))) {
-    return {
-      ok: false,
-      error:
-        'you kept the messages that are already in Rinq, and a backup can only replace them',
-    };
+  if (count > agreedToReplace) {
+    report({ waiting_for: 'user' });
+    if (!(await askToReplace(count))) {
+      return KEPT;
+    }
+    report({});
   }
   if (!isWaitingForLink()) {
-    return busy; // The user has scanned the code meanwhile.
+    return BUSY; // The user has scanned the code meanwhile.
   }
   if (count > 0 || Registration.everDone()) {
     log.info(`import: removing ${count} messages of an earlier link`);
@@ -107,26 +147,31 @@ async function importBackup(directory: string): Promise<PluginWindowResult> {
     : { ok: false, error: error ?? 'invalid backup' };
 }
 
-async function run({
-  type,
-  directory,
-  pluginName,
-}: PluginBackupRequest): Promise<PluginWindowResult> {
-  if (type === 'import') {
-    return importBackup(directory);
+async function run(
+  request: PluginBackupRequest,
+  report: ReportProgress
+): Promise<PluginWindowResult> {
+  const { directory, pluginName } = request;
+  if (request.type === 'import') {
+    return importBackup(directory, request.agreedToReplace, report);
   }
 
   const backupKey = itemStorage.get('accountEntropyPool');
   if (backupKey == null) {
     return { ok: false, error: 'this account has no backup key yet' };
   }
+  report({ waiting_for: 'user' });
   if (!(await askUser(pluginName))) {
     return { ok: false, error: 'you did not allow the backup' };
   }
+  report({});
   const { snapshotDir } = await backupsService.exportLocalBackup({
     backupsBaseDir: directory,
     abortSignal: new AbortController().signal,
-    onProgress: noop,
+    onProgress: throttle(
+      (done: number, total: number) => report({ done, total }),
+      PROGRESS_INTERVAL
+    ),
     isFromPlugin: true,
   });
   return {
@@ -136,10 +181,11 @@ async function run({
 }
 
 export async function handlePluginBackupRequest(
-  request: PluginBackupRequest
+  request: PluginBackupRequest,
+  report: ReportProgress
 ): Promise<PluginWindowResult> {
   try {
-    return await run(request);
+    return await run(request, report);
   } catch (error) {
     log.error(request.type, Errors.toLogFormat(error));
     return { ok: false, error: `Rinq could not ${request.type} the backup` };

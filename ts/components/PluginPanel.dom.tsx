@@ -1,7 +1,7 @@
 // Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 import type { LocalizerType } from '../types/Util.std.js';
 import type {
@@ -47,6 +47,47 @@ function Indicator({ color }: { color: PluginUiColor }): React.JSX.Element {
       data-testid={`PluginPanel__indicator--${color}`}
       className={`${tw('inline-block size-2.5 shrink-0 rounded-full')} ${COLORS[color]}`}
     />
+  );
+}
+
+const BAR_COLORS: Record<PluginUiColor, string> = {
+  ...COLORS,
+  gray: tw('bg-color-fill-primary'),
+};
+
+function Bar({
+  color,
+  label,
+  progress,
+}: {
+  color: PluginUiColor;
+  label: string | undefined;
+  progress: number;
+}): React.JSX.Element {
+  const labelId = useId();
+  return (
+    <div className={tw('flex w-120 max-w-full flex-col gap-2 tabular-nums')}>
+      <span id={labelId} dir="auto" className={TEXT_STYLES.body}>
+        {label}
+      </span>
+      <div
+        role="progressbar"
+        aria-labelledby={labelId}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={progress}
+        aria-valuetext={label}
+        data-testid={`PluginPanel__progress--${color}`}
+        className={tw(
+          'h-2 w-full overflow-hidden rounded-full bg-fill-secondary'
+        )}
+      >
+        <div
+          className={`${tw('h-full rounded-full transition-[width] duration-200')} ${BAR_COLORS[color]}`}
+          style={{ width: `${progress}%` }}
+        />
+      </div>
+    </div>
   );
 }
 
@@ -177,6 +218,11 @@ function Node({ node, ...rest }: NodeProps): React.JSX.Element {
         </ul>
       );
     case 'indicator':
+      if (node.progress != null) {
+        return (
+          <Bar color={node.color} label={node.label} progress={node.progress} />
+        );
+      }
       return (
         <span className={tw('flex items-center gap-2')}>
           <Indicator color={node.color} />

@@ -14,6 +14,7 @@ const CLICK_LIFETIME_MS = 10_000;
 
 export class PluginDialogs {
   readonly #clicks = new Map<string, number>();
+  readonly #agreements = new Map<string, number>();
   readonly #now: () => number;
   #isOpen = false;
 
@@ -24,6 +25,22 @@ export class PluginDialogs {
   /** The user pressed a button in the UI of this plugin. */
   noteClick(pluginId: string): void {
     this.#clicks.set(pluginId, this.#now());
+    this.#agreements.delete(pluginId);
+  }
+
+  /**
+   * The user has agreed that the operation of this plugin may replace so many messages.
+   * It ends with the next click there: that may be about something else.
+   */
+  noteAgreedToReplace(pluginId: string, count: number): void {
+    this.#agreements.set(pluginId, count);
+  }
+
+  /** Good for one time. */
+  takeAgreedToReplace(pluginId: string): number {
+    const count = this.#agreements.get(pluginId) ?? 0;
+    this.#agreements.delete(pluginId);
+    return count;
   }
 
   /** One click allows one dialog. */

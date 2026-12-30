@@ -9,7 +9,8 @@
 //     `sql/db.sqlite`, a SQLCipher database that `key` opens (64 hex digits), and the
 //     encrypted files in `attachments.noindex`. Null when the user has said no.
 //     The copy goes away with `{ done: directory }` -> { directory: null }, or when
-//     the plugin stops.
+//     the plugin stops. `{ cancel: true }` ends the copying; then the call fails.
+//   plugin/onHostProgress says meanwhile who has to answer, or how much is copied.
 //
 // The user confirms every copy. Signal Desktop must not run meanwhile, its own files
 // are only read, and its database is never opened, only the copy.
@@ -18,7 +19,6 @@ import { randomBytes } from 'node:crypto';
 import { constants, type BigIntStats } from 'node:fs';
 import {
   copyFile,
-  cp,
   lstat,
   mkdir,
   readFile,
@@ -27,11 +27,12 @@ import {
   rm,
   stat,
 } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import SQL from '@signalapp/sqlcipher';
 
 import { createLogger } from '../ts/logging/log.std.js';
 import type {
+  PluginHostProgress,
   PluginWindowRequest,
   PluginWindowResult,
 } from '../ts/types/PluginSurface.std.js';
@@ -56,6 +57,7 @@ const ATTACHMENTS = 'attachments.noindex';
 const DATABASE = join('sql', 'db.sqlite');
 // Beside the database only while Signal Desktop runs, or after a crash.
 const DATABASE_LOG = `${DATABASE}-wal`;
+const PROGRESS_INTERVAL_MS = 200;
 
 /** Asks the system for the key of Signal Desktop; see HistoryKey.main.ts. */
 export type DecryptKey = (
@@ -142,23 +144,40 @@ async function getKey(
   return decrypted;
 }
 
-async function getSize(directory: string): Promise<number> {
-  const entries = await readdir(directory, {
-    recursive: true,
-    withFileTypes: true,
-  });
-  let size = 0;
-  for (const entry of entries) {
-    if (entry.isFile()) {
-      // eslint-disable-next-line no-await-in-loop
-      size += (await stat(join(entry.parentPath, entry.name))).size;
-    }
-  }
-  return size;
-}
-
 const getStats = (path: string): Promise<BigIntStats | null> =>
   lstat(path, { bigint: true }).catch(() => null);
+
+type FileToCopy = Readonly<{ path: string; size: number }>;
+
+/**
+ * What the copy consists of. Signal makes no links there. One of somebody else could
+ * lead anywhere.
+ */
+async function listFiles(source: string): Promise<Array<FileToCopy>> {
+  const paths = [DATABASE, DATABASE_LOG];
+  const attachments = join(source, ATTACHMENTS);
+  if ((await getStats(attachments))?.isDirectory()) {
+    const entries = await readdir(attachments, {
+      recursive: true,
+      withFileTypes: true,
+    });
+    for (const entry of entries) {
+      paths.push(relative(source, join(entry.parentPath, entry.name)));
+    }
+  }
+  const files = [];
+  for (const path of paths) {
+    // eslint-disable-next-line no-await-in-loop
+    const stats = await getStats(join(source, path));
+    if (stats?.isFile()) {
+      files.push({ path, size: Number(stats.size) });
+    }
+  }
+  return files;
+}
+
+const getSize = (files: ReadonlyArray<FileToCopy>) =>
+  files.reduce((sum, { size }) => sum + size, 0);
 
 /** Changes when somebody writes to the database. */
 async function getVersion(directory: string): Promise<string> {
@@ -169,28 +188,23 @@ async function getVersion(directory: string): Promise<string> {
 }
 
 /** Takes no space on a file system that can share the data of two files. */
-async function copyProfile(source: string, target: string): Promise<void> {
-  const mode = constants.COPYFILE_FICLONE;
-  await mkdir(join(target, 'sql'), { recursive: true, mode: 0o700 });
-  await copyFile(join(source, DATABASE), join(target, DATABASE), mode);
-  if ((await getStats(join(source, DATABASE_LOG))) != null) {
-    await copyFile(
-      join(source, DATABASE_LOG),
-      join(target, DATABASE_LOG),
-      mode
-    );
-  }
-  const attachments = join(source, ATTACHMENTS);
-  if ((await getStats(attachments))?.isDirectory()) {
-    await cp(attachments, join(target, ATTACHMENTS), {
-      recursive: true,
-      mode,
-      // Signal makes no links there. One of somebody else could lead anywhere.
-      filter: async path => {
-        const stats = await getStats(path);
-        return stats?.isFile() === true || stats?.isDirectory() === true;
-      },
-    });
+async function copyFiles(
+  files: ReadonlyArray<FileToCopy>,
+  source: string,
+  target: string,
+  onCopied: (size: number) => void
+): Promise<void> {
+  const directories = new Set<string>();
+  for (const { path, size } of files) {
+    const to = join(target, path);
+    /* eslint-disable no-await-in-loop */
+    if (!directories.has(dirname(to))) {
+      await mkdir(dirname(to), { recursive: true, mode: 0o700 });
+      directories.add(dirname(to));
+    }
+    await copyFile(join(source, path), to, constants.COPYFILE_FICLONE);
+    /* eslint-enable no-await-in-loop */
+    onCopied(size);
   }
 }
 
@@ -199,6 +213,9 @@ function finishDatabase(path: string, key: string): void {
   const db = new SQL(path);
   try {
     db.pragma(`key = "x'${key}'"`);
+    // Nobody needs this copy after a crash. To make it safe, the disk would first write
+    // all the files that were just copied, and this process would wait for that.
+    db.pragma('synchronous = OFF');
     db.pragma('journal_mode = DELETE');
     db.exec('SELECT count(*) FROM sqlite_schema');
   } catch (error) {
@@ -218,6 +235,7 @@ export function createHistoryHandlers({
   getDirectories,
   getName,
   onCopied,
+  sendProgress,
 }: Readonly<{
   account: PluginAccount;
   dialogs: PluginDialogs;
@@ -230,23 +248,43 @@ export function createHistoryHandlers({
   getName: (pluginId: string) => string;
   /** For the audit log. */
   onCopied: (pluginId: string, method: string, size: number) => void;
+  sendProgress: (
+    pluginId: string,
+    method: string,
+    progress: PluginHostProgress
+  ) => void;
 }>): SignalHandlerMap {
+  const canceled = new Set<string>();
+  const throwIfCanceled = (pluginId: string) => {
+    if (canceled.has(pluginId)) {
+      throw new RpcError(ERR_INTERNAL, 'canceled');
+    }
+  };
+
   async function copyForPlugin(
     pluginId: string,
     source: string,
     key: string
   ): Promise<JsonValue> {
     const { exchangeDir } = getDirectories(pluginId);
-    await requireSpace(
-      exchangeDir,
-      (await getSize(join(source, 'sql'))) +
-        (await getSize(join(source, ATTACHMENTS)).catch(() => 0))
-    );
+    const files = await listFiles(source);
+    const total = getSize(files);
+    await requireSpace(exchangeDir, total);
     const directory = randomBytes(16).toString('hex');
     const target = join(exchangeDir, directory);
     try {
       const version = await getVersion(source);
-      await copyProfile(source, target);
+      let done = 0;
+      let reportedAt = -Infinity;
+      await copyFiles(files, source, target, copied => {
+        throwIfCanceled(pluginId);
+        done += copied;
+        const now = performance.now();
+        if (done === total || now - reportedAt >= PROGRESS_INTERVAL_MS) {
+          reportedAt = now;
+          sendProgress(pluginId, METHOD, { done, total });
+        }
+      });
       await requireStopped(source);
       if ((await getVersion(source)) !== version) {
         throw new RpcError(
@@ -255,7 +293,7 @@ export function createHistoryHandlers({
         );
       }
       finishDatabase(join(target, DATABASE), key);
-      const size = await getSize(target);
+      const size = getSize(await listFiles(target));
       getDirectories(pluginId); // It may have stopped, and nobody would clean up.
       onCopied(pluginId, METHOD, size);
       return { directory, key, size };
@@ -274,19 +312,36 @@ export function createHistoryHandlers({
       );
     }
     await requireStopped(source);
+    sendProgress(pluginId, METHOD, { waiting_for: 'user' });
     const answer = await askWindow({
       type: 'history',
       pluginName: getName(pluginId),
     });
     if (!answer.ok) {
+      throw new RpcError(ERR_INTERNAL, answer.error);
+    }
+    const { allowed, agreedToReplace } = answer.value;
+    if (allowed !== true) {
       return { directory: null };
     }
-    return copyForPlugin(pluginId, source, await getKey(source, decryptKey));
+    if (typeof agreedToReplace === 'number') {
+      dialogs.noteAgreedToReplace(pluginId, agreedToReplace);
+    }
+    const key = await getKey(source, (...args) => {
+      sendProgress(pluginId, METHOD, { waiting_for: 'system' });
+      return decryptKey(...args);
+    });
+    sendProgress(pluginId, METHOD, {});
+    return copyForPlugin(pluginId, source, key);
   }
 
   return {
     [METHOD]: async (pluginId, params) => {
-      const { done } = params as Record<string, unknown>;
+      const { cancel, done } = params as Record<string, unknown>;
+      if (cancel === true) {
+        canceled.add(pluginId);
+        return { directory: null };
+      }
       if (done !== undefined) {
         if (typeof done !== 'string' || !COPY_PATTERN.test(done)) {
           throw new RpcError(ERR_INVALID_PARAMS, 'done: unknown directory');
@@ -296,6 +351,7 @@ export function createHistoryHandlers({
         return { directory: null };
       }
       account.requireNotLinked();
+      canceled.delete(pluginId);
       return dialogs.open(pluginId, () => withoutPaths(() => open(pluginId)));
     },
   };

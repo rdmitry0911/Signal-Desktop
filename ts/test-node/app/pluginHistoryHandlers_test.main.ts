@@ -25,8 +25,10 @@ import {
   findSignalDesktop,
   type DecryptKey,
 } from '../../../app/pluginHistoryHandlers.main.js';
+import type { SignalHandlerMap } from '../../../app/SPPDispatcher.main.js';
 import {
   LinkState,
+  type PluginHostProgress,
   type PluginWindowRequest,
 } from '../../types/PluginSurface.std.js';
 
@@ -66,6 +68,11 @@ describe('pluginHistoryHandlers', () => {
   let isAllowed: boolean;
   let isStopped: boolean;
   let onAsk: () => void;
+  let progress: Array<PluginHostProgress>;
+  let onProgress: () => void;
+  let dialogs: PluginDialogs;
+  let handlers: SignalHandlerMap | undefined;
+  let onDecrypt: DecryptKey | undefined;
 
   beforeEach(() => {
     root = realpathSync(mkdtempSync(join(tmpdir(), 'plugin-history-')));
@@ -95,6 +102,11 @@ describe('pluginHistoryHandlers', () => {
     isAllowed = true;
     isStopped = false;
     onAsk = () => undefined;
+    progress = [];
+    onProgress = () => undefined;
+    dialogs = new PluginDialogs();
+    handlers = undefined;
+    onDecrypt = undefined;
   });
   afterEach(() => {
     writer?.close();
@@ -102,23 +114,27 @@ describe('pluginHistoryHandlers', () => {
   });
 
   function call(
-    params: Record<string, string> = {},
-    decryptKey: DecryptKey = async () => {
-      throw new Error('not needed');
-    }
+    params: Record<string, string | boolean> = {},
+    decryptKey?: DecryptKey
   ): Promise<Record<string, unknown>> {
-    const dialogs = new PluginDialogs();
-    dialogs.noteClick(ID);
-    const handlers = createHistoryHandlers({
+    onDecrypt = decryptKey ?? onDecrypt;
+    if (params.cancel !== true) {
+      dialogs.noteClick(ID);
+    }
+    handlers ??= createHistoryHandlers({
       account,
       dialogs,
-      decryptKey,
+      decryptKey: async (...args) => {
+        assert(onDecrypt, 'not needed');
+        return onDecrypt(...args);
+      },
       askWindow: async request => {
         asked.push(request);
         onAsk();
-        return isAllowed
-          ? { ok: true, value: {} }
-          : { ok: false, error: 'not allowed' };
+        return {
+          ok: true,
+          value: { allowed: isAllowed, agreedToReplace: 7 },
+        };
       },
       findProfile: async () => (existsSync(source) ? source : null),
       getDirectories: () => {
@@ -129,6 +145,11 @@ describe('pluginHistoryHandlers', () => {
       },
       getName: () => 'Example',
       onCopied: (...all) => copied.push(all.join(' ')),
+      sendProgress: (pluginId, method, value) => {
+        assert.deepEqual([pluginId, method], [ID, METHOD]);
+        progress.push(value);
+        onProgress();
+      },
     });
     return handlers[METHOD]?.(ID, params) as Promise<Record<string, unknown>>;
   }
@@ -165,6 +186,56 @@ describe('pluginHistoryHandlers', () => {
     });
     assert.isEmpty(readdirSync(exchangeDir));
     assert.lengthOf(asked, 1);
+  });
+
+  it('says who has to answer, and then how much is copied', async () => {
+    for (let i = 0; i < 50; i += 1) {
+      writeFileSync(join(source, 'attachments.noindex', 'ab', `${i}`), 'photo');
+    }
+    writeFileSync(
+      join(source, 'config.json'),
+      JSON.stringify({ encryptedKey: 'c0de' })
+    );
+    onAsk = () => assert.deepEqual(progress, [{ waiting_for: 'user' }]);
+    await call({}, async () => {
+      assert.deepEqual(progress.at(-1), { waiting_for: 'system' });
+      return KEY;
+    });
+    const [, , working, ...copying] = progress;
+    assert.deepEqual(working, {});
+    const { done, total } = copying.at(-1) ?? {};
+    assert.isAbove(total ?? 0, 51 * 'photo'.length);
+    assert.strictEqual(done, total);
+    const all = copying.map(it => it.done ?? -1);
+    assert.deepEqual(
+      all,
+      all.toSorted((a, b) => a - b)
+    );
+    // Not one for each file.
+    assert.isBelow(copying.length, 20);
+  });
+
+  it('stops the copying and leaves nothing behind', async () => {
+    let canceling: Promise<unknown> | undefined;
+    onProgress = () => {
+      if (progress.at(-1)?.done != null) {
+        canceling ??= call({ cancel: true });
+      }
+    };
+    assert.match(await fails(call()), /canceled/);
+    assert.deepEqual(await canceling, { directory: null });
+    assert.isEmpty(readdirSync(exchangeDir));
+    assert.isEmpty(copied);
+    assert.isString((await call()).directory);
+  });
+
+  it('keeps the answer about the messages for this operation only', async () => {
+    await call();
+    assert.strictEqual(dialogs.takeAgreedToReplace(ID), 7);
+    assert.strictEqual(dialogs.takeAgreedToReplace(ID), 0);
+    await call();
+    dialogs.noteClick(ID);
+    assert.strictEqual(dialogs.takeAgreedToReplace(ID), 0);
   });
 
   it('gets an encrypted key from the system after the user has agreed', async () => {

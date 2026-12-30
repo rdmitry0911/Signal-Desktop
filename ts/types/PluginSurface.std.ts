@@ -80,7 +80,13 @@ export type PluginUiNode =
         action?: z.infer<typeof pluginCallSchema>;
       }>;
     }
-  | { type: 'indicator'; color: PluginUiColor; label?: string }
+  | {
+      type: 'indicator';
+      color: PluginUiColor;
+      label?: string;
+      /** Percent: shown as a bar, and the label says what goes on. */
+      progress?: number;
+    }
   | { type: 'divider' }
   | { type: 'spacer' };
 
@@ -133,6 +139,7 @@ const nodeSchema: z.ZodType<PluginUiNode> = z.lazy(() =>
       type: z.literal('indicator'),
       color: colorSchema,
       label: textSchema.optional(),
+      progress: z.number().min(0).max(100).optional(),
     }),
     z.object({ type: z.literal('divider') }),
     z.object({ type: z.literal('spacer') }),
@@ -273,10 +280,13 @@ export type PluginCallEvent = z.infer<typeof pluginCallEventSchema>;
 
 /** What a plugin asked the window to do. */
 export type PluginWindowRequest =
+  | Readonly<{ type: 'export'; directory: string; pluginName: string }>
   | Readonly<{
-      type: 'export' | 'import';
+      type: 'import';
       directory: string;
       pluginName: string;
+      /** The user has already agreed to replace so many messages. */
+      agreedToReplace: number;
     }>
   | Readonly<{
       type: 'call';
@@ -296,12 +306,25 @@ export type PluginWindowRequest =
 export const pluginWindowResultSchema = z.discriminatedUnion('ok', [
   z.object({
     ok: z.literal(true),
-    value: z.record(z.string(), z.union([z.string(), z.boolean()])),
+    value: z.record(z.string(), z.union([z.string(), z.boolean(), z.number()])),
   }),
   z.object({ ok: z.literal(false), error: z.string() }),
 ]);
 
 export type PluginWindowResult = z.infer<typeof pluginWindowResultSchema>;
+
+/**
+ * How far a long call of a plugin is, in bytes; for `plugin/onHostProgress`.
+ * `waiting_for` is set while nothing goes on until somebody answers.
+ */
+export const pluginHostProgressSchema = z.object({
+  waiting_for: z.enum(['user', 'system']).optional(),
+  done: z.number().int().nonnegative().optional(),
+  total: z.number().int().nonnegative().optional(),
+});
+
+export type PluginHostProgress = z.infer<typeof pluginHostProgressSchema>;
+export type ReportProgress = (progress: PluginHostProgress) => void;
 
 export type PluginRenderResult =
   | Readonly<{ ok: true; ui: PluginUi }>
