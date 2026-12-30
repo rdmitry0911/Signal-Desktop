@@ -31,10 +31,9 @@ import { join } from 'node:path';
 import SQL from '@signalapp/sqlcipher';
 
 import { createLogger } from '../ts/logging/log.std.js';
-import {
-  LinkState,
-  type PluginWindowRequest,
-  type PluginWindowResult,
+import type {
+  PluginWindowRequest,
+  PluginWindowResult,
 } from '../ts/types/PluginSurface.std.js';
 import type { PluginAccount } from './PluginAccount.main.js';
 import type { PluginDialogs } from './PluginDialogs.main.js';
@@ -296,12 +295,7 @@ export function createHistoryHandlers({
         await rm(join(exchangeDir, done), { recursive: true, force: true });
         return { directory: null };
       }
-      if (account.status?.state === LinkState.Linked) {
-        throw new RpcError(
-          ERR_INTERNAL,
-          'Rinq imports old messages only while it links a new device'
-        );
-      }
+      account.requireNotLinked();
       return dialogs.open(pluginId, () => withoutPaths(() => open(pluginId)));
     },
   };

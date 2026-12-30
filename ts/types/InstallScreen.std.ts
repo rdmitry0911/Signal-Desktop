@@ -29,6 +29,7 @@ export enum InstallScreenError {
   TooOld = 'TooOld',
   ConnectionFailed = 'ConnectionFailed',
   QRCodeFailed = 'QRCodeFailed',
+  LinkFailed = 'LinkFailed',
 }
 
 export enum InstallScreenQRCodeError {

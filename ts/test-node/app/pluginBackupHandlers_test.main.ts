@@ -14,10 +14,11 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { PluginAccount } from '../../../app/PluginAccount.main.js';
+import { PluginAccount } from '../../../app/PluginAccount.main.js';
 import { createBackupHandlers } from '../../../app/pluginBackupHandlers.main.js';
 import {
   LinkState,
+  type PluginAccountStatus,
   type PluginWindowRequest,
   type PluginWindowResult,
 } from '../../types/PluginSurface.std.js';
@@ -40,8 +41,10 @@ describe('pluginBackupHandlers', () => {
   afterEach(() => rm(root, { recursive: true }));
 
   const call = async (type: 'export' | 'import', directory: string) => {
+    const account = new PluginAccount({ startLinking: () => undefined });
+    account.update({ state } as PluginAccountStatus);
     const handlers = createBackupHandlers({
-      account: { status: { state } } as unknown as PluginAccount,
+      account,
       getDirectories: () => ({
         stateDir: join(root, 'state'),
         exchangeDir: join(root, 'exchange'),
@@ -124,6 +127,14 @@ describe('pluginBackupHandlers', () => {
       await getError(call('import', join(root, 'elsewhere'))),
       'not in the state directory'
     );
+    assert.deepEqual(await call('import', wanted), { from: wanted });
+  });
+
+  it('imports only before the device is linked', async () => {
+    assert.include(await getError(call('import', wanted)), 'while it links');
+    state = LinkState.InProgress;
+    assert.include(await getError(call('import', wanted)), 'only before that');
+    state = LinkState.Failed;
     assert.deepEqual(await call('import', wanted), { from: wanted });
   });
 });

@@ -293,10 +293,7 @@ function finishInstall({
   void,
   RootStateType,
   unknown,
-  | SetQRCodeErrorActionType
-  | SetErrorActionType
-  | ShowLinkInProgressActionType
-  | ShowBackupImportActionType
+  SetErrorActionType | ShowLinkInProgressActionType | ShowBackupImportActionType
 > {
   return async (dispatch, getState) => {
     const state = getState();
@@ -355,9 +352,11 @@ function finishInstall({
         }
       }
 
+      log.error('finishInstall: not linked', Errors.toLogFormat(error));
+      // The QR code is no longer on the screen, so its error would not be shown.
       dispatch({
-        type: SET_QR_CODE_ERROR,
-        payload: InstallScreenQRCodeError.Unknown,
+        type: SET_ERROR,
+        payload: InstallScreenError.LinkFailed,
       });
       return;
     }

@@ -45,6 +45,10 @@ export function InstallScreenErrorStep({
     case InstallScreenError.ConnectionFailed:
       errorMessage = i18n('icu:installConnectionFailed');
       break;
+    case InstallScreenError.LinkFailed:
+      errorMessage = i18n('icu:installLinkFailed');
+      buttonText = i18n('icu:installLinkFailed__retry');
+      break;
     case InstallScreenError.QRCodeFailed:
       buttonText = i18n('icu:Install__learn-more');
       errorMessage = i18n('icu:installUnknownError');

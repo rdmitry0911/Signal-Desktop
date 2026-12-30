@@ -119,11 +119,8 @@ export function createBackupHandlers({
     if (type === 'export' && !isLinked) {
       throw new RpcError(ERR_INTERNAL, 'no account is linked here');
     }
-    if (type === 'import' && isLinked) {
-      throw new RpcError(
-        ERR_INTERNAL,
-        'Rinq imports a backup only while it links a new device'
-      );
+    if (type === 'import') {
+      account.requireNotLinked();
     }
     if (isBusy) {
       throw new RpcError(ERR_INTERNAL, 'another backup is in progress');

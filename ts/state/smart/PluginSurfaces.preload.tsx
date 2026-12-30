@@ -5,6 +5,7 @@ import React, { memo, useCallback, useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
 
 import { AxoButton } from '../../axo/AxoButton.dom.js';
+import { AxoIconButton } from '../../axo/AxoIconButton.dom.js';
 import { tw } from '../../axo/tw.dom.js';
 import { NavTabsToggle } from '../../components/NavTabs.dom.js';
 import { PluginPanel } from '../../components/PluginPanel.dom.js';
@@ -141,10 +142,31 @@ export const SmartPluginLauncher = memo(function SmartPluginLauncher() {
         <div
           key={openId}
           className={tw(
-            'min-w-100 overflow-y-auto rounded-2xl border border-border-primary bg-background-primary'
+            'flex min-h-0 min-w-100 flex-col rounded-2xl border border-border-primary bg-background-primary'
           )}
         >
-          <SmartPluginPanels surfaces={[open]} />
+          <div
+            className={tw(
+              'flex shrink-0 items-center justify-between gap-4 border-b border-border-secondary py-3 ps-6 pe-3'
+            )}
+          >
+            <span
+              dir="auto"
+              className={tw('truncate type-title-small text-label-primary')}
+            >
+              {open.title}
+            </span>
+            <AxoIconButton.Root
+              variant="secondary"
+              size="md"
+              symbol="x"
+              label={i18n('icu:close')}
+              onClick={() => setOpenId(null)}
+            />
+          </div>
+          <div className={tw('overflow-y-auto')}>
+            <SmartPluginPanels surfaces={[open]} />
+          </div>
         </div>
       )}
       <div className={tw('flex gap-2')}>

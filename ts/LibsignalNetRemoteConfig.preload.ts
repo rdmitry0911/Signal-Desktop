@@ -19,6 +19,19 @@ function convertToDesktopRemoteConfigKey<
   return `desktop.libsignalNet.${key}`;
 }
 
+/**
+ * With these the server moves unauthenticated requests to HTTP/2, which libsignal opens
+ * to another host than all the rest (`grpc.chat.signal.org`). Its certificate is not
+ * accepted here, so every such connection fails, and a device can no longer be linked.
+ */
+function isForH2(key: string): boolean {
+  return (
+    key === 'useH2ForUnauthChat' ||
+    key.startsWith('useH2ForUnauthChat.') ||
+    key.startsWith('grpc.')
+  );
+}
+
 export function bindRemoteConfigToLibsignalNet(
   libsignalNet: Net,
   appVersion: string
@@ -33,9 +46,12 @@ export function bindRemoteConfigToLibsignalNet(
     : BuildVariant.Beta;
 
   const setLibsignalRemoteConfig = () => {
+    const dropped = new Array<string>();
     const remoteConfigs = KeysExpectedByLibsignalNet.reduce((output, key) => {
       const value = RemoteConfig.getValue(convertToDesktopRemoteConfigKey(key));
-      if (value !== undefined) {
+      if (value !== undefined && isForH2(key)) {
+        dropped.push(key);
+      } else if (value !== undefined) {
         output.set(key, value);
       }
       return output;
@@ -45,6 +61,9 @@ export function bindRemoteConfigToLibsignalNet(
       'Setting libsignal-net remote config',
       Object.fromEntries(remoteConfigs)
     );
+    if (dropped.length > 0) {
+      log.info('Dropped from libsignal-net remote config', dropped);
+    }
     libsignalNet.setRemoteConfig(remoteConfigs, libsignalBuildVariant);
     reloadRemoteConfig = undefined;
   };

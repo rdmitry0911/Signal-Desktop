@@ -583,8 +583,10 @@ export class BackupsService {
     );
   }
 
-  /** Returns false if the backup of a plugin belongs to another account. */
-  public async importLocalBackup(): Promise<boolean> {
+  /** Only the backup of a plugin can fail without an exception. */
+  public async importLocalBackup(): Promise<
+    'imported' | 'other-account' | 'failed'
+  > {
     strictAssert(
       this.#localBackupSnapshotDir,
       'importLocalBackup: Staged backup is required, use stageLocalBackupForImport()'
@@ -601,17 +603,28 @@ export class BackupsService {
       } catch (error) {
         log.warn('importLocalBackup: refused', Errors.toLogFormat(error));
         this.#localBackupSnapshotDir = undefined;
-        return false;
+        return 'other-account';
       }
     }
 
     log.info(`importLocalBackup: Importing ${this.#localBackupSnapshotDir}`);
 
     const backupFile = join(this.#localBackupSnapshotDir, 'main');
-    await this.importFromDisk(backupFile, {
-      type: 'local-encrypted',
-      localBackupSnapshotDir: this.#localBackupSnapshotDir,
-    });
+    try {
+      await this.importFromDisk(backupFile, {
+        type: 'local-encrypted',
+        localBackupSnapshotDir: this.#localBackupSnapshotDir,
+      });
+    } catch (error) {
+      if (!this.#isStagedByPlugin) {
+        throw error;
+      }
+      // The device is linked already. An exception would stop the rest of it, and the
+      // window would wait forever.
+      log.error('importLocalBackup: failed', Errors.toLogFormat(error));
+      this.#localBackupSnapshotDir = undefined;
+      return 'failed';
+    }
 
     await verifyLocalBackupMetadata({
       snapshotDir: this.#localBackupSnapshotDir,
@@ -622,7 +635,7 @@ export class BackupsService {
     this.#localBackupSnapshotDir = undefined;
 
     log.info('importLocalBackup: Done');
-    return true;
+    return 'imported';
   }
 
   // Test harness

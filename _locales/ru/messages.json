@@ -1802,6 +1802,12 @@
   "icu:initialSync__subtitle": {
     "messageformat": "Обратите внимание: ваша история сообщений не будет синхронизирована на это устройство"
   },
+  "icu:installLinkFailed": {
+    "messageformat": "Это устройство не привязано. Проверьте подключение к интернету и отсканируйте новый QR-код."
+  },
+  "icu:installLinkFailed__retry": {
+    "messageformat": "Получить новый QR-код"
+  },
   "icu:installConnectionFailed": {
     "messageformat": "Не удалось подключиться к серверу."
   },

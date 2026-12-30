@@ -575,6 +575,10 @@
     "messageformat": "Allow",
     "description": "Button that allows a plugin to connect to an address"
   },
+  "icu:PluginBackup__import-failed-body": {
+    "messageformat": "This device is linked, but the old messages could not be read, or only some of them. New messages arrive as usual.",
+    "description": "Text of a message shown while linking, after the import of a backup from a plugin has failed"
+  },
   "icu:PluginHistory__title": {
     "messageformat": "Give {plugin} the messages of Signal Desktop?",
     "description": "Title of the question when a plugin wants to import the messages of the official Signal Desktop app on this computer"
@@ -694,6 +698,18 @@
   "icu:PluginBackup__confirm": {
     "messageformat": "Create backup",
     "description": "Button that allows an installed plugin to get a backup of all messages"
+  },
+  "icu:PluginBackup__replace-title": {
+    "messageformat": "Replace the messages that are already here?",
+    "description": "Title of a dialog shown before a plugin imports a backup into an app that was linked before and still has messages"
+  },
+  "icu:PluginBackup__replace-body": {
+    "messageformat": "{count, plural, one {This device was linked before and still has # message.} other {This device was linked before and still has # messages.}} The backup can only replace them: they are deleted here now, with their files and with your settings. Your phone and your other devices keep theirs.",
+    "description": "Text of a dialog shown before a plugin imports a backup into an app that was linked before and still has messages"
+  },
+  "icu:PluginBackup__replace-confirm": {
+    "messageformat": "Delete and import",
+    "description": "Button that deletes the old messages of this device and prepares the import of a backup"
   },
   "icu:PluginBackup__not-imported-title": {
     "messageformat": "The backup was not imported",
@@ -2621,6 +2637,14 @@
   "icu:initialSync__subtitle": {
     "messageformat": "Note: Your chat history will not be synced to this device",
     "description": "Shown during initial link while contacts and groups are being pulled from mobile device"
+  },
+  "icu:installLinkFailed": {
+    "messageformat": "This device was not linked. Check your internet connection, then scan a new QR code.",
+    "description": "Displayed when linking failed after the QR code was scanned"
+  },
+  "icu:installLinkFailed__retry": {
+    "messageformat": "Get a new QR code",
+    "description": "Button shown when linking failed after the QR code was scanned. It shows another QR code"
   },
   "icu:installConnectionFailed": {
     "messageformat": "Failed to connect to server.",

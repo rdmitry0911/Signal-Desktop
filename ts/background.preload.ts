@@ -1814,11 +1814,15 @@ export async function startApp(): Promise<void> {
       try {
         let wasBackupImported = false;
         if (isLocalBackupAvailable) {
-          wasBackupImported = await backupsService.importLocalBackup();
+          const result = await backupsService.importLocalBackup();
+          wasBackupImported = result === 'imported';
           if (!wasBackupImported) {
             window.reduxActions.globalModals.showErrorModal({
               title: i18n('icu:PluginBackup__not-imported-title'),
-              description: i18n('icu:PluginBackup__not-imported-body'),
+              description:
+                result === 'other-account'
+                  ? i18n('icu:PluginBackup__not-imported-body')
+                  : i18n('icu:PluginBackup__import-failed-body'),
             });
           }
         } else {
