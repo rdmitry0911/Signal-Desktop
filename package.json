@@ -2,7 +2,7 @@
   "$schema": "./package.schema.json",
   "packageManager": "pnpm@10.18.1",
   "name": "rinq-desktop",
-  "productName": "rinq",
+  "productName": "Rinq",
   "description": "Private messaging from your desktop",
   "desktopName": "rinq.desktop",
   "repository": "https://github.com/signalapp/Signal-Desktop.git",
@@ -479,7 +479,7 @@
       }
     },
     "dmg": {
-      "title": "rinq"
+      "title": "Rinq"
     },
     "masDev": {
       "type": "development",
@@ -490,8 +490,8 @@
       "preAutoEntitlements": false,
       "extendInfo": {
         "ElectronTeamID": "U68MSDN6DR",
-        "NSCameraUsageDescription": "Signal uses your camera for video calling.",
-        "NSMicrophoneUsageDescription": "Signal uses your microphone for voice and video calling."
+        "NSCameraUsageDescription": "Rinq uses your camera for video calling.",
+        "NSMicrophoneUsageDescription": "Rinq uses your microphone for voice and video calling."
       }
     },
     "win": {

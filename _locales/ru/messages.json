@@ -78,10 +78,10 @@
     "messageformat": "Неизвестная группа"
   },
   "icu:cantOpenSignalError": {
-    "messageformat": "Не удаётся открыть Signal"
+    "messageformat": "Не удаётся открыть Rinq"
   },
   "icu:cantOpenSignalError__detail": {
-    "messageformat": "Для решения проблемы следуйте инструкциям на странице поддержки или обратитесь в поддержку Signal.\n\nЕсли вы хотите использовать Signal немедленно, вы можете удалить данные и повторно привязать этот ПК. У вас будет возможность перенести историю сообщений с телефона."
+    "messageformat": "Для решения проблемы следуйте инструкциям на странице поддержки или обратитесь в поддержку Signal.\n\nЕсли вы хотите использовать Rinq немедленно, вы можете удалить данные и повторно привязать этот ПК. У вас будет возможность перенести историю сообщений с телефона."
   },
   "icu:databaseError": {
     "messageformat": "Ошибка базы данных"
@@ -93,16 +93,16 @@
     "messageformat": "Безвозвратное удаление всех данных"
   },
   "icu:databaseError__deleteDataConfirmation__detail": {
-    "messageformat": "Вся история сообщений и медиафайлы будут безвозвратно удалены с этого устройства. Это не приведет к удалению данных из вашего телефона.\n\nВы сможете пользоваться Signal на этом устройстве после переподключения. У вас будет возможность перенести историю сообщений с телефона."
+    "messageformat": "Вся история сообщений и медиафайлы будут безвозвратно удалены с этого устройства. Это не приведет к удалению данных из вашего телефона.\n\nВы сможете пользоваться Rinq на этом устройстве после переподключения. У вас будет возможность перенести историю сообщений с телефона."
   },
   "icu:databaseError__startOldVersion": {
-    "messageformat": "Ваша версия базы данных не соответствует этой версии Signal. Убедитесь, что на вашем компьютере установлена самая последняя версия Signal."
+    "messageformat": "Ваша версия базы данных не соответствует этой версии Rinq. Убедитесь, что на вашем компьютере установлена самая последняя версия Rinq."
   },
   "icu:databaseError__safeStorageBackendChange": {
     "messageformat": "Не удаётся получить доступ к ключу шифрования базы данных, так как серверная часть связки ключей шифрования ОС изменилась с {previousBackend} на {currentBackend}. Это может произойти при изменении интерфейса ПК, например с GNOME на KDE.\n\nПожалуйста, переключитесь на предыдущей интерфейс ПК."
   },
   "icu:databaseError__safeStorageBackendChangeWithPreviousFlag": {
-    "messageformat": "Не удаётся получить доступ к ключу шифрования базы данных, так как серверная часть связки ключей шифрования ОС изменилась с {previousBackend} на {currentBackend}. Это может произойти при изменении интерфейса ПК, например с GNOME на KDE.\n\nПожалуйста, переключитесь на предыдущий интерфейс ПК или попробуйте запустить Signal с параметром командной строки --password-store=\"{previousBackendFlag}\""
+    "messageformat": "Не удаётся получить доступ к ключу шифрования базы данных, так как серверная часть связки ключей шифрования ОС изменилась с {previousBackend} на {currentBackend}. Это может произойти при изменении интерфейса ПК, например с GNOME на KDE.\n\nПожалуйста, переключитесь на предыдущий интерфейс ПК или попробуйте запустить Rinq с параметром командной строки --password-store=\"{previousBackendFlag}\""
   },
   "icu:systemEncryptionError": {
     "messageformat": "System encryption error"
@@ -147,7 +147,7 @@
     "messageformat": "Показать все"
   },
   "icu:appMenuQuit": {
-    "messageformat": "Выйти из Signal"
+    "messageformat": "Выйти из Rinq"
   },
   "icu:editMenuUndo": {
     "messageformat": "Отменить"
@@ -702,7 +702,7 @@
     "messageformat": "Черновик вложения изображения: {path}"
   },
   "icu:decryptionErrorToast": {
-    "messageformat": "В Signal Desktop произошла ошибка расшифровки сообщения от {name}, устройство {deviceId}"
+    "messageformat": "В Rinq произошла ошибка расшифровки сообщения от {name}, устройство {deviceId}"
   },
   "icu:Toast__ActionLabel--SubmitLog": {
     "messageformat": "Отправить журнал"
@@ -798,7 +798,7 @@
     "messageformat": "Редактор наборов стикеров"
   },
   "icu:aboutSignalDesktop": {
-    "messageformat": "О приложении Signal Desktop"
+    "messageformat": "О приложении Rinq"
   },
   "icu:screenShareWindow": {
     "messageformat": "Показ экрана"
@@ -816,7 +816,7 @@
     "messageformat": "Выйти"
   },
   "icu:signalDesktop": {
-    "messageformat": "Signal Desktop"
+    "messageformat": "Rinq"
   },
   "icu:search": {
     "messageformat": "Поиск"
@@ -870,13 +870,13 @@
     "messageformat": "Поиск по номеру телефона"
   },
   "icu:welcomeToSignal": {
-    "messageformat": "Добро пожаловать в Signal"
+    "messageformat": "Добро пожаловать в Rinq"
   },
   "icu:whatsNew": {
     "messageformat": "Посмотрите, {whatsNew} в этом обновлении"
   },
   "icu:signalNonProfit": {
-    "messageformat": "Signal — некоммерческая организация"
+    "messageformat": "Rinq основан на Signal"
   },
   "icu:viewReleaseNotes": {
     "messageformat": "что нового"
@@ -960,13 +960,13 @@
     "messageformat": "Вы"
   },
   "icu:audioPermissionNeeded": {
-    "messageformat": "Чтобы отправлять голосовые сообщения, разрешите Signal Desktop доступ к вашему микрофону."
+    "messageformat": "Чтобы отправлять голосовые сообщения, разрешите Rinq доступ к вашему микрофону."
   },
   "icu:audioCallingPermissionNeeded": {
-    "messageformat": "Чтобы совершать звонки, вы должны разрешить Signal Desktop доступ к вашему микрофону."
+    "messageformat": "Чтобы совершать звонки, вы должны разрешить Rinq доступ к вашему микрофону."
   },
   "icu:videoCallingPermissionNeeded": {
-    "messageformat": "Чтобы совершать видеозвонки, вы должны разрешить Signal Desktop доступ к вашей камере."
+    "messageformat": "Чтобы совершать видеозвонки, вы должны разрешить Rinq доступ к вашей камере."
   },
   "icu:allowAccess": {
     "messageformat": "Разрешить доступ"
@@ -990,13 +990,13 @@
     "messageformat": "Откл. звук"
   },
   "icu:cannotUpdateDetail-v2": {
-    "messageformat": "Signal не удалось обновиться. <retryUpdateButton>Попробуйте ещё раз</retryUpdateButton> или посетите {url}, чтобы установить обновление вручную. Затем <contactSupportLink>сообщите в службу поддержки</contactSupportLink> об этой проблеме"
+    "messageformat": "Rinq не удалось обновиться. <retryUpdateButton>Попробуйте ещё раз</retryUpdateButton> или посетите {url}, чтобы установить обновление вручную. Затем <contactSupportLink>сообщите в службу поддержки</contactSupportLink> об этой проблеме"
   },
   "icu:cannotUpdateRequireManualDetail-v2": {
-    "messageformat": "Signal не удалось обновиться. Посетите {url}, чтобы установить обновление вручную. Затем <contactSupportLink>сообщите в службу поддержки</contactSupportLink> об этой проблеме"
+    "messageformat": "Rinq не удалось обновиться. Посетите {url}, чтобы установить обновление вручную. Затем <contactSupportLink>сообщите в службу поддержки</contactSupportLink> об этой проблеме"
   },
   "icu:readOnlyVolume": {
-    "messageformat": "Скорее всего, Signal Desktop находится в карантине macOS и не сможет обновляться автоматически. Пожалуйста, попробуйте переместить {app} в {folder} при помощи Finder."
+    "messageformat": "Скорее всего, Rinq находится в карантине macOS и не сможет обновляться автоматически. Пожалуйста, попробуйте переместить {app} в {folder} при помощи Finder."
   },
   "icu:ok": {
     "messageformat": "ОК"
@@ -1575,7 +1575,7 @@
     "messageformat": "<paragraph>Произошла неожиданная ошибка.</paragraph><paragraph>Пожалуйста, попробуйте ещё раз.</paragraph>"
   },
   "icu:Install__qr-failed-load__error--network": {
-    "messageformat": "Signal не может привязать это устройство, используя вашу текущую сеть."
+    "messageformat": "Rinq не может привязать это устройство, используя вашу текущую сеть."
   },
   "icu:Install__qr-failed-load__retry": {
     "messageformat": "Повторить попытку"
@@ -1809,7 +1809,7 @@
     "messageformat": "Извините, вы уже привязали слишком много устройств. Попробуйте удалить несколько."
   },
   "icu:installTooOld": {
-    "messageformat": "Обновите Signal на этом устройстве, чтобы привязать свой телефон."
+    "messageformat": "Обновите Rinq на этом устройстве, чтобы привязать свой телефон."
   },
   "icu:installErrorHeader": {
     "messageformat": "Что-то пошло не так!"
@@ -2016,16 +2016,16 @@
     "messageformat": "{count, plural, one {{count,number} человек в этом звонке} few {{count,number} человека в этом звонке} many {{count,number} человек в этом звонке} other {{count,number} человека в этом звонке}}"
   },
   "icu:calling__pre-call-info--will-ring-1": {
-    "messageformat": "Signal будет звонить у {person}"
+    "messageformat": "Rinq будет звонить у {person}"
   },
   "icu:calling__pre-call-info--will-ring-2": {
-    "messageformat": "Signal будет звонить у {first} и {second}"
+    "messageformat": "Rinq будет звонить у {first} и {second}"
   },
   "icu:calling__pre-call-info--will-ring-3": {
-    "messageformat": "Signal будет звонить у {first}, {second} и {third}"
+    "messageformat": "Rinq будет звонить у {first}, {second} и {third}"
   },
   "icu:calling__pre-call-info--will-ring-many": {
-    "messageformat": "{others, plural, one {Signal будет звонить у {first}, {second} и ещё у {others,number} человека} few {Signal будет звонить у {first}, {second} и ещё у {others,number} человек} many {Signal будет звонить у {first}, {second} и ещё у {others,number} человек} other {Signal будет звонить у {first}, {second} и ещё у {others,number} человека}}"
+    "messageformat": "{others, plural, one {Rinq будет звонить у {first}, {second} и ещё у {others,number} человека} few {Rinq будет звонить у {first}, {second} и ещё у {others,number} человек} many {Rinq будет звонить у {first}, {second} и ещё у {others,number} человек} other {Rinq будет звонить у {first}, {second} и ещё у {others,number} человека}}"
   },
   "icu:calling__pre-call-info--will-notify-1": {
     "messageformat": "{person} будет уведомлен(-а)"
@@ -2079,13 +2079,13 @@
     "messageformat": "Переподключаемся…"
   },
   "icu:calling__presenting--reconnecting--notification-body": {
-    "messageformat": "Соединение было потеряно. Signal подключается повторно."
+    "messageformat": "Соединение было потеряно. Rinq подключается повторно."
   },
   "icu:calling__presenting--info": {
-    "messageformat": "Signal показывает {window}."
+    "messageformat": "Rinq показывает {window}."
   },
   "icu:calling__presenting--info--unknown": {
-    "messageformat": "Идёт демонстрация экрана Signal"
+    "messageformat": "Идёт демонстрация экрана Rinq"
   },
   "icu:calling__presenting--reconnecting": {
     "messageformat": "Переподключаемся…"
@@ -2106,7 +2106,7 @@
     "messageformat": "Требуется разрешение"
   },
   "icu:calling__presenting--macos-permission-description": {
-    "messageformat": "Signal необходимо разрешение, чтобы получить доступ к записи вашего экрана."
+    "messageformat": "Rinq необходимо разрешение, чтобы получить доступ к записи вашего экрана."
   },
   "icu:calling__presenting--permission-instruction-step1": {
     "messageformat": "Перейдите в Системные настройки."
@@ -2115,7 +2115,7 @@
     "messageformat": "Нажмите на значок замка в левом нижнем углу и введите пароль от вашего компьютера."
   },
   "icu:calling__presenting--permission-instruction-step3": {
-    "messageformat": "Справа поставьте флажок рядом с Signal. Если вы не видите Signal в списке, нажмите «+», чтобы добавить его."
+    "messageformat": "Справа поставьте флажок рядом с Rinq. Если вы не видите Rinq в списке, нажмите «+», чтобы добавить его."
   },
   "icu:calling__presenting--permission-open": {
     "messageformat": "Открыть Системные настройки"
@@ -2145,10 +2145,10 @@
     "messageformat": "Показать всплывающее окно форматирования при выделении текста"
   },
   "icu:spellCheckWillBeEnabled": {
-    "messageformat": "Проверка правописания будет включена, когда Signal запустится в следующий раз."
+    "messageformat": "Проверка правописания будет включена, когда Rinq запустится в следующий раз."
   },
   "icu:spellCheckWillBeDisabled": {
-    "messageformat": "Проверка правописания будет выключена, когда Signal запустится в следующий раз."
+    "messageformat": "Проверка правописания будет выключена, когда Rinq запустится в следующий раз."
   },
   "icu:SystemTraySetting__minimize-to-system-tray": {
     "messageformat": "Сворачивать в системный трей"
@@ -2172,13 +2172,13 @@
     "messageformat": "Удалить все данные?"
   },
   "icu:deleteAllDataBody": {
-    "messageformat": "Удалить все данные и сообщения из этой версии Signal Desktop? Ваша учётная запись Signal и данные на вашем телефоне или других подключенных устройствах не будут удалены."
+    "messageformat": "Удалить все данные и сообщения из этой версии Rinq? Ваша учётная запись Signal и данные на вашем телефоне или других подключенных устройствах не будут удалены."
   },
   "icu:deleteAllDataProgress": {
     "messageformat": "Отключается и удаляет все данные…"
   },
   "icu:deleteOldIndexedDBData": {
-    "messageformat": "У вас есть устаревшие данные из предыдущей установки Signal Desktop. Если вы решите продолжить, они будут удалены, и вы начнете с нуля."
+    "messageformat": "У вас есть устаревшие данные из предыдущей установки Rinq. Если вы решите продолжить, они будут удалены, и вы начнете с нуля."
   },
   "icu:deleteOldData": {
     "messageformat": "Удалить старые данные"
@@ -2238,7 +2238,7 @@
     "messageformat": "Частично удалено, нажмите для более подробной информации"
   },
   "icu:expiredWarning": {
-    "messageformat": "Эта версия Signal Desktop устарела. Пожалуйста, выполните обновление до последней версии, чтобы продолжить обмен сообщениями."
+    "messageformat": "Эта версия Rinq устарела. Пожалуйста, выполните обновление до последней версии, чтобы продолжить обмен сообщениями."
   },
   "icu:upgrade": {
     "messageformat": "Нажмите, чтобы перейти на signal.org/download"
@@ -2286,7 +2286,7 @@
     "messageformat": "Вчера в {time}"
   },
   "icu:messageLoop": {
-    "messageformat": "Возможно, Signal не может обработать входящее сообщение."
+    "messageformat": "Возможно, Rinq не может обработать входящее сообщение."
   },
   "icu:messageBodyTooLong": {
     "messageformat": "Текст сообщения слишком длинный."
@@ -2514,7 +2514,7 @@
     "messageformat": "Не удалось обновить группу. Проверьте ваше подключение к интернету и попробуйте еще раз."
   },
   "icu:unlinkedWarning": {
-    "messageformat": "Нажмите, чтобы повторно привязать Signal Desktop к своему мобильному устройству для продолжения обмена сообщениями."
+    "messageformat": "Нажмите, чтобы повторно привязать Rinq к своему мобильному устройству для продолжения обмена сообщениями."
   },
   "icu:unlinked": {
     "messageformat": "Отвязан"
@@ -2526,16 +2526,16 @@
     "messageformat": "Попробуйте обновиться ещё раз"
   },
   "icu:autoUpdateNewVersionMessage": {
-    "messageformat": "Нажмите, чтобы перезапустить Signal"
+    "messageformat": "Нажмите, чтобы перезапустить Rinq"
   },
   "icu:downloadNewVersionMessage": {
     "messageformat": "Нажмите, чтобы скачать обновление"
   },
   "icu:downloadFullNewVersionMessage": {
-    "messageformat": "Signal не удалось обновиться. Нажмите, чтобы попробовать ещё раз."
+    "messageformat": "Rinq не удалось обновиться. Нажмите, чтобы попробовать ещё раз."
   },
   "icu:autoUpdateRestartButtonLabel": {
-    "messageformat": "Перезапустить Signal"
+    "messageformat": "Перезапустить Rinq"
   },
   "icu:autoUpdateIgnoreButtonLabel": {
     "messageformat": "Игнорировать обновление"
@@ -2997,16 +2997,16 @@
     "messageformat": "{contact} отправил(-a) вам сообщение, которое не может быть обработано или отображено, поскольку оно использует новую функцию Signal."
   },
   "icu:Message--unsupported-message-ask-to-resend": {
-    "messageformat": "Теперь вы используете последнюю версию Signal и можете попросить {contact} повторно отправить это сообщение."
+    "messageformat": "Теперь вы используете последнюю версию Rinq и можете попросить {contact} повторно отправить это сообщение."
   },
   "icu:Message--from-me-unsupported-message": {
     "messageformat": "Одно из ваших устройств отправило сообщение, которое не может быть обработано или отображено, поскольку оно использует новую функцию Signal."
   },
   "icu:Message--from-me-unsupported-message-ask-to-resend": {
-    "messageformat": "Будущие сообщения, подобные этому, будут синхронизироваться, так как теперь вы используете актуальную версию Signal."
+    "messageformat": "Будущие сообщения, подобные этому, будут синхронизироваться, так как теперь вы используете актуальную версию Rinq."
   },
   "icu:Message--update-signal": {
-    "messageformat": "Обновить Signal"
+    "messageformat": "Обновить Rinq"
   },
   "icu:Message--tap-to-view--viewed": {
     "messageformat": "Просмотрено"
@@ -3552,10 +3552,10 @@
     "messageformat": "Неотвеченный видеозвонок"
   },
   "icu:minimizeToTrayNotification--title": {
-    "messageformat": "Signal все ещё работает"
+    "messageformat": "Rinq все ещё работает"
   },
   "icu:minimizeToTrayNotification--body": {
-    "messageformat": "Signal будет продолжать работать в области уведомлений. Вы можете изменить это в настройках Signal."
+    "messageformat": "Rinq будет продолжать работать в области уведомлений. Вы можете изменить это в настройках Rinq."
   },
   "icu:incomingAudioCall": {
     "messageformat": "Входящий голосовой звонок"
@@ -3864,7 +3864,7 @@
     "messageformat": "{max, plural, one {Только {max,number} изменение может быть внесено в это сообщение.} few {Только {max,number} изменения могут быть внесены в это сообщение.} many {Только {max,number} изменений могут быть внесены в это сообщение.} other {Только {max,number} изменения могут быть внесены в это сообщение.}}"
   },
   "icu:unknown-sgnl-link": {
-    "messageformat": "Извините, эта ссылка sgnl:// в данный момент не поддерживается Signal Desktop."
+    "messageformat": "Извините, эта ссылка sgnl:// в данный момент не поддерживается Rinq."
   },
   "icu:GroupV2--cannot-send": {
     "messageformat": "Вы не можете отправлять сообщения в ту группу."
@@ -3891,7 +3891,7 @@
     "messageformat": "Неизвестная версия ссылки"
   },
   "icu:GroupV2--join--unknown-link-version": {
-    "messageformat": "Эта ссылка не поддерживается этой версией Signal Desktop."
+    "messageformat": "Эта ссылка не поддерживается этой версией Rinq."
   },
   "icu:GroupV2--join--link-revoked--title": {
     "messageformat": "Невозможно присоединиться к группе"
@@ -4635,7 +4635,7 @@
     "messageformat": "Этот человек не использует Signal"
   },
   "icu:CompositionArea--sms-only__body": {
-    "messageformat": "Signal Desktop не поддерживает общение с контактами, у которых нет Signal. Попросите этого человека установить Signal для более безопасного общения."
+    "messageformat": "Rinq не поддерживает общение с контактами, у которых нет Signal. Попросите этого человека установить Signal для более безопасного общения."
   },
   "icu:CompositionArea--sms-only__spinner-label": {
     "messageformat": "Проверяем, зарегистрирован ли контакт в Signal"
@@ -5193,7 +5193,7 @@
     "messageformat": "Советы по безопасности"
   },
   "icu:ContactSpoofing__same-name--link": {
-    "messageformat": "Внимательно проверяйте запросы. Signal нашёл другой контакт с тем же именем. <reviewRequestLink>Проверить запрос</reviewRequestLink>"
+    "messageformat": "Внимательно проверяйте запросы. Rinq нашёл другой контакт с тем же именем. <reviewRequestLink>Проверить запрос</reviewRequestLink>"
   },
   "icu:ContactSpoofing__same-name-in-group--link": {
     "messageformat": "{count, plural, one {{count,number} участник группы имеет одинаковое имя. <reviewRequestLink>Проверить участников</reviewRequestLink>} few {{count,number} участника группы имеют одинаковое имя. <reviewRequestLink>Проверить участников</reviewRequestLink>} many {{count,number} участников группы имеют одинаковое имя. <reviewRequestLink>Проверить участников</reviewRequestLink>} other {{count,number} участника группы имеют одинаковое имя. <reviewRequestLink>Проверить участников</reviewRequestLink>}}"
@@ -5628,7 +5628,7 @@
     "messageformat": "Вы хотите сбросить эти изменения?"
   },
   "icu:ConfirmationDialog__Title--in-call-close-requested": {
-    "messageformat": "Закрыть Signal и завершить звонок?"
+    "messageformat": "Закрыть Rinq и завершить звонок?"
   },
   "icu:ConfirmationDialog__Title--close-requested-not-now": {
     "messageformat": "Не сейчас"
@@ -5893,7 +5893,7 @@
     "messageformat": "Не удалось экспортировать историю чата"
   },
   "icu:PlaintextExport--Error--DiskPermssions--Detail": {
-    "messageformat": "Историю чата нельзя экспортировать, потому что у Signal нет разрешения на запись файлов на диск. Попробуйте изменить права доступа к диску или обновить системные настройки, а затем экспортировать ещё раз."
+    "messageformat": "Историю чата нельзя экспортировать, потому что у Rinq нет разрешения на запись файлов на диск. Попробуйте изменить права доступа к диску или обновить системные настройки, а затем экспортировать ещё раз."
   },
   "icu:LocalBackupExport--ProgressDialog--Header": {
     "messageformat": "Экспорт резервной копии"
@@ -6424,7 +6424,7 @@
     "messageformat": "Установить"
   },
   "icu:Preferences__LanguageModal__Restart__Title": {
-    "messageformat": "Перезапустить Signal для применения"
+    "messageformat": "Перезапустить Rinq для применения"
   },
   "icu:Preferences__LanguageModal__Restart__Description": {
     "messageformat": "Для смены языка необходимо перезапустить приложение."
@@ -6439,13 +6439,13 @@
     "messageformat": "Защита экрана"
   },
   "icu:Preferences__content-protection--description": {
-    "messageformat": "Запретите делать снимки экрана Signal на этом компьютере для дополнительной конфиденциальности."
+    "messageformat": "Запретите делать снимки экрана Rinq на этом компьютере для дополнительной конфиденциальности."
   },
   "icu:Preferences__content-protection__modal--title": {
     "messageformat": "Отключить защиту экрана?"
   },
   "icu:Preferences__content-protection__modal--body": {
-    "messageformat": "Если защита отключена, это может позволить Microsoft Windows делать снимки экрана Signal и использовать их для функций, которые могут нарушать конфиденциальность."
+    "messageformat": "Если защита отключена, это может позволить Microsoft Windows делать снимки экрана Rinq и использовать их для функций, которые могут нарушать конфиденциальность."
   },
   "icu:Preferences__content-protection__modal--disable": {
     "messageformat": "Отключить"
@@ -6478,7 +6478,7 @@
     "messageformat": "Требуется обновление"
   },
   "icu:InstallScreenUpdateDialog--update-required__body": {
-    "messageformat": "Чтобы завершить синхронизацию сообщений, обновите Signal Desktop прямо сейчас."
+    "messageformat": "Чтобы завершить синхронизацию сообщений, обновите Rinq прямо сейчас."
   },
   "icu:InstallScreenUpdateDialog--update-required__action-update": {
     "messageformat": "Обновить"
@@ -6487,19 +6487,19 @@
     "messageformat": "Требуется обновление"
   },
   "icu:InstallScreenUpdateDialog--auto-update__body": {
-    "messageformat": "Чтобы продолжить использование Signal, вы должны обновиться до последней версии."
+    "messageformat": "Чтобы продолжить использование Rinq, вы должны обновиться до последней версии."
   },
   "icu:InstallScreenUpdateDialog--manual-update__action": {
     "messageformat": "Скачать {downloadSize}"
   },
   "icu:InstallScreenUpdateDialog--downloaded__body": {
-    "messageformat": "Перезапустите Signal, чтобы установить обновление."
+    "messageformat": "Перезапустите Rinq, чтобы установить обновление."
   },
   "icu:InstallScreenUpdateDialog--cannot-update__body": {
-    "messageformat": "Signal Desktop обновить не удалось, но доступна новая версия. Перейдите к {downloadUrl} и установите новую версию вручную, а затем свяжитесь со службой поддержки или напишите сообщение об этой ошибке."
+    "messageformat": "Rinq обновить не удалось, но доступна новая версия. Перейдите к {downloadUrl} и установите новую версию вручную, а затем свяжитесь со службой поддержки или напишите сообщение об этой ошибке."
   },
   "icu:NSIS__retry-dialog--first-line": {
-    "messageformat": "Не удалось закрыть Signal.",
+    "messageformat": "Не удалось закрыть Rinq.",
     "ignoreUnused": true
   },
   "icu:NSIS__retry-dialog--second-line": {
@@ -6519,14 +6519,14 @@
     "ignoreUnused": true
   },
   "icu:NSIS__semver-downgrade": {
-    "messageformat": "Более новая версия Signal уже установлена. Вы действительно хотите продолжить?",
+    "messageformat": "Более новая версия Rinq уже установлена. Вы действительно хотите продолжить?",
     "ignoreUnused": true
   },
   "icu:CrashReportDialog__title": {
     "messageformat": "В приложении произошёл сбой"
   },
   "icu:CrashReportDialog__body": {
-    "messageformat": "Signal перезапустился после сбоя. Вы можете отправить журнал сбоя, чтобы помочь Signal исследовать эту проблему."
+    "messageformat": "Rinq перезапустился после сбоя. Вы можете отправить журнал сбоя, чтобы помочь Signal исследовать эту проблему."
   },
   "icu:CrashReportDialog__submit": {
     "messageformat": "Отправить"
@@ -6631,7 +6631,7 @@
     "messageformat": "Нажмите «{buttonName}» ниже"
   },
   "icu:MediaPermissionsModal__step-2": {
-    "messageformat": "Включите «Signal»"
+    "messageformat": "Включите «Rinq»"
   },
   "icu:MediaPermissionsModal__open": {
     "messageformat": "Перейти в настройки"
@@ -7280,13 +7280,13 @@
     "messageformat": "Закрыть"
   },
   "icu:UnsupportedOSWarningDialog__body": {
-    "messageformat": "В скором времени Signal перестанет поддерживать версию {OS}, установленную на вашем компьютере. Чтобы продолжить использование Signal, обновите ОС на вашем компьютере до {expirationDate}. <learnMoreLink>Узнать больше</learnMoreLink>"
+    "messageformat": "В скором времени Rinq перестанет поддерживать версию {OS}, установленную на вашем компьютере. Чтобы продолжить использование Rinq, обновите ОС на вашем компьютере до {expirationDate}. <learnMoreLink>Узнать больше</learnMoreLink>"
   },
   "icu:UnsupportedOSErrorDialog__body": {
-    "messageformat": "Signal больше не работает на этом компьютере. Чтобы продолжить использовать Signal Desktop, обновите версию {OS} на своём компьютере. <learnMoreLink>Узнать больше</learnMoreLink>"
+    "messageformat": "Rinq больше не работает на этом компьютере. Чтобы продолжить использовать Rinq, обновите версию {OS} на своём компьютере. <learnMoreLink>Узнать больше</learnMoreLink>"
   },
   "icu:UnsupportedOSErrorToast": {
-    "messageformat": "Signal Desktop больше не работает на этом компьютере. Чтобы продолжить использовать Signal Desktop, обновите версию {OS} на своём компьютере."
+    "messageformat": "Rinq больше не работает на этом компьютере. Чтобы продолжить использовать Rinq, обновите версию {OS} на своём компьютере."
   },
   "icu:MessageMetadata__edited": {
     "messageformat": "Изменено"
@@ -7613,7 +7613,7 @@
     "messageformat": "ЧаВо о пожертвованиях"
   },
   "icu:PreferencesDonations--receiptList__info": {
-    "messageformat": "Квитанции не синхронизируются между устройствами. Если вы переустановили Signal, квитанции о ранее сделанных пожертвованиях не будут доступны."
+    "messageformat": "Квитанции не синхронизируются между устройствами. Если вы переустановили Rinq, квитанции о ранее сделанных пожертвованиях не будут доступны."
   },
   "icu:PreferencesDonations--receiptList__empty-title": {
     "messageformat": "Нет квитанций"

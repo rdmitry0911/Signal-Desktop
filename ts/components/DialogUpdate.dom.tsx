@@ -154,7 +154,7 @@ export function DialogUpdate({
         <span>
           <I18n
             components={{
-              app: <strong key="app">Signal.app</strong>,
+              app: <strong key="app">Rinq.app</strong>,
               folder: <strong key="folder">/Applications</strong>,
             }}
             i18n={i18n}

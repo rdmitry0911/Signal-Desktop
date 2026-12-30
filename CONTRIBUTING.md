@@ -159,7 +159,7 @@ Second, find your application data in the [appData](https://www.electronjs.org/d
 - Windows 10: `C:\Users\<YourName>\AppData\Roaming\Signal`
 
 Now make a copy of this production data directory in the same directory (a sibling of the Signal
-directory), and call it `rinq-development`. Now start up the development version of the app as normal,
+directory), and call it `Rinq-development`. Now start up the development version of the app as normal,
 and you'll see all of your contacts and messages!
 
 You'll notice a prompt to re-link, because your production credentials won't work on

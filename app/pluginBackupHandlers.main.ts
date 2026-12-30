@@ -122,7 +122,7 @@ export function createBackupHandlers({
     if (type === 'import' && isLinked) {
       throw new RpcError(
         ERR_INTERNAL,
-        'Signal imports a backup only while it links a new device'
+        'Rinq imports a backup only while it links a new device'
       );
     }
     if (isBusy) {

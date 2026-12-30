@@ -15,15 +15,15 @@
 
   &::before {
     @include mixins.color-svg-themed(
-      '../images/signal-logo-and-wordmark.svg',
-      variables.$color-ultramarine-logo,
-      variables.$color-white
+      '../images/app-logo-and-wordmark.svg',
+      variables.$color-logo-light-theme,
+      variables.$color-logo-dark-theme
     );
     & {
       content: '';
       display: block;
       height: 32px;
-      width: 112px;
+      width: 100px;
     }
   }
 }

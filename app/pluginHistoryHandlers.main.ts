@@ -299,7 +299,7 @@ export function createHistoryHandlers({
       if (account.status?.state === LinkState.Linked) {
         throw new RpcError(
           ERR_INTERNAL,
-          'Signal imports old messages only while it links a new device'
+          'Rinq imports old messages only while it links a new device'
         );
       }
       return dialogs.open(pluginId, () => withoutPaths(() => open(pluginId)));

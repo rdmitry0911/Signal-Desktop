@@ -4,8 +4,8 @@
 # DO NOT EDIT. This is a generated file.
 
 # en_US
-LangString signalMinWinVersionErr 1033 "Signal desktop no longer works on this computer. To use Signal desktop again, update your computer’s version of Windows."
-LangString signalMinAppVersionErr 1033 "A newer version of Signal is already installed. Are you sure you want to continue?"
+LangString signalMinWinVersionErr 1033 "Rinq no longer works on this computer. To use Rinq again, update your computer’s version of Windows."
+LangString signalMinAppVersionErr 1033 "A newer version of Rinq is already installed. Are you sure you want to continue?"
 # de_DE
 LangString signalMinWinVersionErr 1031 "Signal Desktop funktioniert auf diesem Computer nicht mehr. Um Signal Desktop wieder verwenden zu können, aktualisiere die Windows-Version deines Computers."
 LangString signalMinAppVersionErr 1031 "Eine neuere Version von Signal ist bereits installiert. Möchtest du wirklich fortfahren?"
@@ -46,8 +46,8 @@ LangString signalMinAppVersionErr 1044 "En nyere versjon av Signal er allerede i
 LangString signalMinWinVersionErr 1035 "Signalin työpöytäsovellus ei enää toimi tässä tietokoneessa. Jos haluat käyttää Signalin työpöytäsovellusta uudelleen, päivitä tietokoneesi Windows-versio."
 LangString signalMinAppVersionErr 1035 "Signalin uudempi versio on jo asennettu. Haluatko varmasti jatkaa?"
 # ru_RU
-LangString signalMinWinVersionErr 1049 "Signal Desktop больше не работает на этом компьютере. Чтобы продолжить использовать Signal Desktop, обновите версию Windows на своём компьютере."
-LangString signalMinAppVersionErr 1049 "Более новая версия Signal уже установлена. Вы действительно хотите продолжить?"
+LangString signalMinWinVersionErr 1049 "Rinq больше не работает на этом компьютере. Чтобы продолжить использовать Rinq, обновите версию Windows на своём компьютере."
+LangString signalMinAppVersionErr 1049 "Более новая версия Rinq уже установлена. Вы действительно хотите продолжить?"
 # pt_PT
 LangString signalMinWinVersionErr 2070 "A versão desktop do Signal já não funciona neste computador. Para usar a versão desktop do Signal outra vez, atualize a versão do Windows do seu computador."
 LangString signalMinAppVersionErr 2070 "Uma versão mais recente do Signal já está instalada. Tem a certeza de que quer continuar?"

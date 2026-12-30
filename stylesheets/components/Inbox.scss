@@ -52,10 +52,10 @@
   position: relative;
 
   @include mixins.light-theme() {
-    --Inbox__logo__bg: #{variables.$color-ultramarine-logo};
+    --Inbox__logo__bg: #{variables.$color-logo-light-theme};
   }
   @include mixins.dark-theme() {
-    --Inbox__logo__bg: #{variables.$color-white};
+    --Inbox__logo__bg: #{variables.$color-logo-dark-theme};
   }
 
   .Inbox__logo__part {

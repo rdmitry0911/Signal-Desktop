@@ -77,6 +77,6 @@ export async function handlePluginBackupRequest(
     return await run(request);
   } catch (error) {
     log.error(request.type, Errors.toLogFormat(error));
-    return { ok: false, error: `Signal could not ${request.type} the backup` };
+    return { ok: false, error: `Rinq could not ${request.type} the backup` };
   }
 }

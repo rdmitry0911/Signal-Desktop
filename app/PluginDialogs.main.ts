@@ -32,7 +32,7 @@ export class PluginDialogs {
     if (click == null || this.#now() - click > CLICK_LIFETIME_MS) {
       throw new RpcError(
         ERR_CLICK_REQUIRED,
-        'Signal asks the user only after a click in the plugin'
+        'Rinq asks the user only after a click in the plugin'
       );
     }
     if (this.#isOpen) {

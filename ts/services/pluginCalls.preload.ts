@@ -197,7 +197,7 @@ class PluginCallTracker {
       return await this.#start(request);
     } catch (error) {
       log.error('start', Errors.toLogFormat(error));
-      return { ok: false, error: 'Signal could not start the call' };
+      return { ok: false, error: 'Rinq could not start the call' };
     }
   }
 

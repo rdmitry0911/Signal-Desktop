@@ -248,7 +248,7 @@ function startInstaller(): ThunkAction<
         });
       } else if (event.kind === ProvisionEventKind.Envelope) {
         const { envelope } = event;
-        const defaultDeviceName = OS.getName() || 'Signal Desktop';
+        const defaultDeviceName = OS.getName() || 'Rinq';
 
         if (event.isLinkAndSync) {
           dispatch(
