@@ -81,14 +81,16 @@ export class SenderCertificateService {
     return this.#fetchCertificate(mode);
   }
 
-  // This is intended to be called when our credentials have been deleted, so any fetches
-  //   made until this function is complete would fail anyway.
+  // This is intended to be called when our credentials have been deleted. It does not
+  //   wait for fetches in progress, because they may be waiting for us to be online
+  //   again, or for the end of the registration that calls this. Their results are not
+  //   saved.
   async clear(): Promise<void> {
     log.info(
-      'Sender certificate service: Clearing in-progress fetches and ' +
+      'Sender certificate service: Abandoning in-progress fetches and ' +
         'deleting cached certificates'
     );
-    await Promise.all(this.#fetchPromises.values());
+    this.#fetchPromises.clear();
 
     const storage = this.#storage;
     assertDev(
@@ -135,12 +137,11 @@ export class SenderCertificateService {
 
     let promise: Promise<undefined | SerializedCertificateType>;
     const doFetch = async () => {
-      const result = await this.#fetchAndSaveCertificate(mode);
-      assertDev(
-        this.#fetchPromises.get(mode) === promise,
-        'Sender certificate service was deleting a different promise than expected'
-      );
-      this.#fetchPromises.delete(mode);
+      const isCurrent = () => this.#fetchPromises.get(mode) === promise;
+      const result = await this.#fetchAndSaveCertificate(mode, isCurrent);
+      if (isCurrent()) {
+        this.#fetchPromises.delete(mode);
+      }
       return result;
     };
     promise = doFetch();
@@ -154,7 +155,8 @@ export class SenderCertificateService {
   }
 
   async #fetchAndSaveCertificate(
-    mode: SenderCertificateMode
+    mode: SenderCertificateMode,
+    isCurrent: () => boolean
   ): Promise<undefined | SerializedCertificateType> {
     const storage = this.#storage;
     const events = this.#events;
@@ -202,7 +204,9 @@ export class SenderCertificateService {
       serialized: certificate,
     };
 
-    await storage.put(modeToStorageKey(mode), serializedCertificate);
+    if (isCurrent()) {
+      await storage.put(modeToStorageKey(mode), serializedCertificate);
+    }
 
     return serializedCertificate;
   }

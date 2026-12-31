@@ -13,7 +13,7 @@ import {
   ServerCertificate,
 } from '@signalapp/libsignal-client';
 
-import { drop } from '../../util/drop.std.js';
+import { explodePromise } from '../../util/explodePromise.std.js';
 import * as Bytes from '../../Bytes.std.js';
 import { SenderCertificateMode } from '../../textsecure/OutgoingMessage.preload.js';
 
@@ -242,33 +242,58 @@ describe('SenderCertificateService', () => {
 
       assert.isUndefined(await service.get(SenderCertificateMode.WithE164));
     });
+  });
 
-    it('clear waits for any outstanding requests then erases storage', async () => {
-      let count = 0;
+  describe('clear', () => {
+    const certificate = () => ({
+      certificate: Bytes.toBase64(fakeValidEncodedCertificate),
+    });
 
-      fakeServer = {
-        isOnline: () => true,
-        getSenderCertificate: sinon.spy(async () => {
-          await new Promise(resolve => setTimeout(resolve, 500));
-
-          count += 1;
-          return {
-            certificate: Bytes.toBase64(fakeValidEncodedCertificate),
-          };
-        }),
-      };
-
+    it('erases storage without waiting for a fetch that waits to be online', async () => {
+      let isOnline = false;
+      let goOnline: (() => void) | undefined;
+      fakeServer.isOnline = () => isOnline;
+      fakeEvents.on = ((_event: string, listener: () => void) => {
+        goOnline = listener;
+      }) as typeof fakeEvents.on;
       const service = initializeTestService();
-
-      drop(service.get(SenderCertificateMode.WithE164));
-      drop(service.get(SenderCertificateMode.WithoutE164));
+      const fetched = service.get(SenderCertificateMode.WithE164);
 
       await service.clear();
 
-      assert.equal(count, 2);
+      sinon.assert.calledWith(fakeStorage.remove, 'senderCertificate');
+      sinon.assert.calledWith(fakeStorage.remove, 'senderCertificateNoE164');
+      sinon.assert.notCalled(fakeServer.getSenderCertificate);
 
-      assert.isUndefined(fakeStorage.get('senderCertificate'));
-      assert.isUndefined(fakeStorage.get('senderCertificateNoE164'));
+      // Whoever has asked before still gets an answer.
+      isOnline = true;
+      assert.isDefined(goOnline);
+      goOnline?.();
+      assert.strictEqual((await fetched)?.expires, fakeValidCertificateExpiry);
+    });
+
+    it('does not save the result of a request that began before', async () => {
+      const old = explodePromise<ReturnType<typeof certificate>>();
+      const current = explodePromise<ReturnType<typeof certificate>>();
+      fakeServer.getSenderCertificate.onFirstCall().returns(old.promise);
+      fakeServer.getSenderCertificate.onSecondCall().returns(current.promise);
+      const service = initializeTestService();
+      const first = service.get(SenderCertificateMode.WithE164);
+      await Promise.resolve();
+
+      await service.clear();
+      const second = service.get(SenderCertificateMode.WithE164);
+
+      old.resolve(certificate());
+      await first;
+      sinon.assert.notCalled(fakeStorage.put);
+
+      // The old one has not taken the place of the new one either.
+      const third = service.get(SenderCertificateMode.WithE164);
+      current.resolve(certificate());
+      await Promise.all([second, third]);
+      sinon.assert.calledTwice(fakeServer.getSenderCertificate);
+      sinon.assert.calledOnce(fakeStorage.put);
     });
   });
 });
