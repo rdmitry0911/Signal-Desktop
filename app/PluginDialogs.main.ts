@@ -10,7 +10,8 @@ import {
   RpcError,
 } from './SPPDispatcher.main.ts';
 
-const CLICK_LIFETIME_MS = 10_000;
+// A slow computer needs a while until the plugin asks.
+const CLICK_LIFETIME_MS = 30_000;
 
 export class PluginDialogs {
   readonly #clicks = new Map<string, number>();

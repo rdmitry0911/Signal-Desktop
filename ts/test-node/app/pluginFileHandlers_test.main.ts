@@ -49,7 +49,7 @@ describe('PluginDialogs', () => {
     assert.strictEqual(await open(), 'shown');
     assert.match(await fails(open()), /click/);
     dialogs.noteClick(ID);
-    now += 10_001;
+    now += 30_001;
     assert.match(await fails(open()), /click/);
   });
 
