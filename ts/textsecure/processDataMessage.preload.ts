@@ -4,17 +4,18 @@
 import { ReceiptCredentialPresentation } from '@signalapp/libsignal-client/zkgroup.js';
 import lodash from 'lodash';
 
-import { assertDev, strictAssert } from '../util/assert.std.js';
-import { dropNull } from '../util/dropNull.std.js';
+import { assertDev, strictAssert } from '../util/assert.std.ts';
+import { dropNull } from '../util/dropNull.std.ts';
 import {
   fromAciUuidBytes,
   fromAciUuidBytesOrString,
-} from '../util/ServiceId.node.js';
-import { getTimestampFromLong } from '../util/timestampLongUtils.std.js';
-import { isKnownProtoEnumMember } from '../util/isKnownProtoEnumMember.std.js';
-import { SignalService as Proto } from '../protobuf/index.std.js';
-import { deriveGroupFields } from '../groups.preload.js';
-import * as Bytes from '../Bytes.std.js';
+} from '../util/ServiceId.node.ts';
+import { getTimestampFromLong } from '../util/timestampLongUtils.std.ts';
+import { isKnownProtoEnumMember } from '../util/isKnownProtoEnumMember.std.ts';
+import { isValidDuration } from '../util/isValidDuration.std.ts';
+import { SignalService as Proto } from '../protobuf/index.std.ts';
+import { deriveGroupFields } from '../groups.preload.ts';
+import * as Bytes from '../Bytes.std.ts';
 
 import type {
   ProcessedAttachment,
@@ -35,27 +36,37 @@ import type {
   ProcessedPinMessage,
   ProcessedUnpinMessage,
 } from './Types.d.ts';
-import { GiftBadgeStates } from '../types/GiftBadgeStates.std.js';
-import type { RawBodyRange } from '../types/BodyRange.std.js';
+import { GiftBadgeStates } from '../types/GiftBadgeStates.std.ts';
 import {
-  APPLICATION_OCTET_STREAM,
-  stringToMIMEType,
-} from '../types/MIME.std.js';
+  AddressType,
+  ContactFormType,
+  limitContactFieldEntries,
+} from '../types/EmbeddedContact.std.ts';
+import type { RawBodyRange } from '../types/BodyRange.std.ts';
 import {
   SECOND,
   DurationInSeconds,
   HOUR,
-} from '../util/durations/index.std.js';
-import type { AnyPaymentEvent } from '../types/Payment.std.js';
-import { PaymentEventKind } from '../types/Payment.std.js';
-import { filterAndClean } from '../util/BodyRange.node.js';
-import { bytesToUuid } from '../util/uuidToBytes.std.js';
-import { createName } from '../util/attachmentPath.node.js';
-import { partitionBodyAndNormalAttachments } from '../util/Attachment.std.js';
-import { isNotNil } from '../util/isNotNil.std.js';
-import { createLogger } from '../logging/log.std.js';
+} from '../util/durations/index.std.ts';
+import type { AnyPaymentEvent } from '../types/Payment.std.ts';
+import { PaymentEventKind } from '../types/Payment.std.ts';
+import { filterAndClean } from '../util/BodyRange.node.ts';
+import { bytesToUuid } from '../util/uuidToBytes.std.ts';
+import { createName } from '../util/attachmentPath.node.ts';
+import {
+  getMessageAttachmentClass,
+  getValidBlurHash,
+  getValidMessageAttachments,
+  partitionBodyAndNormalAttachments,
+} from '../util/Attachment.std.ts';
+import { isNotNil } from '../util/isNotNil.std.ts';
+import { createLogger } from '../logging/log.std.ts';
+import { getContentTypeOrOctetStream } from '../util/getContentTypeOrOctetStream.std.ts';
 
-import { toNumber } from '../util/toNumber.std.js';
+import { toNumber } from '../util/toNumber.std.ts';
+import { Emoji } from '@signalapp/emoji';
+import { isValidStickerPackIdAndKey } from '../types/Stickers.preload.ts';
+import { DurationSecs, GroupId, SentTimestampMs } from '@signalapp/types';
 
 const { isNumber } = lodash;
 
@@ -63,6 +74,8 @@ const log = createLogger('processDataMessage');
 
 const FLAGS = Proto.DataMessage.Flags;
 export const ATTACHMENT_MAX = 32;
+
+const MAX_WAVEFORM_LENGTH = 100;
 
 export function processAttachment(
   attachment: Proto.AttachmentPointer
@@ -94,6 +107,8 @@ export function processAttachment(
     height,
     caption,
     blurHash,
+    audioWaveform,
+    audioDurationSeconds,
   } = attachment;
 
   if (!isNumber(size)) {
@@ -113,13 +128,13 @@ export function processAttachment(
   return {
     cdnKey: attachmentIdentifier?.cdnKey,
     cdnNumber: cdnNumber ?? 0,
-    chunkSize: chunkSize ?? 0,
-    fileName: fileName ?? '',
-    flags: flags ?? 0,
-    width: width ?? 0,
-    height: height ?? 0,
-    caption: caption ?? '',
-    blurHash: blurHash ?? '',
+    chunkSize: chunkSize ?? undefined,
+    fileName: fileName ?? undefined,
+    flags: flags ?? undefined,
+    width: width ?? undefined,
+    height: height ?? undefined,
+    caption: caption ?? undefined,
+    blurHash: getValidBlurHash(blurHash),
     uploadTimestamp,
     cdnId:
       attachmentIdentifier?.cdnId === 0n
@@ -128,15 +143,19 @@ export function processAttachment(
     clientUuid: Bytes.isNotEmpty(clientUuid)
       ? bytesToUuid(clientUuid)
       : undefined,
-    contentType: contentType
-      ? stringToMIMEType(contentType)
-      : APPLICATION_OCTET_STREAM,
+    contentType: getContentTypeOrOctetStream(contentType),
     digest: Bytes.isNotEmpty(digest) ? Bytes.toBase64(digest) : undefined,
     incrementalMac: Bytes.isNotEmpty(incrementalMac)
       ? Bytes.toBase64(incrementalMac)
       : undefined,
     key: Bytes.isNotEmpty(key) ? Bytes.toBase64(key) : undefined,
     size,
+    audioWaveform: Bytes.isNotEmpty(audioWaveform)
+      ? Array.from(audioWaveform.subarray(0, MAX_WAVEFORM_LENGTH))
+      : undefined,
+    duration: isValidDuration(audioDurationSeconds)
+      ? audioDurationSeconds
+      : undefined,
   };
 }
 
@@ -156,13 +175,21 @@ export function processGroupV2Context(
     groupChange: groupV2.groupChange
       ? Bytes.toBase64(groupV2.groupChange)
       : undefined,
+    deleteData: groupV2.deleteData
+      ? {
+          memberAcis: (groupV2.deleteData.memberAcis ?? []).map(aci =>
+            fromAciUuidBytes(aci)
+          ),
+          terminate: groupV2.deleteData.terminate ?? undefined,
+        }
+      : undefined,
     id: Bytes.toBase64(data.id),
     secretParams: Bytes.toBase64(data.secretParams),
     publicParams: Bytes.toBase64(data.publicParams),
   };
 }
 
-export function processPayment(
+function processPayment(
   payment?: Proto.DataMessage.Payment | null
 ): AnyPaymentEvent | undefined {
   if (!payment) {
@@ -194,7 +221,7 @@ export function processPayment(
   return undefined;
 }
 
-export function processQuote(
+function processQuote(
   quote?: Proto.DataMessage.Quote | null
 ): ProcessedQuote | undefined {
   if (!quote) {
@@ -211,12 +238,13 @@ export function processQuote(
   return {
     id: toNumber(quote.id) ?? 0,
     authorAci,
+    groupId: Bytes.isNotEmpty(quote.groupId)
+      ? GroupId.decode(quote.groupId as GroupId.Encoded)
+      : null,
     text: quote.text ?? '',
     attachments: (quote.attachments ?? []).slice(0, 1).map(attachment => {
       return {
-        contentType: attachment.contentType
-          ? stringToMIMEType(attachment.contentType)
-          : APPLICATION_OCTET_STREAM,
+        contentType: getContentTypeOrOctetStream(attachment.contentType),
         fileName: attachment.fileName ?? '',
         thumbnail: processAttachment(attachment.thumbnail),
       };
@@ -230,7 +258,7 @@ export function processQuote(
   };
 }
 
-export function processStoryContext(
+function processStoryContext(
   storyContext?: Proto.DataMessage.StoryContext | null
 ): ProcessedStoryContext | undefined {
   if (!storyContext) {
@@ -254,7 +282,7 @@ export function processStoryContext(
   };
 }
 
-export function processContact(
+function processContact(
   contact?: ReadonlyArray<Proto.DataMessage.Contact> | null
 ): ReadonlyArray<ProcessedContact> | undefined {
   if (!contact) {
@@ -262,16 +290,124 @@ export function processContact(
   }
 
   return contact.slice(0, 1).map(item => {
+    const {
+      aciBinary,
+      name,
+      number,
+      email,
+      address,
+      avatar,
+      organization,
+      nickname,
+      note,
+    } = item;
     return {
-      ...item,
-      avatar: item.avatar
+      aci: aciBinary ? fromAciUuidBytes(aciBinary) : undefined,
+      name: name
         ? {
-            avatar: processAttachment(item.avatar.avatar),
-            isProfile: Boolean(item.avatar.isProfile),
+            givenName: dropNull(name.givenName),
+            familyName: dropNull(name.familyName),
+            prefix: dropNull(name.prefix),
+            suffix: dropNull(name.suffix),
+            middleName: dropNull(name.middleName),
+            nickname: dropNull(name.nickname),
           }
         : undefined,
+      number: limitContactFieldEntries(number, 'number')
+        .map(({ value, type, label }) =>
+          value
+            ? {
+                value,
+                type: processContactPhoneType(type),
+                label: dropNull(label),
+              }
+            : undefined
+        )
+        .filter(isNotNil),
+      email: limitContactFieldEntries(email, 'email')
+        .map(({ value, type, label }) =>
+          value
+            ? {
+                value,
+                type: processContactEmailType(type),
+                label: dropNull(label),
+              }
+            : undefined
+        )
+        .filter(isNotNil),
+      address: limitContactFieldEntries(address, 'address').map(addr => ({
+        type: processContactAddressType(addr.type),
+        label: dropNull(addr.label),
+        street: dropNull(addr.street),
+        pobox: dropNull(addr.pobox),
+        neighborhood: dropNull(addr.neighborhood),
+        city: dropNull(addr.city),
+        region: dropNull(addr.region),
+        postcode: dropNull(addr.postcode),
+        country: dropNull(addr.country),
+      })),
+      organization: dropNull(organization),
+      avatar: avatar
+        ? {
+            avatar: processAttachment(avatar.avatar),
+            isProfile: Boolean(avatar.isProfile),
+          }
+        : undefined,
+      nickname: nickname
+        ? {
+            givenName: nickname.given ?? undefined,
+            familyName: nickname.family ?? undefined,
+          }
+        : undefined,
+      note: note ?? undefined,
     };
   });
+}
+
+function processContactPhoneType(
+  type: Proto.DataMessage.Contact.Phone.$NullableType | null
+): ContactFormType {
+  const { Type } = Proto.DataMessage.Contact.Phone;
+  switch (type) {
+    case Type.MOBILE:
+      return ContactFormType.MOBILE;
+    case Type.WORK:
+      return ContactFormType.WORK;
+    case Type.CUSTOM:
+      return ContactFormType.CUSTOM;
+    default:
+      return ContactFormType.HOME;
+  }
+}
+
+function processContactEmailType(
+  type: Proto.DataMessage.Contact.Email.$NullableType | null
+): ContactFormType {
+  const { Type } = Proto.DataMessage.Contact.Email;
+  switch (type) {
+    case Type.MOBILE:
+      return ContactFormType.MOBILE;
+    case Type.WORK:
+      return ContactFormType.WORK;
+    case Type.CUSTOM:
+      return ContactFormType.CUSTOM;
+    default:
+      return ContactFormType.HOME;
+  }
+}
+
+function processContactAddressType(
+  type: Proto.DataMessage.Contact.PostalAddress.$NullableType | null
+): AddressType {
+  const { Type } = Proto.DataMessage.Contact.PostalAddress;
+  switch (type) {
+    case Type.WORK:
+      return AddressType.WORK;
+    case Type.CUSTOM:
+      return AddressType.CUSTOM;
+    default:
+      return AddressType.HOME;
+  }
 }
 
 function isLinkPreviewDateValid(value: unknown): value is number {
@@ -306,23 +442,34 @@ export function processPreview(
   });
 }
 
-export function processSticker(
+function processSticker(
   sticker?: Proto.DataMessage.Sticker | null
 ): ProcessedSticker | undefined {
-  if (!sticker) {
+  if (!sticker?.packId || !sticker.packKey) {
+    if (sticker) {
+      log.warn('Dropping sticker without packId and packKey');
+    }
+    return undefined;
+  }
+
+  if (!isValidStickerPackIdAndKey(sticker.packId, sticker.packKey)) {
+    log.warn('Dropping sticker with invalid packId or packKey');
     return undefined;
   }
 
   return {
-    packId: sticker.packId ? Bytes.toHex(sticker.packId) : undefined,
-    packKey: sticker.packKey ? Bytes.toBase64(sticker.packKey) : undefined,
+    packId: Bytes.toHex(sticker.packId),
+    packKey: Bytes.toBase64(sticker.packKey),
     stickerId: sticker.stickerId ?? 0,
-    emoji: sticker.emoji ?? '',
+    emoji:
+      sticker.emoji != null
+        ? Emoji.unsafeCastMaybeInvalidStringToVariant(sticker.emoji)
+        : undefined,
     data: processAttachment(sticker.data),
   };
 }
 
-export function processReaction(
+function processReaction(
   reaction?: Proto.DataMessage.Reaction | null
 ): ProcessedReaction | undefined {
   if (!reaction) {
@@ -338,27 +485,32 @@ export function processReaction(
   );
 
   return {
-    emoji: reaction.emoji ?? '',
+    emoji:
+      reaction.emoji != null
+        ? Emoji.unsafeCastMaybeInvalidStringToVariant(reaction.emoji)
+        : undefined,
     remove: Boolean(reaction.remove),
     targetAuthorAci,
     targetTimestamp: toNumber(reaction.targetSentTimestamp) ?? 0,
   };
 }
 
-export function processPinMessage(
+function processPinMessage(
   pinMessage?: Proto.DataMessage.PinMessage | null
 ): ProcessedPinMessage | undefined {
   if (pinMessage == null) {
     return undefined;
   }
 
-  const targetSentTimestamp = toNumber(pinMessage.targetSentTimestamp);
-  strictAssert(targetSentTimestamp, 'Missing targetSentTimestamp');
+  strictAssert(pinMessage.targetSentTimestamp, 'Missing targetSentTimestamp');
+  const targetSentTimestamp = SentTimestampMs.fromBigInt(
+    pinMessage.targetSentTimestamp
+  );
 
   const targetAuthorAci = fromAciUuidBytes(pinMessage.targetAuthorAciBinary);
   strictAssert(targetAuthorAci, 'Missing targetAuthorAciBinary');
 
-  let pinDuration: DurationInSeconds | null;
+  let pinDuration: DurationSecs | null;
   if (pinMessage.pinDuration?.pinDurationForever) {
     pinDuration = null;
   } else {
@@ -366,7 +518,7 @@ export function processPinMessage(
       pinMessage.pinDuration?.pinDurationSeconds,
       'Missing pinDurationSeconds'
     );
-    pinDuration = DurationInSeconds.fromSeconds(
+    pinDuration = DurationSecs.fromSeconds(
       pinMessage.pinDuration.pinDurationSeconds
     );
   }
@@ -378,7 +530,7 @@ export function processPinMessage(
   };
 }
 
-export function processPollCreate(
+function processPollCreate(
   pollCreate?: Proto.DataMessage.PollCreate | null
 ): ProcessedPollCreate | undefined {
   if (!pollCreate) {
@@ -392,7 +544,7 @@ export function processPollCreate(
   };
 }
 
-export function processPollVote(
+function processPollVote(
   pollVote?: Proto.DataMessage.PollVote | null
 ): ProcessedPollVote | undefined {
   if (!pollVote) {
@@ -404,16 +556,19 @@ export function processPollVote(
     undefined,
     'PollVote.targetAuthorAci'
   );
+  const uniqueOptionIndexes = [
+    ...new Set((pollVote.optionIndexes ?? []).filter(isNotNil)),
+  ];
 
   return {
     targetAuthorAci,
     targetTimestamp: toNumber(pollVote.targetSentTimestamp) ?? 0,
-    optionIndexes: pollVote.optionIndexes?.filter(isNotNil) || [],
+    optionIndexes: uniqueOptionIndexes,
     voteCount: pollVote.voteCount || 0,
   };
 }
 
-export function processPollTerminate(
+function processPollTerminate(
   pollTerminate?: Proto.DataMessage.PollTerminate | null
 ): ProcessedPollTerminate | undefined {
   if (!pollTerminate) {
@@ -425,7 +580,7 @@ export function processPollTerminate(
   };
 }
 
-export function processDelete(
+function processDelete(
   del?: Proto.DataMessage.Delete | null
 ): ProcessedDelete | undefined {
   if (!del) {
@@ -437,7 +592,7 @@ export function processDelete(
   };
 }
 
-export function processAdminDelete(
+function processAdminDelete(
   adminDelete?: Proto.DataMessage.AdminDelete | null
 ): ProcessedAdminDelete | undefined {
   if (!adminDelete) {
@@ -456,7 +611,7 @@ export function processAdminDelete(
   };
 }
 
-export function processGiftBadge(
+function processGiftBadge(
   giftBadge: Proto.DataMessage.GiftBadge | null | undefined
 ): ProcessedGiftBadge | undefined {
   if (
@@ -472,7 +627,7 @@ export function processGiftBadge(
   );
 
   return {
-    expiration: Number(receipt.getReceiptExpirationTime()) * SECOND,
+    expiration: receipt.getReceiptExpirationTime() * SECOND,
     id: undefined,
     level: Number(receipt.getReceiptLevel()),
     receiptCredentialPresentation: Bytes.toBase64(
@@ -482,7 +637,7 @@ export function processGiftBadge(
   };
 }
 
-export function processUnpinMessage(
+function processUnpinMessage(
   unpinMessage?: Proto.DataMessage.UnpinMessage | null
 ): ProcessedUnpinMessage | undefined {
   if (unpinMessage == null) {
@@ -508,8 +663,6 @@ export function processDataMessage(
   // Only for testing
   { _createName: doCreateName = createName } = {}
 ): ProcessedDataMessage {
-  /* eslint-disable no-bitwise */
-
   // Now that its decrypted, validate the message and clean it up for consumer
   //   processing
   // Note that messages may (generally) only perform one action and we ignore remaining
@@ -535,15 +688,25 @@ export function processDataMessage(
     }))
     .filter(isNotNil);
 
+  const logId = `processDataMessage(${timestamp})`;
+
   const { bodyAttachment, attachments } = partitionBodyAndNormalAttachments(
     { attachments: processedAttachments ?? [] },
-    { logId: `processDataMessage(${timestamp})` }
+    { logId }
   );
 
+  const renderableAttachments = getValidMessageAttachments(attachments);
+  if (attachments[0] && renderableAttachments.length < attachments.length) {
+    log.warn(
+      `${logId}: message leads with ${getMessageAttachmentClass(attachments)} but ` +
+        `has ${attachments.length} attachments; dropping ` +
+        `${attachments.length - renderableAttachments.length}`
+    );
+  }
   const result: ProcessedDataMessage = {
     body: message.body ?? '',
     bodyAttachment,
-    attachments,
+    attachments: renderableAttachments,
     groupV2: processGroupV2Context(message.groupV2),
     flags: message.flags ?? 0,
     expireTimer: DurationInSeconds.fromSeconds(message.expireTimer ?? 0),
@@ -576,10 +739,13 @@ export function processDataMessage(
     unpinMessage: processUnpinMessage(message.unpinMessage),
   };
 
+  // oxlint-disable-next-line no-bitwise
   const isEndSession = Boolean(result.flags & FLAGS.END_SESSION);
   const isExpirationTimerUpdate = Boolean(
+    // oxlint-disable-next-line no-bitwise
     result.flags & FLAGS.EXPIRATION_TIMER_UPDATE
   );
+  // oxlint-disable-next-line no-bitwise
   const isProfileKeyUpdate = Boolean(result.flags & FLAGS.PROFILE_KEY_UPDATE);
   // The following assertion codifies an assumption: 0 or 1 flags are set, but never
   //   more. This assumption is fine as of this writing, but may not always be.
@@ -611,10 +777,12 @@ export function processDataMessage(
 
   const attachmentCount = result.attachments.length;
   if (attachmentCount > ATTACHMENT_MAX) {
-    throw new Error(
+    log.warn(
       `Too many attachments: ${attachmentCount} included in one message, ` +
         `max is ${ATTACHMENT_MAX}`
     );
+
+    result.attachments = result.attachments.slice(0, ATTACHMENT_MAX);
   }
 
   return result;

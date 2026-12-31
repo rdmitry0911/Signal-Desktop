@@ -1,24 +1,17 @@
 // Copyright 2015 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import React, { StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-// eslint-disable-next-line import/no-restricted-paths
-import { ConfirmationDialog } from '../components/ConfirmationDialog.dom.js';
-// eslint-disable-next-line import/no-restricted-paths
-import { FunDefaultEnglishEmojiLocalizationProvider } from '../components/fun/FunEmojiLocalizationProvider.dom.js';
-// eslint-disable-next-line import/no-restricted-paths
-import { AxoProvider } from '../axo/AxoProvider.dom.js';
+import { AppProvider } from '../windows/AppProvider.dom.tsx';
+// oxlint-disable-next-line signal-desktop/no-restricted-paths
+import { AxoConfirmDialog } from '@signalapp/axo/AxoConfirmDialog';
 
 type ConfirmationDialogViewProps = {
-  onTopOfEverything?: boolean;
-  dialogName: string;
   cancelText?: string;
-  confirmStyle?: 'affirmative' | 'negative';
+  confirmStyle?: AxoConfirmDialog.ActionVariant;
   title: string;
-  description?: string;
+  description: string;
   okText: string;
-  noMouseClose?: boolean;
   reject?: (error: Error) => void;
   resolve: () => void;
 };
@@ -60,46 +53,36 @@ export function showConfirmationDialog(
 
   confirmationDialogPreviousFocus = document.activeElement as HTMLElement;
 
+  function onCancel() {
+    options.reject?.(new Error('showConfirmationDialog: onCancel called'));
+  }
+
   const root = createRoot(confirmationDialogViewNode);
   confirmationDialogRoot = root;
   root.render(
-    <StrictMode>
-      <AxoProvider dir={i18n.getLocaleDirection()}>
-        <FunDefaultEnglishEmojiLocalizationProvider>
-          <ConfirmationDialog
-            dialogName={options.dialogName}
-            onTopOfEverything={options.onTopOfEverything}
-            actions={[
-              {
-                action: () => {
-                  options.resolve();
-                },
-                style: options.confirmStyle,
-                text: options.okText || i18n('icu:ok'),
-              },
-            ]}
-            cancelText={options.cancelText || i18n('icu:cancel')}
-            i18n={i18n}
-            onCancel={() => {
-              if (options.reject) {
-                options.reject(
-                  new Error('showConfirmationDialog: onCancel called')
-                );
-              }
-            }}
-            onClose={() => {
-              // It is called after an animation. The next dialog may be there already.
-              if (confirmationDialogRoot === root) {
-                removeConfirmationDialog();
-              }
-            }}
-            title={options.title}
-            noMouseClose={options.noMouseClose}
-          >
-            {options.description}
-          </ConfirmationDialog>
-        </FunDefaultEnglishEmojiLocalizationProvider>
-      </AxoProvider>
-    </StrictMode>
+    <AppProvider>
+      <AxoConfirmDialog.Root
+        open
+        onOpenChange={() => {
+          // It is called after an animation. The next dialog may be there already.
+          if (confirmationDialogRoot === root) {
+            removeConfirmationDialog();
+          }
+        }}
+        onCancel={onCancel}
+        title={options.title}
+        description={options.description}
+      >
+        <AxoConfirmDialog.Action variant="subtle-secondary" onClick={onCancel}>
+          {options.cancelText ?? i18n('icu:cancel')}
+        </AxoConfirmDialog.Action>
+        <AxoConfirmDialog.Action
+          variant={options.confirmStyle ?? 'strong-primary'}
+          onClick={options.resolve}
+        >
+          {options.okText || i18n('icu:ok')}
+        </AxoConfirmDialog.Action>
+      </AxoConfirmDialog.Root>
+    </AppProvider>
   );
 }

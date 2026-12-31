@@ -5,26 +5,24 @@ import { assert } from 'chai';
 import lodash from 'lodash';
 import * as sinon from 'sinon';
 
-import { generateRegistrationId, getRandomBytes } from '../../Crypto.node.js';
-import { generateKeyPair } from '../../Curve.node.js';
-import AccountManager from '../../textsecure/AccountManager.preload.js';
+import { generateRegistrationId, getRandomBytes } from '../../Crypto.node.ts';
+import { generateKeyPair } from '../../Curve.node.ts';
+import AccountManager from '../../textsecure/AccountManager.preload.ts';
 import type {
   KyberPreKeyType,
   OuterSignedPrekeyType,
   PreKeyType,
 } from '../../textsecure/Types.d.ts';
+import { ServiceIdKind } from '../../types/ServiceId.std.ts';
+import { DAY } from '../../util/durations/index.std.ts';
+import { signalProtocolStore } from '../../SignalProtocolStore.preload.ts';
+import { itemStorage } from '../../textsecure/Storage.dom.ts';
 import {
-  ServiceIdKind,
   generateAci,
   generatePni,
-} from '../../types/ServiceId.std.js';
-import { DAY } from '../../util/durations/index.std.js';
-import { signalProtocolStore } from '../../SignalProtocolStore.preload.js';
-import { itemStorage } from '../../textsecure/Storage.preload.js';
+} from '../../test-helpers/serviceIdUtils.std.ts';
 
 const { range } = lodash;
-
-/* eslint-disable @typescript-eslint/no-explicit-any */
 
 describe('AccountManager', () => {
   let sandbox: sinon.SinonSandbox;
@@ -48,10 +46,9 @@ describe('AccountManager', () => {
       .resolves(ourRegistrationId);
     const { user } = itemStorage;
     sandbox.stub(user, 'getAci').returns(ourAci);
-    sandbox.stub(user, 'getPni').returns(ourPni);
+    sandbox.stub(user, 'getOptionalPni').returns(ourPni);
     sandbox.stub(user, 'getServiceId').returns(ourAci);
     sandbox.stub(user, 'getCheckedAci').returns(ourAci);
-    sandbox.stub(user, 'getCheckedPni').returns(ourPni);
     sandbox.stub(user, 'getCheckedServiceId').returns(ourAci);
   });
 
@@ -59,53 +56,10 @@ describe('AccountManager', () => {
     sandbox.restore();
   });
 
-  describe('encrypted device name', () => {
-    it('roundtrips', async () => {
-      const deviceName = 'v2.5.0 on Ubunto 20.04';
-      const encrypted = accountManager.encryptDeviceName(
-        deviceName,
-        identityKey
-      );
-      if (!encrypted) {
-        throw new Error('failed to encrypt!');
-      }
-      assert.strictEqual(typeof encrypted, 'string');
-      const decrypted = await accountManager.decryptDeviceName(encrypted);
-
-      assert.strictEqual(decrypted, deviceName);
-    });
-
-    it('handles falsey deviceName', () => {
-      const encrypted = accountManager.encryptDeviceName('', identityKey);
-      assert.strictEqual(encrypted, undefined);
-    });
-  });
-
-  describe('encrypted device createdAt', () => {
-    it('roundtrips', async () => {
-      const deviceId = 2;
-      const createdAt = new Date().getTime();
-
-      const encrypted = await accountManager._encryptDeviceCreatedAt(
-        createdAt,
-        deviceId
-      );
-      if (!encrypted) {
-        throw new Error('failed to encrypt!');
-      }
-
-      assert.strictEqual(typeof encrypted, 'string');
-      const decrypted = await accountManager.decryptDeviceCreatedAt(
-        encrypted,
-        deviceId
-      );
-
-      assert.strictEqual(decrypted, createdAt);
-    });
-  });
-
   describe('#_cleanSignedPreKeys', () => {
+    // oxlint-disable-next-line typescript/no-explicit-any
     let originalLoadSignedPreKeys: any;
+    // oxlint-disable-next-line typescript/no-explicit-any
     let originalRemoveSignedPreKey: any;
     let signedPreKeys: Array<OuterSignedPrekeyType>;
 
@@ -224,7 +178,9 @@ describe('AccountManager', () => {
   });
 
   describe('#_cleanLastResortKeys', () => {
+    // oxlint-disable-next-line typescript/no-explicit-any
     let originalLoadKyberPreKeys: any;
+    // oxlint-disable-next-line typescript/no-explicit-any
     let originalRemoveKyberPreKey: any;
     let kyberPreKeys: Array<KyberPreKeyType>;
 
@@ -376,7 +332,9 @@ describe('AccountManager', () => {
   });
 
   describe('#_cleanPreKeys', () => {
+    // oxlint-disable-next-line typescript/no-explicit-any
     let originalLoadPreKeys: any;
+    // oxlint-disable-next-line typescript/no-explicit-any
     let originalRemovePreKeys: any;
     let preKeys: Array<PreKeyType>;
 
@@ -496,7 +454,9 @@ describe('AccountManager', () => {
   });
 
   describe('#_cleanKyberPreKeys', () => {
+    // oxlint-disable-next-line typescript/no-explicit-any
     let originalLoadKyberPreKeys: any;
+    // oxlint-disable-next-line typescript/no-explicit-any
     let originalRemoveKyberPreKeys: any;
     let kyberPreKeys: Array<KyberPreKeyType>;
 

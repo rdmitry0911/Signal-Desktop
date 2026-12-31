@@ -1,17 +1,23 @@
 // Copyright 2015 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { readFileSync, unlinkSync, writeFileSync, mkdtempSync } from 'node:fs';
+import {
+  createReadStream,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+  mkdtempSync,
+} from 'node:fs';
+import { stat, open } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { createCipheriv } from 'node:crypto';
-import { PassThrough } from 'node:stream';
+import { Readable, PassThrough } from 'node:stream';
 import fsExtra from 'fs-extra';
 import { assert } from 'chai';
 import lodash from 'lodash';
 
-import * as Bytes from '../Bytes.std.js';
-import * as Curve from '../Curve.node.js';
+import * as Bytes from '../Bytes.std.ts';
+import * as Curve from '../Curve.node.ts';
 import {
   PaddedLengths,
   encryptProfileItemWithPadding,
@@ -40,26 +46,27 @@ import {
   CipherType,
   encryptDeviceCreatedAt,
   decryptDeviceCreatedAt,
-} from '../Crypto.node.js';
+} from '../Crypto.node.ts';
 import {
   _generateAttachmentIv,
-  decryptAttachmentV2,
   encryptAttachmentV2ToDisk,
   splitKeys,
   generateAttachmentKeys,
   type DecryptedAttachmentV2,
+  type DecryptAttachmentOptionsType,
   decryptAttachmentV2ToSink,
-} from '../AttachmentCrypto.node.js';
-import type { AciString, PniString } from '../types/ServiceId.std.js';
-import { getAbsoluteAttachmentPath } from '../util/migrations.preload.js';
-import { uuidToBytes, bytesToUuid } from '../util/uuidToBytes.std.js';
+} from '../AttachmentCrypto.node.ts';
+import type { AciString, PniString } from '../types/ServiceId.std.ts';
+import { getAbsoluteAttachmentPath } from '../util/migrations.preload.ts';
+import { uuidToBytes, bytesToUuid } from '../util/uuidToBytes.std.ts';
 import {
   getAesCbcCiphertextSize,
   getAttachmentCiphertextSize,
-} from '../util/AttachmentCrypto.std.js';
-import { getAttachmentsPath } from '../windows/main/attachments.preload.js';
-import { MediaTier } from '../types/AttachmentDownload.std.js';
-import { deriveAccessKeyFromProfileKey } from '../util/zkgroup.node.js';
+} from '../util/AttachmentCrypto.std.ts';
+import { getAttachmentsPath } from '../../app/attachments.node.ts';
+import { MediaTier } from '../types/AttachmentDownload.std.ts';
+import { deriveAccessKeyFromProfileKey } from '../util/zkgroup.node.ts';
+import { createName, getRelativePath } from '../util/attachmentPath.node.ts';
 
 const { emptyDir } = fsExtra;
 
@@ -67,6 +74,39 @@ const { isNumber } = lodash;
 
 const GHOST_KITTY_HASH =
   '7bc77f27d92d00b4a1d57c480ca86dacc43d57bc318339c92119d1fbf6b557a5';
+
+async function decryptAttachmentV2(
+  options: DecryptAttachmentOptionsType
+): Promise<DecryptedAttachmentV2> {
+  const logId = `decryptAttachmentV2(${options.idForLogging})`;
+
+  // Create random output file
+  const relativeTargetPath = getRelativePath(createName());
+  const absoluteTargetPath =
+    options.getAbsoluteAttachmentPath(relativeTargetPath);
+
+  let writeFd;
+  try {
+    try {
+      await fsExtra.ensureFile(absoluteTargetPath);
+      writeFd = await open(absoluteTargetPath, 'w');
+    } catch (cause) {
+      throw new Error(`${logId}: Failed to create write path`, { cause });
+    }
+
+    const result = await decryptAttachmentV2ToSink(
+      options,
+      writeFd.createWriteStream()
+    );
+
+    return {
+      ...result,
+      path: relativeTargetPath,
+    };
+  } finally {
+    await writeFd?.close();
+  }
+}
 
 describe('Crypto', () => {
   describe('encrypting and decrypting profile data', () => {
@@ -305,7 +345,8 @@ describe('Crypto', () => {
       const key = getRandomBytes(32);
 
       const encrypted = encryptSymmetric(key, plaintext);
-      encrypted[2] += 2;
+      // oxlint-disable-next-line typescript/no-non-null-assertion
+      encrypted[2]! += 2;
 
       try {
         decryptSymmetric(key, encrypted);
@@ -326,7 +367,8 @@ describe('Crypto', () => {
       const key = getRandomBytes(32);
 
       const encrypted = encryptSymmetric(key, plaintext);
-      encrypted[encrypted.length - 3] += 2;
+      // oxlint-disable-next-line typescript/no-non-null-assertion
+      encrypted[encrypted.length - 3]! += 2;
 
       try {
         decryptSymmetric(key, encrypted);
@@ -347,7 +389,8 @@ describe('Crypto', () => {
       const key = getRandomBytes(32);
 
       const encrypted = encryptSymmetric(key, plaintext);
-      encrypted[35] += 9;
+      // oxlint-disable-next-line typescript/no-non-null-assertion
+      encrypted[35]! += 9;
 
       try {
         decryptSymmetric(key, encrypted);
@@ -577,7 +620,9 @@ describe('Crypto', () => {
     let tempDir: string;
 
     beforeEach(async () => {
-      tempDir = mkdtempSync(join(tmpdir(), 'Signal'));
+      tempDir = mkdtempSync(
+        join(window.SignalContext.config.tempPath, 'Signal')
+      );
     });
     afterEach(async () => {
       await fsExtra.remove(tempDir);
@@ -654,7 +699,10 @@ describe('Crypto', () => {
         const keys = generateAttachmentKeys();
         const encryptedAttachment = await encryptAttachmentV2ToDisk({
           keys,
-          plaintext: { data: FILE_CONTENTS },
+          plaintext: {
+            stream: Readable.from([FILE_CONTENTS]),
+            size: FILE_CONTENTS.byteLength,
+          },
           getAbsoluteAttachmentPath,
           needIncrementalMac: true,
         });
@@ -686,7 +734,10 @@ describe('Crypto', () => {
         const keys = generateAttachmentKeys();
         const encryptedAttachment = await encryptAttachmentV2ToDisk({
           keys,
-          plaintext: { data: FILE_CONTENTS },
+          plaintext: {
+            stream: Readable.from([FILE_CONTENTS]),
+            size: FILE_CONTENTS.byteLength,
+          },
           getAbsoluteAttachmentPath,
           needIncrementalMac: true,
         });
@@ -725,9 +776,9 @@ describe('Crypto', () => {
         overrideSize,
       }: {
         path?: string;
-        data: Uint8Array;
-        plaintextHash?: Uint8Array;
-        encryptionKeys?: Uint8Array;
+        data: Uint8Array<ArrayBuffer>;
+        plaintextHash?: Uint8Array<ArrayBuffer>;
+        encryptionKeys?: Uint8Array<ArrayBuffer>;
         modifyIncrementalMac?: boolean;
         overrideSize?: number;
       }): Promise<DecryptedAttachmentV2> {
@@ -738,7 +789,12 @@ describe('Crypto', () => {
         try {
           const encryptedAttachment = await encryptAttachmentV2ToDisk({
             keys,
-            plaintext: path ? { absolutePath: path } : { data },
+            plaintext: path
+              ? {
+                  stream: createReadStream(path),
+                  size: (await stat(path)).size,
+                }
+              : { stream: Readable.from([data]), size: data.byteLength },
             getAbsoluteAttachmentPath,
             needIncrementalMac: true,
           });
@@ -751,7 +807,8 @@ describe('Crypto', () => {
             isNumber(macLength) &&
             encryptedAttachment.incrementalMac
           ) {
-            encryptedAttachment.incrementalMac[macLength / 2] += 1;
+            // oxlint-disable-next-line typescript/no-non-null-assertion
+            encryptedAttachment.incrementalMac[macLength / 2]! += 1;
           }
 
           // Decrypt it via plaintextHash first
@@ -903,7 +960,7 @@ describe('Crypto', () => {
       try {
         const encryptedAttachment = await encryptAttachmentV2ToDisk({
           keys,
-          plaintext: { absolutePath: FILE_PATH },
+          plaintext: { stream: createReadStream(FILE_PATH) },
           getAbsoluteAttachmentPath,
           needIncrementalMac: false,
         });
@@ -956,7 +1013,7 @@ describe('Crypto', () => {
 
         const encryptedAttachmentV2 = await encryptAttachmentV2ToDisk({
           keys,
-          plaintext: { absolutePath: FILE_PATH },
+          plaintext: { stream: createReadStream(FILE_PATH) },
           _testOnlyDangerousIv: dangerousTestOnlyIv,
           getAbsoluteAttachmentPath,
           needIncrementalMac: false,
@@ -982,8 +1039,8 @@ describe('Crypto', () => {
         outerKeys,
       }: {
         plaintextAbsolutePath: string;
-        innerKeys: Uint8Array;
-        outerKeys: Uint8Array;
+        innerKeys: Uint8Array<ArrayBuffer>;
+        outerKeys: Uint8Array<ArrayBuffer>;
       }) {
         let innerCiphertextPath;
         let outerCiphertextPath;
@@ -991,7 +1048,10 @@ describe('Crypto', () => {
         try {
           innerEncryptedAttachment = await encryptAttachmentV2ToDisk({
             keys: innerKeys,
-            plaintext: { absolutePath: plaintextAbsolutePath },
+            plaintext: {
+              stream: createReadStream(plaintextAbsolutePath),
+              size: (await stat(plaintextAbsolutePath)).size,
+            },
             getAbsoluteAttachmentPath,
             needIncrementalMac: true,
           });
@@ -1001,7 +1061,7 @@ describe('Crypto', () => {
 
           const outerEncryptedAttachment = await encryptAttachmentV2ToDisk({
             keys: outerKeys,
-            plaintext: { absolutePath: innerCiphertextPath },
+            plaintext: { stream: createReadStream(innerCiphertextPath) },
             // We (and the server!) don't pad the second layer
             _testOnlyDangerousSkipPadding: true,
             getAbsoluteAttachmentPath,
@@ -1188,8 +1248,8 @@ describe('Crypto', () => {
         getRandomBytes(32),
         getRandomBytes(16)
       );
-      const encrypted = cipher.update(Buffer.alloc(length));
-      return Buffer.concat([encrypted, cipher.final()]);
+      const encrypted = cipher.update(new Uint8Array(length));
+      return Bytes.concatenate([encrypted, cipher.final()]);
     }
     it('calculates cipherTextLength correctly', () => {
       for (let i = 0; i < 128; i += 1) {

@@ -3,7 +3,7 @@
 
 // SPP messages on a pipe, framed like LSP: `Content-Length` and JSON.
 
-import type { JsonValue } from './SPPDispatcher.main.js';
+import type { JsonValue } from './SPPDispatcher.main.ts';
 
 export type JsonObject = { [key: string]: JsonValue };
 
@@ -11,7 +11,7 @@ const HEADER_END = '\r\n\r\n';
 const MAX_HEADER_BYTES = 1024;
 const MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
 
-export function encodeFrame(message: unknown): Buffer {
+export function encodeFrame(message: unknown): Buffer<ArrayBuffer> {
   const body = Buffer.from(JSON.stringify(message));
   return Buffer.concat([
     Buffer.from(`Content-Length: ${body.length}${HEADER_END}`),
@@ -20,8 +20,10 @@ export function encodeFrame(message: unknown): Buffer {
 }
 
 /** Returns a function that takes bytes and yields complete messages. */
-export function createFrameDecoder(): (chunk: Uint8Array) => Array<JsonObject> {
-  let chunks: Array<Uint8Array> = [];
+export function createFrameDecoder(): (
+  chunk: Uint8Array<ArrayBuffer>
+) => Array<JsonObject> {
+  let chunks: Array<Uint8Array<ArrayBuffer>> = [];
   let size = 0;
   let needed = 0; // do not join the chunks of a large message again and again
   return chunk => {

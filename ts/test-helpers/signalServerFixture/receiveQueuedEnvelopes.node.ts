@@ -1,5 +1,6 @@
-// Copyright 2026 Rinq Contributors
+// Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
+// Copyright 2026 Rinq Contributors
 
 /**
  * MP-007 substrate slice S3 — authenticated message-receive
@@ -72,7 +73,7 @@
  * shell-state policy, no donor handler wiring — that is S4/S5.
  */
 
-import { SignalService as Proto } from '../../protobuf/index.std.js';
+import { SignalService as Proto } from '../../protobuf/index.std.ts';
 
 const DEFAULT_BUDGET_MS = 10_000;
 const DEFAULT_POLL_INTERVAL_MS = 50;
@@ -118,7 +119,7 @@ export type ReceivedEnvelope = Readonly<{
   /** Encrypted ciphertext bytes (the `CiphertextMessage`
    *  serialized form). Length matches S2's
    *  `sendCiphertextBytesLength` for the round trip. */
-  contentBytes: Uint8Array;
+  contentBytes: Uint8Array<ArrayBuffer>;
   /** Source service id (sender's ACI string) per
    *  `OutgoingMessageEntity.sourceUuid`. */
   sourceServiceId: string | null;
@@ -137,7 +138,7 @@ export type ReceivedEnvelope = Readonly<{
   urgent: boolean;
   /** Re-encoded canonical `Proto.Envelope` bytes — directly
    *  consumable by S1's `classifyEnvelopeBytes(body)`. */
-  envelopeBytes: Uint8Array;
+  envelopeBytes: Uint8Array<ArrayBuffer>;
 }>;
 
 export type ReceiveQueuedEnvelopesResult = Readonly<{
@@ -173,14 +174,18 @@ type RawOutgoingMessageEntityList = Readonly<{
   more?: boolean;
 }>;
 
-function decodeBase64(value: string | null | undefined): Uint8Array {
+function decodeBase64(
+  value: string | null | undefined
+): Uint8Array<ArrayBuffer> {
   if (value == null || value === '') {
     return new Uint8Array(0);
   }
   return new Uint8Array(Buffer.from(value, 'base64'));
 }
 
-function encodeEnvelope(entity: RawOutgoingMessageEntity): Uint8Array {
+function encodeEnvelope(
+  entity: RawOutgoingMessageEntity
+): Uint8Array<ArrayBuffer> {
   // Re-encode the JSON entity into a canonical Proto.Envelope. The
   // S1 ProfileDecryptContext.classifyEnvelopeBytes consumes the
   // resulting bytes as if they came off the production
@@ -213,7 +218,9 @@ function encodeEnvelope(entity: RawOutgoingMessageEntity): Uint8Array {
   });
 }
 
-function toReceivedEnvelope(entity: RawOutgoingMessageEntity): ReceivedEnvelope {
+function toReceivedEnvelope(
+  entity: RawOutgoingMessageEntity
+): ReceivedEnvelope {
   const contentBytes = decodeBase64(entity.content);
   return {
     serverGuid: entity.guid,

@@ -3,10 +3,10 @@
 
 import React, { useEffect, useState } from 'react';
 
-import { AxoButton } from '../axo/AxoButton.dom.js';
-import { AxoDialog } from '../axo/AxoDialog.dom.js';
-import { AxoSwitch } from '../axo/AxoSwitch.dom.js';
-import { tw } from '../axo/tw.dom.js';
+import { AxoButton } from '@signalapp/axo/AxoButton';
+import { AxoDialog } from '@signalapp/axo/AxoDialog';
+import { AxoSwitch } from '@signalapp/axo/AxoSwitch';
+import { tw } from '@signalapp/axo/tw';
 import {
   PluginConsentState,
   PluginNetworkScope,
@@ -15,14 +15,14 @@ import {
   type PluginCapability,
   type PluginConsent,
   type PluginPackageInfo,
-} from '../types/PluginSurface.std.js';
-import type { LocalizerType } from '../types/Util.std.js';
-import { drop } from '../util/drop.std.js';
-import { missingCaseError } from '../util/missingCaseError.std.js';
+} from '../types/PluginSurface.std.ts';
+import type { LocalizerType } from '../types/Util.std.ts';
+import { drop } from '../util/drop.std.ts';
+import { missingCaseError } from '../util/missingCaseError.std.ts';
 
 type CheckedPackage = Exclude<PluginPackageInfo, { state: 'blocked' }>;
 
-const NOTE = tw('type-body-small text-label-secondary');
+const NOTE = tw('type-body-small text-secondary');
 
 function getStateText(i18n: LocalizerType, item: PluginPackageInfo): string {
   switch (item.state) {
@@ -96,7 +96,7 @@ function Capability({
   const content = (
     <>
       <span dir="auto" className={tw('flex min-w-0 flex-1 flex-col')}>
-        <span className={tw('type-body-medium text-label-primary')}>
+        <span className={tw('type-body-medium text-primary')}>
           {network
             ? i18n('icu:PluginConsent__network', { address: network.address })
             : (description ?? name)}
@@ -171,7 +171,7 @@ function Review({
             <div
               data-testid="PluginConsent__key"
               className={tw(
-                'font-mono type-body-small wrap-break-word text-label-primary select-text'
+                'font-mono type-body-small wrap-break-word text-primary select-text'
               )}
             >
               {item.keyFingerprint}
@@ -180,14 +180,14 @@ function Review({
           {item.isOtherKey && (
             <div
               role="alert"
-              className={tw('type-body-medium text-color-label-destructive')}
+              className={tw('type-body-medium text-destructive')}
             >
               {i18n('icu:PluginConsent__other-key', { plugin: name })}
             </div>
           )}
           <div
             dir="auto"
-            className={tw('type-body-medium font-semibold text-label-primary')}
+            className={tw('type-body-medium font-semibold text-primary')}
           >
             {intro}
           </div>
@@ -216,7 +216,7 @@ function Review({
         {isAllowed ? (
           <>
             <AxoButton.Root
-              variant="destructive"
+              variant="strong-destructive"
               size="md"
               disabled={isBusy}
               onClick={() => onAnswer(false, [])}
@@ -224,7 +224,7 @@ function Review({
               {i18n('icu:PluginConsent__withdraw')}
             </AxoButton.Root>
             <AxoButton.Root
-              variant="primary"
+              variant="strong-primary"
               size="md"
               disabled={isBusy || !isChanged}
               onClick={allow}
@@ -237,14 +237,14 @@ function Review({
             {state === PluginConsentState.Waiting && (
               <>
                 <AxoButton.Root
-                  variant="borderless-secondary"
+                  variant="implied-secondary"
                   size="md"
                   onClick={onLater}
                 >
                   {i18n('icu:PluginConsent__later')}
                 </AxoButton.Root>
                 <AxoButton.Root
-                  variant="secondary"
+                  variant="strong-secondary"
                   size="md"
                   disabled={isBusy}
                   onClick={() => onAnswer(false, [])}
@@ -254,7 +254,7 @@ function Review({
               </>
             )}
             <AxoButton.Root
-              variant="primary"
+              variant="strong-primary"
               size="md"
               disabled={isBusy}
               onClick={allow}
@@ -350,7 +350,7 @@ export function PluginConsentDialog({
         {isFailed && (
           <div
             role="alert"
-            className={tw('px-6 type-body-medium text-color-label-destructive')}
+            className={tw('px-6 type-body-medium text-destructive')}
           >
             {i18n('icu:PluginConsent__failed')}
           </div>
@@ -382,7 +382,7 @@ export function PluginConsentDialog({
                   >
                     <span
                       className={tw(
-                        'type-body-medium wrap-break-word text-label-primary'
+                        'type-body-medium wrap-break-word text-primary'
                       )}
                     >
                       {item.name}
@@ -391,7 +391,7 @@ export function PluginConsentDialog({
                   </span>
                   {item.state !== 'blocked' && (
                     <AxoButton.Root
-                      variant="secondary"
+                      variant="strong-secondary"
                       size="sm"
                       onClick={() => setKey(item.key)}
                     >

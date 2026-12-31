@@ -1,5 +1,6 @@
-// Copyright 2026 Rinq Contributors
+// Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
+// Copyright 2026 Rinq Contributors
 
 /**
  * MP-007 S5.2 - companion to
@@ -24,14 +25,14 @@ import {
   signalEncrypt,
 } from '@signalapp/libsignal-client';
 
-import { SignalService as Proto } from '../../protobuf/index.std.js';
-import type { RegisteredPrimaryDevice } from './registerPrimaryDevice.node.js';
-import type { LinkedSecondaryRecord } from './sendDataMessageToSecondary.node.js';
+import { SignalService as Proto } from '../../protobuf/index.std.ts';
+import type { RegisteredPrimaryDevice } from './registerPrimaryDevice.node.ts';
+import type { LinkedSecondaryRecord } from './sendDataMessageToSecondary.node.ts';
 import {
   PrimaryIdentityKeyStore,
   PrimarySessionStore,
   padToBucket,
-} from './sendDataMessageToSecondary.node.js';
+} from './sendDataMessageToSecondary.node.ts';
 
 export type CallOfferKind = 'audio' | 'video';
 
@@ -59,8 +60,7 @@ export type SendCallMessageToSecondaryResult = Readonly<{
 
 function randomUint64(): bigint {
   const buf = crypto.randomBytes(8);
-  buf[0] &= 0x7f;
-  return buf.readBigUInt64BE(0);
+  return BigInt.asUintN(63, buf.readBigUInt64BE(0));
 }
 
 export async function sendCallMessageToSecondary(
@@ -94,11 +94,18 @@ export async function sendCallMessageToSecondary(
     options.secondary.aciLastResortKyberPreKey.publicKey,
     options.secondary.aciLastResortKyberPreKey.signature
   );
+  const primaryAddress = ProtocolAddress.new(options.primary.aci, 1);
   const secondaryAddress = ProtocolAddress.new(
     options.secondary.aci,
     options.secondary.deviceId
   );
-  await processPreKeyBundle(bundle, secondaryAddress, sessionStore, identityStore);
+  await processPreKeyBundle(
+    bundle,
+    secondaryAddress,
+    primaryAddress,
+    sessionStore,
+    identityStore
+  );
 
   const offerType =
     offerKind === 'video'
@@ -112,17 +119,7 @@ export async function sendCallMessageToSecondary(
           id: callId,
           type: offerType,
           opaque: new Uint8Array([
-            0x6f,
-            0x70,
-            0x61,
-            0x71,
-            0x75,
-            0x65,
-            0x2d,
-            0x6d,
-            0x70,
-            0x30,
-            0x30,
+            0x6f, 0x70, 0x61, 0x71, 0x75, 0x65, 0x2d, 0x6d, 0x70, 0x30, 0x30,
             0x37,
           ]),
         },
@@ -142,6 +139,7 @@ export async function sendCallMessageToSecondary(
   const ciphertextMessage = await signalEncrypt(
     paddedContent,
     secondaryAddress,
+    primaryAddress,
     sessionStore,
     identityStore
   );

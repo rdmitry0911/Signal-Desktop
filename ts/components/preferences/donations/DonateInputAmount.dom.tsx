@@ -1,14 +1,14 @@
 // Copyright 2025 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { FormEvent } from 'react';
-import React, { memo, useCallback, useEffect, useMemo, useRef } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { Formatter, FormatterToken } from '@signalapp/minimask';
-import { useInputMask } from '../../../hooks/useInputMask.dom.js';
-import type { CurrencyFormatResult } from '../../../util/currency.dom.js';
+import { useInputMask } from '../../../hooks/useInputMask.dom.tsx';
+import type { CurrencyFormatResult } from '../../../util/currency.dom.ts';
 import {
   getCurrencyFormat,
   ZERO_DECIMAL_CURRENCIES,
-} from '../../../util/currency.dom.js';
+} from '../../../util/currency.dom.ts';
 
 export type DonateInputAmountProps = Readonly<{
   className: string;
@@ -50,15 +50,17 @@ const getAmountFormatter = (
       const isCharDecimal = decimal && char === decimal;
       if (isCharDigit || isCharGroup || isCharDecimal) {
         if (isCharDecimal) {
-          // Prevent multiple decimal separators and decimals for zero decimal currencies
-          if (isDecimalPresent || isZeroDecimal) {
+          // Zero decimal currencies ignore everything after the decimal separator
+          if (isZeroDecimal) {
+            break;
+          }
+          if (isDecimalPresent) {
             continue;
-          } else {
-            isDecimalPresent = true;
-            // Force leading 0 for decimal-only values (for parseCurrencyString)
-            if (digitCount === 0) {
-              tokens.push({ char: '0', index, mask: false });
-            }
+          }
+          isDecimalPresent = true;
+          // Force leading 0 for decimal-only values (for parseCurrencyString)
+          if (digitCount === 0) {
+            tokens.push({ char: '0', index, mask: false });
           }
         }
 

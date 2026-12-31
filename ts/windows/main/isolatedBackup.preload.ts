@@ -4,34 +4,34 @@
 // The window of app/IsolatedBackupMode.main.ts: loads as much of the app as Signal's code
 // for backups needs, and never starts it.
 
-import './start.preload.js';
+import './start.preload.ts';
 
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ipcRenderer } from 'electron';
 import lodash from 'lodash';
 
-import { AttachmentDownloadManager } from '../../jobs/AttachmentDownloadManager.preload.js';
-import { createLogger } from '../../logging/log.std.js';
+import { AttachmentDownloadManager } from '../../jobs/AttachmentDownloadManager.preload.ts';
+import { createLogger } from '../../logging/log.std.ts';
 import {
   getParametersForRedux,
   loadAll,
-} from '../../services/allLoaders.preload.js';
-import { backupsService } from '../../services/backups/index.preload.js';
-import { describeEvents } from '../../services/mergeHistory.preload.js';
-import { MessageCache } from '../../services/MessageCache.preload.js';
-import { DataReader } from '../../sql/Client.preload.js';
-import { initializeRedux } from '../../state/initializeRedux.preload.js';
-import { getRandomBytes } from '../../Crypto.node.js';
-import { itemStorage } from '../../textsecure/Storage.preload.js';
-import { HISTORY_EVENTS_FILE } from '../../types/HistoryMerge.std.js';
-import * as Errors from '../../types/errors.std.js';
+} from '../../services/allLoaders.preload.ts';
+import { backupsService } from '../../services/backups/index.preload.ts';
+import { describeEvents } from '../../services/mergeHistory.preload.ts';
+import { MessageCache } from '../../services/MessageCache.preload.ts';
+import { DataReader, DataWriter } from '../../sql/Client.dom.ts';
+import { initializeRedux } from '../../state/initializeRedux.preload.ts';
+import { getRandomBytes } from '../../Crypto.node.ts';
+import { itemStorage } from '../../textsecure/Storage.dom.ts';
+import { HISTORY_EVENTS_FILE } from '../../types/HistoryMerge.std.ts';
+import * as Errors from '../../types/errors.std.ts';
 import type {
   BackupAccount,
   IsolatedBackupJob,
   IsolatedBackupMessage,
-} from '../../types/IsolatedBackup.std.js';
-import { initializeMessageCounter } from '../../util/incrementMessageCounter.preload.js';
+} from '../../types/IsolatedBackup.std.ts';
+import { initializeMessageCounter } from '../../util/incrementMessageCounter.dom.ts';
 
 const { throttle } = lodash;
 
@@ -57,7 +57,7 @@ async function prepare(): Promise<void> {
   } as unknown as typeof window.Events;
   MessageCache.install();
   await initializeMessageCounter();
-  await itemStorage.fetch();
+  await itemStorage.fetch({ DataReader, DataWriter });
 }
 
 async function exportBackup(directory: string): Promise<void> {
@@ -86,12 +86,15 @@ async function importBackup({
   await itemStorage.put('backupMediaRootKey', getRandomBytes(32));
   for (const [name, value] of Object.entries(account)) {
     // eslint-disable-next-line no-await-in-loop
-    await itemStorage.put(name as keyof BackupAccount, value as never);
+    await itemStorage.put(name as keyof BackupAccount, value);
   }
   await window.ConversationController.getOrCreateAndWait(
     itemStorage.user.getCheckedAci(),
     'private',
-    { e164: itemStorage.user.getNumber(), pni: itemStorage.user.getPni() }
+    {
+      e164: itemStorage.user.getOptionalNumber(),
+      pni: itemStorage.user.getOptionalPni(),
+    }
   );
   await backupsService.importLocalBackupInto(snapshotDir, (done, total) =>
     sendProgress((done / total) * MESSAGES_SHARE, 1)

@@ -1,24 +1,24 @@
 // Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import React, { memo, useCallback, useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useState, type JSX } from 'react';
 import { useSelector } from 'react-redux';
 
-import { AxoButton } from '../../axo/AxoButton.dom.js';
-import { AxoIconButton } from '../../axo/AxoIconButton.dom.js';
-import { tw } from '../../axo/tw.dom.js';
-import { NavTabsToggle } from '../../components/NavTabs.dom.js';
-import { PluginPanel } from '../../components/PluginPanel.dom.js';
+import { AxoButton } from '@signalapp/axo/AxoButton';
+import { AxoIconButton } from '@signalapp/axo/AxoIconButton';
+import { tw } from '@signalapp/axo/tw';
+import { NavTabsToggle } from '../../components/NavTabs.dom.tsx';
+import { PluginPanel } from '../../components/PluginPanel.dom.tsx';
 import {
   PluginSlot,
   type PluginSurface,
   type PluginUiParams,
-} from '../../types/PluginSurface.std.js';
-import { drop } from '../../util/drop.std.js';
-import { useItemsActions } from '../ducks/items.preload.js';
-import { getNavTabsCollapsed } from '../selectors/items.dom.js';
-import { getIntl } from '../selectors/user.std.js';
-import { showPlugins, usePluginPackages } from './PluginConsent.dom.js';
+} from '../../types/PluginSurface.std.ts';
+import { drop } from '../../util/drop.std.ts';
+import { useItemsActions } from '../ducks/items.preload.ts';
+import { getNavTabsCollapsed } from '../selectors/items.dom.ts';
+import { getIntl } from '../selectors/user.std.ts';
+import { showPlugins, usePluginPackages } from './PluginConsent.dom.tsx';
 
 /** Surfaces of the running plugins for one slot; empty without plugins. */
 export function usePluginSurfaces(
@@ -74,7 +74,7 @@ export function SmartPluginPanels({
   surfaces,
 }: {
   surfaces: ReadonlyArray<PluginSurface>;
-}): React.JSX.Element {
+}): JSX.Element {
   return (
     <>
       {surfaces.map(({ pluginId, slot }) => (
@@ -101,7 +101,7 @@ export const SmartPluginTab = memo(function SmartPluginTab({
             hasFailedStorySends={false}
             hasPendingUpdate={false}
             navTabsCollapsed={navTabsCollapsed}
-            otherTabsUnreadStats={null}
+            otherTabsUnreadCount={0}
             onToggleNavTabsCollapse={toggleNavTabsCollapse}
           />
         </div>
@@ -135,29 +135,29 @@ export const SmartPluginLauncher = memo(function SmartPluginLauncher() {
   return (
     <div
       className={tw(
-        'fixed start-6 bottom-6 z-10 flex max-h-3/4 max-w-160 flex-col items-start gap-2'
+        'fixed inset-s-6 bottom-6 z-10 flex max-h-3/4 max-w-160 flex-col items-start gap-2'
       )}
     >
       {open && (
         <div
           key={openId}
           className={tw(
-            'flex min-h-0 min-w-100 flex-col rounded-2xl border border-border-primary bg-background-primary'
+            'flex min-h-0 min-w-100 flex-col rounded-2xl border border-primary bg-surface-primary'
           )}
         >
           <div
             className={tw(
-              'flex shrink-0 items-center justify-between gap-4 border-b border-border-secondary py-3 ps-6 pe-3'
+              'flex shrink-0 items-center justify-between gap-4 border-b border-secondary py-3 ps-6 pe-3'
             )}
           >
             <span
               dir="auto"
-              className={tw('truncate type-title-small text-label-primary')}
+              className={tw('truncate type-title-small text-primary')}
             >
               {open.title}
             </span>
             <AxoIconButton.Root
-              variant="secondary"
+              variant="strong-secondary"
               size="md"
               symbol="x"
               label={i18n('icu:close')}
@@ -173,7 +173,7 @@ export const SmartPluginLauncher = memo(function SmartPluginLauncher() {
         {surfaces.map(({ pluginId, title }) => (
           <AxoButton.Root
             key={pluginId}
-            variant="secondary"
+            variant="strong-secondary"
             size="md"
             onClick={() => setOpenId(id => (id === pluginId ? null : pluginId))}
           >
@@ -181,7 +181,7 @@ export const SmartPluginLauncher = memo(function SmartPluginLauncher() {
           </AxoButton.Root>
         ))}
         <AxoButton.Root
-          variant="borderless-secondary"
+          variant="implied-secondary"
           size="md"
           onClick={showPlugins}
         >

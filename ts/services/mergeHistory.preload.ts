@@ -8,22 +8,23 @@ import { join } from 'node:path';
 
 import lodash from 'lodash';
 
-import { createLogger } from '../logging/log.std.js';
-import { DataReader, DataWriter } from '../sql/Client.preload.js';
-import { getSelectedConversationId } from '../state/selectors/nav.std.js';
-import { signalProtocolStore } from '../SignalProtocolStore.preload.js';
-import { itemStorage } from '../textsecure/Storage.preload.js';
+import { createLogger } from '../logging/log.std.ts';
+import { DataReader, DataWriter } from '../sql/Client.dom.ts';
+import { getSelectedConversationId } from '../state/selectors/nav.std.ts';
+import { signalProtocolStore } from '../SignalProtocolStore.preload.ts';
+import { itemStorage } from '../textsecure/Storage.dom.ts';
 import type {
   HistoryEvent,
   HistoryEvents,
   MergedHistory,
-} from '../types/HistoryMerge.std.js';
-import type { ServiceIdString } from '../types/ServiceId.std.js';
-import * as Errors from '../types/errors.std.js';
-import { strictAssert } from '../util/assert.std.js';
-import { BackupExportStream } from './backups/export.preload.js';
-import type { OnProgressCallback } from './backups/types.std.js';
-import { update as updateExpiringMessages } from './expiringMessagesDeletion.preload.js';
+} from '../types/HistoryMerge.std.ts';
+import type { AciString } from '../types/ServiceId.std.ts';
+import * as Errors from '../types/errors.std.ts';
+import { strictAssert } from '../util/assert.std.ts';
+import { BackupExportStream } from './backups/export.preload.ts';
+import { getBackupContentPolicy } from './backups/policy.std.ts';
+import type { OnProgressCallback } from './backups/types.std.ts';
+import { update as updateExpiringMessages } from './expiringMessagesDeletion.preload.ts';
 
 const { chunk } = lodash;
 
@@ -35,14 +36,13 @@ const CHUNK_SIZE = 500;
 export async function describeEvents(
   messageIds: ReadonlyArray<string>
 ): Promise<HistoryEvents> {
-  const exporter = new BackupExportStream({
-    type: 'local-encrypted',
-    abortSignal: new AbortController().signal,
-  });
+  const exporter = new BackupExportStream(
+    getBackupContentPolicy({ type: 'local-encrypted' })
+  );
   const aboutMe = {
     aci: itemStorage.user.getCheckedAci(),
-    pni: itemStorage.user.getPni(),
-    e164: itemStorage.user.getNumber(),
+    pni: itemStorage.user.getOptionalPni(),
+    e164: itemStorage.user.getOptionalNumber(),
   };
   const events: Record<string, HistoryEvent | null> = {};
   for (const ids of chunk(messageIds, CHUNK_SIZE)) {
@@ -77,9 +77,11 @@ async function refresh(merged: MergedHistory): Promise<void> {
   const { numbers, serviceIds, groupIds } = merged.blocked;
   const { blocked } = itemStorage;
   await Promise.all([
-    ...numbers.map(it => blocked.addBlockedNumber(it)),
-    ...serviceIds.map(it => blocked.addBlockedServiceId(it as ServiceIdString)),
-    ...groupIds.map(it => blocked.addBlockedGroup(it)),
+    ...numbers.map(it => blocked.addBlockedNumber(it.e164, it.blockedAt)),
+    ...serviceIds.map(it =>
+      blocked.addBlockedServiceId(it.serviceId as AciString, it.blockedAt)
+    ),
+    ...groupIds.map(it => blocked.addBlockedGroup(it.groupId, it.blockedAt)),
   ]);
   // Somebody new could have written meanwhile.
   await ConversationController.checkForConflicts();

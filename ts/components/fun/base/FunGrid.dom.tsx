@@ -1,11 +1,12 @@
 // Copyright 2025 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
-import type { CSSProperties, ReactNode } from 'react';
-import React from 'react';
-import { FocusScope } from 'react-aria';
+import type { CSSProperties, ReactNode, JSX, Ref } from 'react';
 import classNames from 'classnames';
-import { Button, Dialog, Header, Popover } from 'react-aria-components';
-import { FunScrollerSection } from './FunScroller.dom.js';
+import { Popover } from 'radix-ui';
+import { forwardExtraPropsForRadix } from '@signalapp/axo/props';
+import { tw } from '@signalapp/axo/tw';
+import { AxoLayer } from '@signalapp/axo/AxoLayer';
+import { FunScrollerSection } from './FunScroller.dom.tsx';
 
 /**
  * Grid Container
@@ -19,25 +20,21 @@ export type FunGridContainerProps = Readonly<{
   children: ReactNode;
 }>;
 
-export function FunGridContainer(
-  props: FunGridContainerProps
-): React.JSX.Element {
+export function FunGridContainer(props: FunGridContainerProps): JSX.Element {
   return (
-    <FocusScope restoreFocus>
-      <div
-        className="FunGrid__Container"
-        style={
-          {
-            '--fun-grid-container-total-size': `${props.totalSize}px`,
-            '--fun-grid-container-column-count': props.columnCount,
-            '--fun-grid-container-cell-width': `${props.cellWidth}px`,
-            '--fun-grid-container-cell-height': `${props.cellHeight}px`,
-          } as CSSProperties
-        }
-      >
-        {props.children}
-      </div>
-    </FocusScope>
+    <div
+      className="FunGrid__Container"
+      style={
+        {
+          '--fun-grid-container-total-size': `${props.totalSize}px`,
+          '--fun-grid-container-column-count': props.columnCount,
+          '--fun-grid-container-cell-width': `${props.cellWidth}px`,
+          '--fun-grid-container-cell-height': `${props.cellHeight}px`,
+        } as CSSProperties
+      }
+    >
+      {props.children}
+    </div>
   );
 }
 
@@ -54,7 +51,7 @@ export type FunGridScrollerSectionProps = Readonly<{
 
 export function FunGridScrollerSection(
   props: FunGridScrollerSectionProps
-): React.JSX.Element {
+): JSX.Element {
   return (
     <FunScrollerSection
       id={props.id}
@@ -82,7 +79,7 @@ export type FunGridHeaderProps = Readonly<{
   children: ReactNode;
 }>;
 
-export function FunGridHeader(props: FunGridHeaderProps): React.JSX.Element {
+export function FunGridHeader(props: FunGridHeaderProps): JSX.Element {
   return (
     <h3
       id={props.id}
@@ -107,9 +104,7 @@ export type FunGridHeaderTextProps = Readonly<{
   children: ReactNode;
 }>;
 
-export function FunGridHeaderText(
-  props: FunGridHeaderTextProps
-): React.JSX.Element {
+export function FunGridHeaderText(props: FunGridHeaderTextProps): JSX.Element {
   return <span className="FunGrid__HeaderText">{props.children}</span>;
 }
 
@@ -118,23 +113,25 @@ export function FunGridHeaderText(
  */
 
 export type FunGridHeaderButtonProps = Readonly<{
+  ref?: Ref<HTMLButtonElement>;
   label: string;
-  onPress?: () => void;
   children: ReactNode;
 }>;
 
 export function FunGridHeaderButton(
   props: FunGridHeaderButtonProps
-): React.JSX.Element {
+): JSX.Element {
+  const { ref, label, children, ...rest } = props;
   return (
-    <Button
+    <button
+      ref={ref}
       type="button"
-      aria-label={props.label}
+      aria-label={label}
       className="FunGrid__HeaderButton"
-      onPress={props.onPress}
+      {...forwardExtraPropsForRadix(rest)}
     >
-      {props.children}
-    </Button>
+      {children}
+    </button>
   );
 }
 
@@ -146,9 +143,7 @@ export type FunGridHeaderIconProps = Readonly<{
   iconClassName: `FunGrid__HeaderIcon--${string}`;
 }>;
 
-export function FunGridHeaderIcon(
-  props: FunGridHeaderIconProps
-): React.JSX.Element {
+export function FunGridHeaderIcon(props: FunGridHeaderIconProps): JSX.Element {
   return (
     <div className={classNames('FunGrid__HeaderIcon', props.iconClassName)} />
   );
@@ -162,18 +157,24 @@ export type FunGridHeaderPopoverProps = Readonly<{
   children: ReactNode;
 }>;
 
+/** Must be rendered inside a `Popover.Root` */
 export function FunGridHeaderPopover(
   props: FunGridHeaderPopoverProps
-): React.JSX.Element {
+): JSX.Element {
   return (
-    <Popover
-      data-fun-overlay
-      className="FunGrid__HeaderPopover"
-      placement="bottom end"
-      offset={6}
-    >
-      <Dialog className="FunGrid__HeaderPopoverDialog">{props.children}</Dialog>
-    </Popover>
+    <Popover.Portal>
+      <AxoLayer>
+        <Popover.Content
+          className={tw('legacy-z-index-above-popup')}
+          side="bottom"
+          align="end"
+          sideOffset={6}
+          collisionPadding={12}
+        >
+          <div className="FunGrid__HeaderPopoverDialog">{props.children}</div>
+        </Popover.Content>
+      </AxoLayer>
+    </Popover.Portal>
   );
 }
 
@@ -183,9 +184,9 @@ export type FunGridHeaderPopoverTextProps = Readonly<{
 
 export function FunGridHeaderPopoverHeader(
   props: FunGridHeaderPopoverTextProps
-): React.JSX.Element {
+): JSX.Element {
   return (
-    <Header className="FunGrid__HeaderPopoverHeader">{props.children}</Header>
+    <header className="FunGrid__HeaderPopoverHeader">{props.children}</header>
   );
 }
 
@@ -202,9 +203,7 @@ export type FunGridRowGroupProps = Readonly<{
   children: ReactNode;
 }>;
 
-export function FunGridRowGroup(
-  props: FunGridRowGroupProps
-): React.JSX.Element {
+export function FunGridRowGroup(props: FunGridRowGroupProps): JSX.Element {
   return (
     <div
       role="grid"
@@ -233,7 +232,7 @@ export type FunGridRowProps = Readonly<{
   children: ReactNode;
 }>;
 
-export function FunGridRow(props: FunGridRowProps): React.JSX.Element {
+export function FunGridRow(props: FunGridRowProps): JSX.Element {
   return (
     <div
       role="row"
@@ -261,7 +260,7 @@ export type FunGridCellProps = Readonly<{
   children: ReactNode;
 }>;
 
-export function FunGridCell(props: FunGridCellProps): React.JSX.Element {
+export function FunGridCell(props: FunGridCellProps): JSX.Element {
   return (
     <div
       data-key={props['data-key']}

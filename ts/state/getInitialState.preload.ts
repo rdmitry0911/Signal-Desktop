@@ -1,82 +1,81 @@
 // Copyright 2022 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { getEmptyState as accountsEmptyState } from './ducks/accounts.preload.js';
-import { getEmptyState as appEmptyState } from './ducks/app.preload.js';
-import { getEmptyState as audioPlayerEmptyState } from './ducks/audioPlayer.preload.js';
-import { getEmptyState as audioRecorderEmptyState } from './ducks/audioRecorder.preload.js';
-import { getEmptyState as backupsEmptyState } from './ducks/backups.preload.js';
-import { getEmptyState as badgesEmptyState } from './ducks/badges.preload.js';
-import { getEmptyState as callHistoryEmptyState } from './ducks/callHistory.preload.js';
-import { getEmptyState as callingEmptyState } from './ducks/calling.preload.js';
+import { getEmptyState as appEmptyState } from './ducks/app.preload.ts';
+import { getEmptyState as audioPlayerEmptyState } from './ducks/audioPlayer.preload.ts';
+import { getEmptyState as audioRecorderEmptyState } from './ducks/audioRecorder.preload.ts';
+import { getEmptyState as backupsEmptyState } from './ducks/backups.preload.ts';
+import { getEmptyState as badgesEmptyState } from './ducks/badges.preload.ts';
+import { getEmptyState as callHistoryEmptyState } from './ducks/callHistory.preload.ts';
+import { getEmptyState as callingEmptyState } from './ducks/calling.preload.ts';
+import { getEmptyState as accountEmptyState } from './ducks/account.dom.ts';
+import { getEmptyState as chatColorsEmptyState } from './ducks/chatColors.preload.ts';
 import {
   getEmptyState as chatFoldersEmptyState,
   getInitialChatFoldersState,
-} from './ducks/chatFolders.preload.js';
-import { getEmptyState as composerEmptyState } from './ducks/composer.preload.js';
-import { getEmptyState as conversationsEmptyState } from './ducks/conversations.preload.js';
-import { getEmptyState as crashReportsEmptyState } from './ducks/crashReports.preload.js';
-import { getEmptyState as donationsEmptyState } from './ducks/donations.preload.js';
-import { getEmptyState as emojiEmptyState } from './ducks/emojis.preload.js';
-import { getEmptyState as expirationEmptyState } from './ducks/expiration.std.js';
-import { getEmptyState as gifsEmptyState } from './ducks/gifs.preload.js';
-import { getEmptyState as globalModalsEmptyState } from './ducks/globalModals.preload.js';
-import { getEmptyState as inboxEmptyState } from './ducks/inbox.std.js';
-import { getEmptyState as installerEmptyState } from './ducks/installer.preload.js';
-import { getEmptyState as itemsEmptyState } from './ducks/items.preload.js';
-import { getEmptyState as lightboxEmptyState } from './ducks/lightbox.preload.js';
-import { getEmptyState as linkPreviewsEmptyState } from './ducks/linkPreviews.preload.js';
-import { getEmptyState as mediaGalleryEmptyState } from './ducks/mediaGallery.preload.js';
-import { getEmptyState as megaphonesEmptyState } from './ducks/megaphones.preload.js';
-import { getEmptyState as navEmptyState } from './ducks/nav.std.js';
-import { getEmptyState as networkEmptyState } from './ducks/network.dom.js';
-import { getEmptyState as notificationProfilesEmptyState } from './ducks/notificationProfiles.preload.js';
-import { getEmptyState as preferredReactionsEmptyState } from './ducks/preferredReactions.preload.js';
-import { getEmptyState as safetyNumberEmptyState } from './ducks/safetyNumber.preload.js';
-import { getEmptyState as searchEmptyState } from './ducks/search.preload.js';
-import { getEmptyState as stickersEmptyState } from './ducks/stickers.preload.js';
-import { getEmptyState as storiesEmptyState } from './ducks/stories.preload.js';
-import { getEmptyState as storyDistributionListsEmptyState } from './ducks/storyDistributionLists.preload.js';
-import { getEmptyState as toastEmptyState } from './ducks/toast.preload.js';
-import { getEmptyState as updatesEmptyState } from './ducks/updates.preload.js';
-import { getEmptyState as userEmptyState } from './ducks/user.preload.js';
-import { getEmptyState as usernameEmptyState } from './ducks/username.preload.js';
+} from './ducks/chatFolders.preload.ts';
+import { getEmptyState as composerEmptyState } from './ducks/composer.preload.ts';
+import { getEmptyState as conversationsEmptyState } from './ducks/conversations.preload.ts';
+import { getEmptyState as crashReportsEmptyState } from './ducks/crashReports.dom.ts';
+import { getEmptyState as donationsEmptyState } from './ducks/donations.preload.ts';
+import { getEmptyState as emojiEmptyState } from './ducks/emojis.dom.ts';
+import { getEmptyState as expirationEmptyState } from './ducks/expiration.std.ts';
+import { getEmptyState as gifsEmptyState } from './ducks/gifs.dom.ts';
+import { getEmptyState as globalModalsEmptyState } from './ducks/globalModals.preload.ts';
+import { getEmptyState as inboxEmptyState } from './ducks/inbox.std.ts';
+import { getEmptyState as installerEmptyState } from './ducks/installer.preload.ts';
+import { getEmptyState as itemsEmptyState } from './ducks/items.preload.ts';
+import { getEmptyState as lightboxEmptyState } from './ducks/lightbox.preload.ts';
+import { getEmptyState as linkedDevicesEmptyState } from './ducks/linkedDevices.preload.ts';
+import { getEmptyState as linkPreviewsEmptyState } from './ducks/linkPreviews.preload.ts';
+import { getEmptyState as mediaGalleryEmptyState } from './ducks/mediaGallery.preload.ts';
+import { getEmptyState as megaphonesEmptyState } from './ducks/megaphones.dom.ts';
+import { getEmptyState as navEmptyState } from './ducks/nav.std.ts';
+import { getEmptyState as networkEmptyState } from './ducks/network.dom.ts';
+import { getEmptyState as notificationProfilesEmptyState } from './ducks/notificationProfiles.preload.ts';
+import { getEmptyState as preferredReactionsEmptyState } from './ducks/preferredReactions.dom.ts';
+import { getEmptyState as safetyNumberEmptyState } from './ducks/safetyNumber.preload.ts';
+import { getEmptyState as searchEmptyState } from './ducks/search.preload.ts';
+import { getEmptyState as standaloneInstallerEmptyState } from './ducks/standaloneInstaller.preload.ts';
+import { getEmptyState as stickersEmptyState } from './ducks/stickers.preload.ts';
+import { getEmptyState as storiesEmptyState } from './ducks/stories.preload.ts';
+import { getEmptyState as storyDistributionListsEmptyState } from './ducks/storyDistributionLists.preload.ts';
+import { getEmptyState as toastEmptyState } from './ducks/toast.dom.ts';
+import { getEmptyState as updatesEmptyState } from './ducks/updates.dom.ts';
+import { getEmptyState as userEmptyState } from './ducks/user.preload.ts';
+import { getEmptyState as usernameEmptyState } from './ducks/username.preload.ts';
 
-import OS from '../util/os/osMain.node.js';
-import { getInteractionMode } from '../services/InteractionMode.dom.js';
-import { makeLookup } from '../util/makeLookup.std.js';
-import {
-  ATTACHMENTS_PATH,
-  STICKERS_PATH,
-  TEMP_PATH,
-} from '../util/basePaths.preload.js';
+import OS from '../util/os/osPreload.dom.ts';
+import { makeLookup } from '../util/makeLookup.std.ts';
 
-import type { StateType } from './reducer.preload.js';
-import type { MainWindowStatsType } from '../windows/context.preload.js';
-import type { ConversationsStateType } from './ducks/conversations.preload.js';
-import type { MenuOptionsType } from '../types/menu.std.js';
+import type { StateType } from './reducer.preload.ts';
+import type { MainWindowStatsType } from '../windows/context.sandbox.ts';
+import type { ConversationsStateType } from './ducks/conversations.preload.ts';
+import type { MenuOptionsType } from '../types/menu.std.ts';
 import type {
   StoryDistributionListDataType,
   StoryDistributionListStateType,
-} from './ducks/storyDistributionLists.preload.js';
-import type { ThemeType } from '../types/Util.std.js';
-import type { UserStateType } from './ducks/user.preload.js';
-import type { ReduxInitData } from './initializeRedux.preload.js';
-import { itemStorage } from '../textsecure/Storage.preload.js';
+} from './ducks/storyDistributionLists.preload.ts';
+import type { ThemeType } from '../types/Util.std.ts';
+import type { UserStateType } from './ducks/user.preload.ts';
+import type { ReduxInitData } from './initializeRedux.preload.ts';
+import { itemStorage } from '../textsecure/Storage.dom.ts';
 
 export function getInitialState(
   {
     badgesState,
     callLinks,
     callHistory: calls,
-    callHistoryUnreadCount,
+    callHistoryUnreadCountsByConversationId,
+    account,
+    customChatColors,
     chatFolders,
     donations,
     gifs,
     mainWindowStats,
     menuOptions,
     notificationProfiles,
-    recentEmoji,
+    emojis,
     stickers,
     stories,
     storyDistributionLists,
@@ -94,15 +93,17 @@ export function getInitialState(
     callHistory: {
       ...callHistoryEmptyState(),
       callHistoryByCallId: makeLookup(calls, 'callId'),
-      unreadCount: callHistoryUnreadCount,
+      unreadCountsByConversationId: callHistoryUnreadCountsByConversationId,
     },
     calling: {
       ...callingEmptyState(),
       callLinks: makeLookup(callLinks, 'roomId'),
     },
+    account,
+    chatColors: { customChatColors },
     chatFolders: getInitialChatFoldersState(chatFolders),
     donations,
-    emojis: recentEmoji,
+    emojis,
     gifs,
     items,
     megaphones: megaphonesEmptyState(),
@@ -127,7 +128,7 @@ export function getInitialState(
   };
 }
 
-export function generateConversationsState(): ConversationsStateType {
+function generateConversationsState(): ConversationsStateType {
   const convoCollection = window.ConversationController.getAll();
   const formattedConversations = convoCollection.map(conversation =>
     conversation.format()
@@ -148,7 +149,6 @@ export function generateConversationsState(): ConversationsStateType {
 
 function getEmptyState(): StateType {
   return {
-    accounts: accountsEmptyState(),
     app: appEmptyState(),
     audioPlayer: audioPlayerEmptyState(),
     audioRecorder: audioRecorderEmptyState(),
@@ -156,6 +156,8 @@ function getEmptyState(): StateType {
     badges: badgesEmptyState(),
     callHistory: callHistoryEmptyState(),
     calling: callingEmptyState(),
+    account: accountEmptyState(),
+    chatColors: chatColorsEmptyState(),
     chatFolders: chatFoldersEmptyState(),
     composer: composerEmptyState(),
     conversations: generateConversationsState(),
@@ -169,6 +171,7 @@ function getEmptyState(): StateType {
     installer: installerEmptyState(),
     items: itemsEmptyState(),
     lightbox: lightboxEmptyState(),
+    linkedDevices: linkedDevicesEmptyState(),
     linkPreviews: linkPreviewsEmptyState(),
     mediaGallery: mediaGalleryEmptyState(),
     megaphones: megaphonesEmptyState(),
@@ -178,6 +181,7 @@ function getEmptyState(): StateType {
     preferredReactions: preferredReactionsEmptyState(),
     safetyNumber: safetyNumberEmptyState(),
     search: searchEmptyState(),
+    standaloneInstaller: standaloneInstallerEmptyState(),
     stickers: stickersEmptyState(),
     stories: storiesEmptyState(),
     storyDistributionLists: storyDistributionListsEmptyState(),
@@ -188,7 +192,7 @@ function getEmptyState(): StateType {
   };
 }
 
-export function generateStoryDistributionListState(
+function generateStoryDistributionListState(
   storyDistributionLists: ReadonlyArray<StoryDistributionListDataType>
 ): StoryDistributionListStateType {
   return {
@@ -197,7 +201,7 @@ export function generateStoryDistributionListState(
   };
 }
 
-export function generateUserState({
+function generateUserState({
   mainWindowStats,
   menuOptions,
   theme,
@@ -206,9 +210,9 @@ export function generateUserState({
   menuOptions: MenuOptionsType;
   theme: ThemeType;
 }): UserStateType {
-  const ourNumber = itemStorage.user.getNumber();
+  const ourNumber = itemStorage.user.getOptionalNumber();
   const ourAci = itemStorage.user.getAci();
-  const ourPni = itemStorage.user.getPni();
+  const ourPni = itemStorage.user.getOptionalPni();
   const ourConversationId =
     window.ConversationController.getOurConversationId();
   const ourDeviceId = itemStorage.user.getDeviceId();
@@ -225,9 +229,7 @@ export function generateUserState({
 
   return {
     ...userEmptyState(),
-    attachmentsPath: ATTACHMENTS_PATH,
     i18n: window.SignalContext.i18n,
-    interactionMode: getInteractionMode(),
     isMainWindowFullScreen: mainWindowStats.isFullScreen,
     isMainWindowMaximized: mainWindowStats.isMaximized,
     localeMessages: window.SignalContext.i18n.getLocaleMessages(),
@@ -240,8 +242,6 @@ export function generateUserState({
     ourPni,
     platform: window.platform,
     regionCode: itemStorage.get('regionCode'),
-    stickersPath: STICKERS_PATH,
-    tempPath: TEMP_PATH,
     theme,
     version: window.getVersion(),
   };

@@ -24,7 +24,7 @@
 
 import * as path from 'node:path';
 
-export interface RinqProfilePaths {
+export type RinqProfilePaths = {
   runtimeRoot: string;
   defaultProfilePath: string;
   profilesDir: string;
@@ -33,11 +33,12 @@ export interface RinqProfilePaths {
    *  for the Option β `RinqDonorAuditWriter` concrete resource. Pure path
    *  resolution — no multi-profile product policy. */
   donorRuntimeDir(profileId: string): string;
-}
+};
 
 export function resolveRinqProfilePaths(): RinqProfilePaths {
-  const root = process.env.RINQ_DESKTOP_RUNTIME_ROOT
-    ?? path.join(getUserDataDir(), 'multi-profile');
+  const root =
+    process.env.RINQ_DESKTOP_RUNTIME_ROOT ??
+    path.join(getUserDataDir(), 'multi-profile');
   const profilesDir = path.join(root, 'profiles');
   return {
     runtimeRoot: root,
@@ -56,7 +57,9 @@ function getUserDataDir(): string {
   // ~/.config/Signal-Desktop when not in an Electron process.
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const electron = require('electron') as { app?: { getPath?: (k: string) => string } };
+    const electron = require('electron') as {
+      app?: { getPath?: (k: string) => string };
+    };
     if (electron.app?.getPath) return electron.app.getPath('userData');
   } catch {
     // not in Electron context — fall through.

@@ -2,20 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import * as moment from 'moment';
-// @ts-expect-error -- no types
 import 'moment/min/locales.min.js';
 
-import { initialize as initializeLogging } from '../../logging/set_up_renderer_logging.preload.js';
-import { setup } from '../../signal.preload.js';
-import { addSensitivePath } from '../../util/privacy.node.js';
-import * as dns from '../../util/dns.node.js';
+import { initialize as initializeLogging } from '../../logging/set_up_renderer_logging.preload.ts';
+import { setup } from '../../signal.preload.ts';
+import { addSensitivePath } from '../../util/privacy.node.ts';
+import * as dns from '../../util/dns.node.ts';
 import {
   ATTACHMENTS_PATH,
   STICKERS_PATH,
   DRAFT_PATH,
-} from '../../util/basePaths.preload.js';
-import { SignalContext } from '../context.preload.js';
-import '../clipboard.dom.js';
+  TEMP_PATH,
+} from '../../util/basePaths.preload.ts';
 
 initializeLogging();
 
@@ -37,16 +35,21 @@ moment.locale(
   localeOverride != null ? [localeOverride] : preferredSystemLocales
 );
 
+const { homePath } = config;
+if (homePath !== '/' && homePath !== '\\') {
+  addSensitivePath(homePath);
+}
 addSensitivePath(ATTACHMENTS_PATH);
 addSensitivePath(STICKERS_PATH);
 addSensitivePath(DRAFT_PATH);
+addSensitivePath(TEMP_PATH);
 if (config.crashDumpsPath) {
   addSensitivePath(config.crashDumpsPath);
 }
 
-if (SignalContext.config.disableIPv6) {
+if (window.SignalContext.config.disableIPv6) {
   dns.setIPv6Enabled(false);
 }
-dns.setFallback(SignalContext.config.dnsFallback);
+dns.setFallback(window.SignalContext.config.dnsFallback);
 
 window.Signal = setup();

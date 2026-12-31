@@ -8,19 +8,19 @@
 import type { Call } from '@signalapp/ringrtc';
 import { CallEndReason, CallState } from '@signalapp/ringrtc';
 
-import * as Bytes from '../Bytes.std.js';
-import { createLogger } from '../logging/log.std.js';
-import * as Errors from '../types/errors.std.js';
+import * as Bytes from '../Bytes.std.ts';
+import { createLogger } from '../logging/log.std.ts';
+import * as Errors from '../types/errors.std.ts';
 import type {
   PluginCallEvent,
   PluginCallInfo,
   PluginWindowRequest,
   PluginWindowResult,
-} from '../types/PluginSurface.std.js';
-import { drop } from '../util/drop.std.js';
-import { isAciString } from '../util/isAciString.std.js';
-import { SECOND } from '../util/durations/index.std.js';
-import { showConfirmationDialog } from '../util/showConfirmationDialog.dom.js';
+} from '../types/PluginSurface.std.ts';
+import { drop } from '../util/drop.std.ts';
+import { isAciString } from '../util/isAciString.std.ts';
+import { SECOND } from '../util/durations/index.std.ts';
+import { showConfirmationDialog } from '../util/showConfirmationDialog.dom.tsx';
 
 const log = createLogger('pluginCalls');
 
@@ -33,7 +33,10 @@ const OPENING_BRACE = 0x7b;
 
 type Dialer = Readonly<{
   isBusy: () => boolean;
-  sendOpaque: (recipient: string, data: Uint8Array) => Promise<boolean>;
+  sendOpaque: (
+    recipient: string,
+    data: Uint8Array<ArrayBuffer>
+  ) => Promise<boolean>;
   startCall: (conversationId: string) => Promise<void>;
 }>;
 
@@ -63,7 +66,7 @@ class PluginCallTracker {
   /** Data for a plugin whose call has not come yet, by the id of the sender. */
   readonly #waiting = new Map<
     string,
-    { data: Uint8Array; receivedAt: number }
+    { data: Uint8Array<ArrayBuffer>; receivedAt: number }
   >();
   /** Calls with a plugin, by conversation. */
   #calls: ReadonlyMap<string, PluginCallInfo & { callId: string | null }> =
@@ -111,7 +114,7 @@ class PluginCallTracker {
   onOpaqueMessage(
     sender: string,
     conversationId: string,
-    data: Uint8Array | null | undefined
+    data: Uint8Array<ArrayBuffer> | null | undefined
   ): boolean {
     if (data?.at(0) !== OPENING_BRACE) {
       return false;
@@ -247,15 +250,12 @@ class PluginCallTracker {
     const target = [info.name, info.number].filter(Boolean).join(' · ');
     return new Promise(resolve => {
       showConfirmationDialog({
-        dialogName: 'PluginCall.start',
         title: i18n('icu:PluginCall__title', { target: target || contact }),
         description: i18n('icu:PluginCall__body', {
           plugin: info.pluginName,
           contact,
         }),
         okText: i18n('icu:PluginCall__confirm'),
-        noMouseClose: true,
-        onTopOfEverything: true,
         resolve: () => resolve(true),
         reject: () => resolve(false),
       });

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // We allow `any`s because it's arduous to set up "real" WebAPIs and storages.
-/* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { assert } from 'chai';
 import * as sinon from 'sinon';
@@ -13,29 +12,29 @@ import {
   ServerCertificate,
 } from '@signalapp/libsignal-client';
 
-import { explodePromise } from '../../util/explodePromise.std.js';
-import * as Bytes from '../../Bytes.std.js';
-import { SenderCertificateMode } from '../../textsecure/OutgoingMessage.preload.js';
+import { explodePromise } from '../../util/explodePromise.std.ts';
+import * as Bytes from '../../Bytes.std.ts';
+import { SenderCertificateMode } from '../../textsecure/OutgoingMessage.preload.ts';
 
 import {
   SENDER_CERTIFICATE_EXPIRATION_BUFFER,
   SenderCertificateService,
-} from '../../services/senderCertificate.preload.js';
-import { DAY } from '../../util/durations/constants.std.js';
+} from '../../services/senderCertificate.preload.ts';
+import { DAY } from '../../util/durations/constants.std.ts';
 
 describe('SenderCertificateService', () => {
   let fakeValidCertificate: SenderCertificate;
-  let fakeValidEncodedCertificate: Uint8Array;
+  let fakeValidEncodedCertificate: Uint8Array<ArrayBuffer>;
   let fakeValidCertificateExpiry: number;
+  // oxlint-disable-next-line typescript/no-explicit-any
   let fakeServer: any;
-  let fakeEvents: Pick<typeof window.Whisper.events, 'on' | 'off'>;
+  // oxlint-disable-next-line typescript/no-explicit-any
   let fakeStorage: any;
 
   function initializeTestService(): SenderCertificateService {
     const result = new SenderCertificateService();
     result.initialize({
       server: fakeServer,
-      events: fakeEvents,
       storage: fakeStorage,
     });
     return result;
@@ -69,11 +68,6 @@ describe('SenderCertificateService', () => {
         certificate: Bytes.toBase64(fakeValidEncodedCertificate),
       }),
     };
-
-    fakeEvents = {
-      on: sinon.stub(),
-      off: sinon.stub(),
-    } as unknown as typeof fakeEvents;
 
     fakeStorage = {
       get: sinon.stub(),
@@ -131,7 +125,7 @@ describe('SenderCertificateService', () => {
 
       sinon.assert.calledWithMatch(fakeStorage.put, 'senderCertificate', {
         expires: fakeValidCertificateExpiry,
-        serialized: Buffer.from(fakeValidEncodedCertificate),
+        serialized: fakeValidEncodedCertificate,
       });
 
       sinon.assert.calledWith(fakeServer.getSenderCertificate, false);
@@ -147,7 +141,7 @@ describe('SenderCertificateService', () => {
 
       sinon.assert.calledWithMatch(fakeStorage.put, 'senderCertificateNoE164', {
         expires: fakeValidCertificateExpiry,
-        serialized: Buffer.from(fakeValidEncodedCertificate),
+        serialized: fakeValidEncodedCertificate,
       });
 
       sinon.assert.calledWith(fakeServer.getSenderCertificate, true);
@@ -253,9 +247,10 @@ describe('SenderCertificateService', () => {
       let isOnline = false;
       let goOnline: (() => void) | undefined;
       fakeServer.isOnline = () => isOnline;
-      fakeEvents.on = ((_event: string, listener: () => void) => {
+      fakeServer.onOnline = (listener: () => void) => {
         goOnline = listener;
-      }) as typeof fakeEvents.on;
+        return () => undefined;
+      };
       const service = initializeTestService();
       const fetched = service.get(SenderCertificateMode.WithE164);
 

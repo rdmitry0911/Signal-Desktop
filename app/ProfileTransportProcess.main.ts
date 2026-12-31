@@ -11,26 +11,27 @@
 
 import type { Net } from '@signalapp/libsignal-client';
 
-import { type Environment, setEnvironment } from '../ts/environment.std.js';
+import { type Environment, setEnvironment } from '../ts/environment.std.ts';
 import {
   createLogger,
   setOnLogCallback,
   setPinoDestination,
-} from '../ts/logging/log.std.js';
-import * as Errors from '../ts/types/errors.std.js';
-import { drop } from '../ts/util/drop.std.js';
-import { resolveLibsignalNet } from '../ts/util/resolveLibsignalNet.node.js';
-import type { ProfileAccount } from './ProfileDecryptor.main.js';
+} from '../ts/logging/log.std.ts';
+import * as Errors from '../ts/types/errors.std.ts';
+import { drop } from '../ts/util/drop.std.ts';
+import { resolveLibsignalNet } from '../ts/util/resolveLibsignalNet.node.ts';
+import type { ProfileAccount } from './ProfileDecryptor.main.ts';
 import {
   ProfileTransport,
   type DrainOptions,
   type DrainResult,
   type WakeReason,
-} from './ProfileTransport.main.js';
+} from './ProfileTransport.main.ts';
 
 export type TransportSettings = Readonly<{
   appPath: string;
   appVersion: string;
+  cdn0Url: string;
   certificateAuthority: string;
   environment: Environment;
   isIpv6Disabled: boolean;
@@ -123,6 +124,7 @@ function start(settings: TransportSettings): void {
       transport = new ProfileTransport(profileId, {
         appPath: settings.appPath,
         appVersion: settings.appVersion,
+        cdn0Url: settings.cdn0Url,
         databaseKey,
         isPackaged: settings.isPackaged,
         net,

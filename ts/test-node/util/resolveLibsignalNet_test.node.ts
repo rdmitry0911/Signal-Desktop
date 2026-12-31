@@ -6,7 +6,7 @@ import { assert } from 'chai';
 import {
   getLibsignalServer,
   resolveLibsignalNet,
-} from '../../util/resolveLibsignalNet.node.js';
+} from '../../util/resolveLibsignalNet.node.ts';
 
 describe('resolveLibsignalNet', () => {
   const certificateAuthority = 'PEM';

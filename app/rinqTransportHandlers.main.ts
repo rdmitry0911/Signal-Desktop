@@ -7,21 +7,21 @@
 
 import { BrowserWindow, Notification } from 'electron';
 
-import type { MainSQL } from '../ts/sql/main.main.js';
-import { pluginCallSchema } from '../ts/types/PluginSurface.std.js';
+import type { MainSQL } from '../ts/sql/main.main.ts';
+import { pluginCallSchema } from '../ts/types/PluginSurface.std.ts';
 import {
   getProfileUserDataPath,
   isValidProfileId,
   profileExists,
-} from '../ts/util/rinqProfileSelection.node.js';
-import type { ProfileTransportHost } from './ProfileTransportHost.main.js';
+} from '../ts/util/rinqProfileSelection.node.ts';
+import type { ProfileTransportHost } from './ProfileTransportHost.main.ts';
 import {
   ERR_INTERNAL,
   ERR_INVALID_PARAMS,
   RpcError,
   type JsonValue,
   type SignalHandlerMap,
-} from './SPPDispatcher.main.js';
+} from './SPPDispatcher.main.ts';
 
 type JsonObject = { [key: string]: JsonValue };
 

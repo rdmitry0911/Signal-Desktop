@@ -1,11 +1,11 @@
 // Copyright 2021 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { ConversationAttributesType } from '../model-types.d.ts';
-import type { ConversationType } from '../state/ducks/conversations.preload.js';
-import * as Bytes from '../Bytes.std.js';
-import { createLogger } from '../logging/log.std.js';
-import { ID_V1_LENGTH, ID_LENGTH } from '../types/groups.std.js';
+import type { ConversationAttributesType } from '../model-types.std.ts';
+import type { ConversationType } from '../state/ducks/conversations.preload.ts';
+import { fromBase64 } from '../Bytes.std.ts';
+import { createLogger } from '../logging/log.std.ts';
+import { ID_V1_LENGTH, ID_LENGTH } from '../types/groups.std.ts';
 
 const log = createLogger('whatTypeOfConversation');
 
@@ -55,8 +55,7 @@ export function isGroupV1(
     return false;
   }
 
-  const buffer = Bytes.fromBinary(groupId);
-  return buffer.byteLength === ID_V1_LENGTH;
+  return groupId.length === ID_V1_LENGTH;
 }
 
 export function isGroupV2(
@@ -71,9 +70,7 @@ export function isGroupV2(
   }
 
   try {
-    return (
-      groupVersion === 2 && Bytes.fromBase64(groupId).byteLength === ID_LENGTH
-    );
+    return groupVersion === 2 && fromBase64(groupId).byteLength === ID_LENGTH;
   } catch (error) {
     log.error('isGroupV2: Failed to process groupId in base64!');
     return false;

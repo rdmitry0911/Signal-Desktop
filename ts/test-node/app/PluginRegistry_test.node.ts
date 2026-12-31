@@ -22,14 +22,14 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { PluginConsentStore } from '../../../app/PluginConsentStore.node.js';
-import type { PluginOrigin } from '../../../app/PluginDiscovery.main.js';
-import { PluginRegistry } from '../../../app/PluginRegistry.node.js';
+import { PluginConsentStore } from '../../../app/PluginConsentStore.node.ts';
+import type { PluginOrigin } from '../../../app/PluginDiscovery.main.ts';
+import { PluginRegistry } from '../../../app/PluginRegistry.node.ts';
 import {
   PluginConsentState,
   PluginProblem,
   type PluginPackageInfo,
-} from '../../types/PluginSurface.std.js';
+} from '../../types/PluginSurface.std.ts';
 
 const ID = 'dev.example.plugin';
 
@@ -143,9 +143,10 @@ describe('PluginRegistry', () => {
   }
 
   function getOnly(): PluginPackageInfo {
-    const packages = registry.getPackages();
-    assert.lengthOf(packages, 1);
-    return packages[0];
+    const [first, ...others] = registry.getPackages();
+    assert(first != null);
+    assert.lengthOf(others, 0);
+    return first;
   }
 
   function getChecked() {
@@ -468,7 +469,7 @@ describe('PluginRegistry', () => {
         requests: { read: { reason: 'a\n\u202Eb\u0000', required: true } },
       });
       await registry.load();
-      assert.strictEqual(getChecked().capabilities[0].reason, 'a b');
+      assert.strictEqual(getChecked().capabilities[0]?.reason, 'a b');
     });
   });
 });

@@ -1,20 +1,21 @@
 // Copyright 2025 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import React, { useState } from 'react';
+import { useState, type JSX } from 'react';
 
-import type { LocalizerType } from '../types/Util.std.js';
-import { formatFileSize } from '../util/formatFileSize.std.js';
-import { roundFractionForProgressBar } from '../util/numbers.std.js';
-import { ProgressBar } from './ProgressBar.dom.js';
-import { Button, ButtonSize, ButtonVariant } from './Button.dom.js';
-import { BackupMediaDownloadCancelConfirmationDialog } from './BackupMediaDownloadCancelConfirmationDialog.dom.js';
+import type { LocalizerType } from '../types/Util.std.ts';
+import { formatFileSize } from '../util/formatFileSize.std.ts';
+import { roundFractionForProgressBar } from '../util/numbers.std.ts';
+import { ProgressBar } from './ProgressBar.dom.tsx';
+import { Button, ButtonSize, ButtonVariant } from './Button.dom.tsx';
+import { BackupMediaDownloadCancelConfirmationDialog } from './BackupMediaDownloadCancelConfirmationDialog.dom.tsx';
 
 export type PropsType = Readonly<{
   i18n: LocalizerType;
   completedBytes: number;
   totalBytes: number;
   isPaused: boolean;
+  isPausedForCall: boolean;
   handleCancel: VoidFunction;
   handleResume: VoidFunction;
   handlePause: VoidFunction;
@@ -25,10 +26,11 @@ export function BackupMediaDownloadProgressSettings({
   completedBytes,
   totalBytes,
   isPaused,
+  isPausedForCall,
   handleCancel,
   handleResume,
   handlePause,
-}: PropsType): React.JSX.Element | null {
+}: PropsType): JSX.Element | null {
   const [isShowingCancelConfirmation, setIsShowingCancelConfirmation] =
     useState(false);
   const isRTL = i18n.getLocaleDirection() === 'rtl';
@@ -46,9 +48,18 @@ export function BackupMediaDownloadProgressSettings({
     return null;
   }
 
+  const progressHint = i18n(
+    'icu:BackupMediaDownloadProgressSettings__progressbar-hint',
+    {
+      currentSize: formatFileSize(completedBytes),
+      totalSize: formatFileSize(totalBytes),
+      fractionComplete,
+    }
+  );
+
   let title: string;
   let description: string;
-  let actionButton: React.JSX.Element | undefined;
+  let actionButton: JSX.Element | undefined;
 
   if (isPaused) {
     title = i18n('icu:BackupMediaDownloadProgressSettings__paused--title');
@@ -65,27 +76,24 @@ export function BackupMediaDownloadProgressSettings({
         onClick={handleResume}
         variant={ButtonVariant.Secondary}
         size={ButtonSize.Small}
-        className="BackupMediaDownloadProgressSettings__button"
       >
         {i18n('icu:BackupMediaDownloadProgressSettings__button-resume')}
       </Button>
     );
+  } else if (isPausedForCall) {
+    // Downloads resume on their own after the call, so there's no button
+    title = i18n('icu:BackupMediaDownloadProgressSettings__paused--title');
+    description = i18n(
+      'icu:BackupMediaDownloadProgressSettings__paused-for-call--description'
+    );
   } else {
     title = i18n('icu:BackupMediaDownloadProgressSettings__title-in-progress');
-    description = i18n(
-      'icu:BackupMediaDownloadProgressSettings__progressbar-hint',
-      {
-        currentSize: formatFileSize(completedBytes),
-        totalSize: formatFileSize(totalBytes),
-        fractionComplete,
-      }
-    );
+    description = progressHint;
     actionButton = (
       <Button
         onClick={handlePause}
         variant={ButtonVariant.Secondary}
         size={ButtonSize.Small}
-        className="BackupMediaDownloadProgressSettings__button"
       >
         {i18n('icu:BackupMediaDownloadProgressSettings__button-pause')}
       </Button>
@@ -95,10 +103,8 @@ export function BackupMediaDownloadProgressSettings({
   return (
     <div className="BackupMediaDownloadProgressSettings">
       <div className="BackupMediaDownloadProgressSettings__content">
-        <div className="BackupMediaDownloadProgressSettings__title">
-          {title}
-        </div>
-        <div className="BackupMediaDownloadProgressSettings__ProgressBar">
+        <div>{title}</div>
+        <div>
           <ProgressBar fractionComplete={fractionComplete} isRTL={isRTL} />
         </div>
         <div className="BackupMediaDownloadProgressSettings__description">
@@ -110,7 +116,6 @@ export function BackupMediaDownloadProgressSettings({
         <Button
           onClick={() => setIsShowingCancelConfirmation(true)}
           variant={ButtonVariant.SecondaryDestructive}
-          className="BackupMediaDownloadProgressSettings__button"
           size={ButtonSize.Small}
         >
           {i18n('icu:cancel')}

@@ -1,8 +1,6 @@
 // Copyright 2020 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-/* eslint-disable no-bitwise */
-
 import lodash from 'lodash';
 import PQueue from 'p-queue';
 import { v7 as getGuid } from 'uuid';
@@ -38,23 +36,25 @@ import {
   SenderKeys,
   Sessions,
   SignedPreKeys,
-} from '../LibSignalStores.preload.js';
-import { createName } from '../util/attachmentPath.node.js';
-import { assertDev, strictAssert } from '../util/assert.std.js';
-import type { BatcherType } from '../util/batcher.std.js';
-import { createBatcher } from '../util/batcher.std.js';
-import { drop } from '../util/drop.std.js';
-import { dropNull } from '../util/dropNull.std.js';
-import { parseIntOrThrow } from '../util/parseIntOrThrow.std.js';
-import { clearTimeoutIfNecessary } from '../util/clearTimeoutIfNecessary.std.js';
-import { Zone } from '../util/Zone.std.js';
-import * as durations from '../util/durations/index.std.js';
-import { DurationInSeconds } from '../util/durations/index.std.js';
-import { isKnownProtoEnumMember } from '../util/isKnownProtoEnumMember.std.js';
-import { Address } from '../types/Address.std.js';
-import { QualifiedAddress } from '../types/QualifiedAddress.std.js';
-import { normalizeStoryDistributionId } from '../types/StoryDistributionId.std.js';
-import type { ServiceIdString, AciString } from '../types/ServiceId.std.js';
+} from '../LibSignalStores.node.ts';
+import { createName } from '../util/attachmentPath.node.ts';
+import { assertDev, strictAssert } from '../util/assert.std.ts';
+import { replaceUnicodeV2 } from '../util/Attachment.std.ts';
+import type { BatcherType } from '../util/batcher.std.ts';
+import { createBatcher } from '../util/batcher.std.ts';
+import { drop } from '../util/drop.std.ts';
+import { dropNull } from '../util/dropNull.std.ts';
+import { parseIntOrThrow } from '../util/parseIntOrThrow.std.ts';
+import { clearTimeoutIfNecessary } from '../util/clearTimeoutIfNecessary.std.ts';
+import { Zone } from '../util/Zone.std.ts';
+import * as durations from '../util/durations/index.std.ts';
+import { DurationInSeconds } from '../util/durations/index.std.ts';
+import { isKnownProtoEnumMember } from '../util/isKnownProtoEnumMember.std.ts';
+import { Address } from '../types/Address.std.ts';
+import { QualifiedAddress } from '../types/QualifiedAddress.std.ts';
+import { normalizeStoryDistributionId } from '../types/StoryDistributionId.std.ts';
+import type { ServiceIdString, AciString } from '../types/ServiceId.std.ts';
+import type { TextAttachmentType } from '../types/Attachment.std.ts';
 import {
   fromPniObject,
   isPniString,
@@ -64,34 +64,35 @@ import {
   normalizeServiceId,
   ServiceIdKind,
   toTaggedPni,
-} from '../types/ServiceId.std.js';
-import { normalizeAci } from '../util/normalizeAci.std.js';
-import { isAciString } from '../util/isAciString.std.js';
-import { calling } from '../services/calling.preload.js';
-import { retryPlaceholders } from '../services/retryPlaceholders.std.js';
-import * as Errors from '../types/errors.std.js';
-import { signalProtocolStore } from '../SignalProtocolStore.preload.js';
+} from '../types/ServiceId.std.ts';
+import { normalizeAci } from '../util/normalizeAci.std.ts';
+import { isAciString } from '../util/isAciString.std.ts';
+import { isReservedServiceId } from '../types/ReservedConversations.std.ts';
+import { calling } from '../services/calling.preload.ts';
+import { retryPlaceholders } from '../services/retryPlaceholders.std.ts';
+import * as Errors from '../types/errors.std.ts';
+import { signalProtocolStore } from '../SignalProtocolStore.preload.ts';
 
-import { SignalService as Proto } from '../protobuf/index.std.js';
-import { deriveGroupFields, MASTER_KEY_LENGTH } from '../groups.preload.js';
+import { SignalService as Proto } from '../protobuf/index.std.ts';
+import { deriveGroupFields, MASTER_KEY_LENGTH } from '../groups.preload.ts';
 
-import createTaskWithTimeout from './TaskWithTimeout.std.js';
+import { runTaskWithTimeout } from './TaskWithTimeout.std.ts';
 import {
   processAttachment,
   processDataMessage,
   processBodyRange,
   processGroupV2Context,
   processPreview,
-} from './processDataMessage.preload.js';
-import { processSent } from './processSyncMessage.node.js';
-import type { EventHandler } from './EventTarget.std.js';
-import EventTarget from './EventTarget.std.js';
-import type { IncomingWebSocketRequest } from './WebsocketResources.preload.js';
-import { ServerRequestType } from './WebsocketResources.preload.js';
-import { type Storage } from './Storage.preload.js';
-import { accountManager } from './AccountManager.preload.js';
-import { WarnOnlyError } from './Errors.std.js';
-import * as Bytes from '../Bytes.std.js';
+} from './processDataMessage.preload.ts';
+import { processSent } from './processSyncMessage.node.ts';
+import type { EventHandler } from './EventTarget.std.ts';
+import EventTarget from './EventTarget.std.ts';
+import type { IncomingWebSocketRequest } from './WebsocketResources.preload.ts';
+import { ServerRequestType } from './WebsocketResources.preload.ts';
+import { itemStorage, type Storage } from './Storage.dom.ts';
+import { accountManager } from './AccountManager.preload.ts';
+import { WarnOnlyError } from './Errors.std.ts';
+import * as Bytes from '../Bytes.std.ts';
 import type {
   IRequestHandler,
   ProcessedAttachment,
@@ -110,14 +111,18 @@ import type {
   AddressableMessage,
   ReadSyncEventData,
   ViewSyncEventData,
-} from './messageReceiverEvents.std.js';
+} from './messageReceiverEvents.std.ts';
 import {
+  AttachmentBackfillRequestSyncEvent,
   AttachmentBackfillResponseSyncEvent,
+  BlockSyncRequestEvent,
   CallEventSyncEvent,
   CallLinkUpdateSyncEvent,
   CallLogEventSyncEvent,
   ConfigurationEvent,
+  ConfigurationRequestEvent,
   ContactSyncEvent,
+  ContactSyncRequestEvent,
   DecryptionErrorEvent,
   DeleteForMeSyncEvent,
   DeliveryEvent,
@@ -129,6 +134,7 @@ import {
   FetchLatestEvent,
   InvalidPlaintextEvent,
   KeysEvent,
+  KeysRequestEvent,
   MessageEvent,
   MessageRequestResponseEvent,
   ProfileKeyUpdateEvent,
@@ -140,43 +146,51 @@ import {
   StoryRecipientUpdateEvent,
   SuccessfulDecryptEvent,
   TypingEvent,
+  UsernameChangeSyncEvent,
   ViewEvent,
   ViewOnceOpenSyncEvent,
   ViewSyncEvent,
-} from './messageReceiverEvents.std.js';
-import { createLogger } from '../logging/log.std.js';
-import { diffArraysAsSets } from '../util/diffArraysAsSets.std.js';
-import { generateBlurHash } from '../util/generateBlurHash.std.js';
-import { TEXT_ATTACHMENT } from '../types/MIME.std.js';
-import type { SendTypesType } from '../util/handleMessageSend.preload.js';
-import { getStoriesBlocked } from '../util/stories.preload.js';
-import { isNotNil } from '../util/isNotNil.std.js';
-import { chunk } from '../util/iterables.std.js';
-import { inspectUnknownFieldTags } from '../util/inspectProtobufs.std.js';
-import { incrementMessageCounter } from '../util/incrementMessageCounter.preload.js';
-import { filterAndClean } from '../util/BodyRange.node.js';
+} from './messageReceiverEvents.std.ts';
+import { createLogger } from '../logging/log.std.ts';
+import { diffArraysAsSets } from '../util/diffArraysAsSets.std.ts';
+import { generateBlurHash } from '../util/generateBlurHash.std.ts';
+import { TEXT_ATTACHMENT } from '../types/MIME.std.ts';
+import type { SendTypesType } from '../util/handleMessageSend.dom.ts';
+import { getStoriesBlocked } from '../util/stories.preload.ts';
+import { isNotNil } from '../util/isNotNil.std.ts';
+import { chunk } from '../util/iterables.std.ts';
+import { inspectUnknownFieldTags } from '../util/inspectProtobufs.std.ts';
+import { incrementMessageCounter } from '../util/incrementMessageCounter.dom.ts';
+import { filterAndClean } from '../util/BodyRange.node.ts';
 import {
   getCallEventForProto,
   getCallLogEventForProto,
-} from '../util/callDisposition.preload.js';
-import { checkOurPniIdentityKey } from '../util/checkOurPniIdentityKey.preload.js';
-import { CallLinkUpdateSyncType } from '../types/CallLink.std.js';
-import { bytesToUuid } from '../util/uuidToBytes.std.js';
-import { isBodyTooLong } from '../util/longAttachment.std.js';
+} from '../util/callDisposition.preload.ts';
+import { checkOurPniIdentityKey } from '../util/checkOurPniIdentityKey.preload.ts';
+import { CallLinkUpdateSyncType } from '../types/CallLink.std.ts';
+import { bytesToUuid } from '../util/uuidToBytes.std.ts';
+import { isBodyTooLong } from '../util/longAttachment.std.ts';
 import {
   fromServiceIdBinaryOrString,
   fromAciUuidBytes,
   fromAciUuidBytesOrString,
   fromPniUuidBytesOrUntaggedString,
-} from '../util/ServiceId.node.js';
+} from '../util/ServiceId.node.ts';
 import {
   type MessageRequestResponseInfo,
   MessageRequestResponseSource,
-} from '../types/MessageRequestResponseEvent.std.js';
+} from '../types/MessageRequestResponseEvent.std.ts';
 
-import { toNumber } from '../util/toNumber.std.js';
+import { toNumber } from '../util/toNumber.std.ts';
+import {
+  TimestampMs,
+  ReceivedTimestampMs,
+  SentTimestampMs,
+  ServerTimestampMs,
+} from '@signalapp/types';
+import type { ConversationAttributesTypeType } from '../model-types.std.ts';
 
-const { isBoolean, isNumber, isString, noop, omit } = lodash;
+const { isBoolean, isNumber, isString, noop } = lodash;
 
 const log = createLogger('MessageReceiver');
 
@@ -189,7 +203,7 @@ type UnsealedEnvelope = Readonly<
     unidentifiedDeliveryReceived?: boolean;
     contentHint?: number;
     groupId?: string;
-    cipherTextBytes?: Uint8Array;
+    cipherTextBytes?: Uint8Array<ArrayBuffer>;
     cipherTextType?: number;
     certificate?: SenderCertificate;
     unsealedContent?: UnidentifiedSenderMessageContent;
@@ -199,7 +213,7 @@ type UnsealedEnvelope = Readonly<
 type DecryptResult = Readonly<
   | {
       envelope: UnsealedEnvelope;
-      plaintext: Uint8Array;
+      plaintext: Uint8Array<ArrayBuffer>;
     }
   | {
       envelope?: UnsealedEnvelope;
@@ -208,12 +222,12 @@ type DecryptResult = Readonly<
 >;
 
 type DecryptSealedSenderResult = Readonly<{
-  plaintext: Uint8Array;
+  plaintext: Uint8Array<ArrayBuffer>;
   wasEncrypted: boolean;
 }>;
 
 type InnerDecryptResultType = Readonly<{
-  plaintext: Uint8Array;
+  plaintext: Uint8Array<ArrayBuffer>;
   wasEncrypted: boolean;
 }>;
 
@@ -244,10 +258,6 @@ export type MessageReceiverOptions = {
   serverTrustRoots: Array<string>;
 };
 
-const TASK_WITH_TIMEOUT_OPTIONS = {
-  timeout: 2 * durations.MINUTE,
-};
-
 const LOG_UNEXPECTED_URGENT_VALUES = false;
 const MUST_BE_URGENT_TYPES: Array<SendTypesType> = [
   'message',
@@ -256,6 +266,8 @@ const MUST_BE_URGENT_TYPES: Array<SendTypesType> = [
   'readSync',
 ];
 const CAN_BE_URGENT_TYPES: Array<SendTypesType> = [
+  'attachmentBackfillRequestSync',
+  'attachmentBackfillResponseSync',
   'callingMessage',
   'senderKeyDistributionMessage',
 
@@ -304,26 +316,23 @@ function getEnvelopeId(envelope: ProcessedEnvelope): string {
   return `${prefix} ${timestamp} (${envelope.id})`;
 }
 
-/* eslint-disable @typescript-eslint/brace-style -- Prettier conflicts with ESLint */
 export default class MessageReceiver
   extends EventTarget
   implements IRequestHandler
 {
-  /* eslint-enable @typescript-eslint/brace-style */
+  readonly #storage: Storage;
 
-  #storage: Storage;
-
-  #appQueue: PQueue;
-  #decryptAndCacheBatcher: BatcherType<CacheAddItemType>;
-  #cacheRemoveBatcher: BatcherType<string>;
+  readonly #appQueue: PQueue;
+  readonly #decryptAndCacheBatcher: BatcherType<CacheAddItemType>;
+  readonly #cacheRemoveBatcher: BatcherType<string>;
   #processedCount: number;
-  #incomingQueue: PQueue;
+  readonly #incomingQueue: PQueue;
   #isEmptied?: boolean;
-  #encryptedQueue: PQueue;
-  #decryptedQueue: PQueue;
+  readonly #encryptedQueue: PQueue;
+  readonly #decryptedQueue: PQueue;
   #retryCachedTimeout: NodeJS.Timeout | undefined;
-  #serverTrustRoots: Array<PublicKey>;
-  #stoppingProcessing?: boolean;
+  readonly #serverTrustRoots: Array<PublicKey>;
+  #stoppingProcessing?: string;
   #pniIdentityKeyCheckRequired?: boolean;
 
   constructor({ storage, serverTrustRoots }: MessageReceiverOptions) {
@@ -342,21 +351,17 @@ export default class MessageReceiver
 
     this.#incomingQueue = new PQueue({
       concurrency: 1,
-      throwOnTimeout: true,
     });
     this.#appQueue = new PQueue({
       concurrency: 1,
-      throwOnTimeout: true,
     });
 
     // All envelopes start in encryptedQueue and progress to decryptedQueue
     this.#encryptedQueue = new PQueue({
       concurrency: 1,
-      throwOnTimeout: true,
     });
     this.#decryptedQueue = new PQueue({
       concurrency: 1,
-      throwOnTimeout: true,
     });
 
     this.#decryptAndCacheBatcher = createBatcher<CacheAddItemType>({
@@ -390,13 +395,13 @@ export default class MessageReceiver
 
       if (request.requestType === ServerRequestType.ApiEmptyQueue) {
         drop(
-          this.#incomingQueue.add(
-            createTaskWithTimeout(
+          this.#incomingQueue.add(() =>
+            runTaskWithTimeout(
               async () => {
                 this.#onEmpty();
               },
               'incomingQueue/onEmpty',
-              TASK_WITH_TIMEOUT_OPTIONS
+              'short-lived'
             )
           )
         );
@@ -415,7 +420,9 @@ export default class MessageReceiver
         const plaintext = request.body;
 
         const decoded = Proto.Envelope.decode(plaintext);
-        const serverTimestamp = toNumber(decoded.serverTimestamp) ?? 0;
+        const serverTimestamp = ServerTimestampMs.fromBigInt(
+          decoded.serverTimestamp ?? 0n
+        );
 
         const ourAci = this.#storage.user.getCheckedAci();
 
@@ -426,7 +433,7 @@ export default class MessageReceiver
           //   from logs
           id: getGuid().replace(/-/g, '.'),
           receivedAtCounter: incrementMessageCounter(),
-          receivedAtDate: Date.now(),
+          receivedAtDate: ReceivedTimestampMs.now(),
           // Calculate the message age (time on server).
           messageAgeSec: this.#calculateMessageAge(
             request.timestamp,
@@ -455,7 +462,7 @@ export default class MessageReceiver
             decoded.updatedPni,
             'MessageReceiver.handleRequest.updatedPni'
           ),
-          timestamp: toNumber(decoded.clientTimestamp) ?? 0,
+          timestamp: SentTimestampMs.fromBigInt(decoded.clientTimestamp ?? 0n),
           content: content ?? new Uint8Array(0),
           serverGuid:
             (Bytes.isNotEmpty(decoded.serverGuidBinary)
@@ -486,12 +493,8 @@ export default class MessageReceiver
     };
 
     drop(
-      this.#incomingQueue.add(
-        createTaskWithTimeout(
-          job,
-          'incomingQueue/websocket',
-          TASK_WITH_TIMEOUT_OPTIONS
-        )
+      this.#incomingQueue.add(() =>
+        runTaskWithTimeout(job, 'incomingQueue/websocket', 'short-lived')
       )
     );
   }
@@ -502,27 +505,29 @@ export default class MessageReceiver
 
   public startProcessingQueue(): void {
     log.info('startProcessingQueue');
-    this.#stoppingProcessing = false;
+    this.#stoppingProcessing = undefined;
 
     drop(this.#addCachedMessagesToQueue());
   }
 
   #addCachedMessagesToQueue(): Promise<void> {
     log.info('addCachedMessagesToQueue');
-    return this.#incomingQueue.add(
-      createTaskWithTimeout(
+    return this.#incomingQueue.add(() =>
+      runTaskWithTimeout(
         async () => this.#queueAllCached(),
         'incomingQueue/queueAllCached',
-        {
-          timeout: 10 * durations.MINUTE,
-        }
+        'long-running'
       )
     );
   }
 
-  public stopProcessing(): void {
-    log.info('stopProcessing');
-    this.#stoppingProcessing = true;
+  public stopProcessing(reason: string): void {
+    log.info(`stopProcessing: ${reason}`);
+    this.#stoppingProcessing = reason;
+  }
+
+  public getStoppingProcessing(): string | undefined {
+    return this.#stoppingProcessing;
   }
 
   public hasEmptied(): boolean {
@@ -546,11 +551,11 @@ export default class MessageReceiver
         TaskType.Encrypted
       );
 
-    return this.#incomingQueue.add(
-      createTaskWithTimeout(
+    return this.#incomingQueue.add(() =>
+      runTaskWithTimeout(
         waitForIncomingQueue,
         'drain/waitForIncoming',
-        TASK_WITH_TIMEOUT_OPTIONS
+        'short-lived'
       )
     );
   }
@@ -630,6 +635,16 @@ export default class MessageReceiver
   ): void;
 
   public override addEventListener(
+    name: 'configurationRequest',
+    handler: (ev: ConfigurationRequestEvent) => void
+  ): void;
+
+  public override addEventListener(
+    name: 'blockSyncRequest',
+    handler: (ev: BlockSyncRequestEvent) => void
+  ): void;
+
+  public override addEventListener(
     name: 'viewOnceOpenSync',
     handler: (ev: ViewOnceOpenSyncEvent) => void
   ): void;
@@ -650,6 +665,11 @@ export default class MessageReceiver
   ): void;
 
   public override addEventListener(
+    name: 'keysRequest',
+    handler: (ev: KeysRequestEvent) => void
+  ): void;
+
+  public override addEventListener(
     name: 'sticker-pack',
     handler: (ev: StickerPackEvent) => void
   ): void;
@@ -667,6 +687,11 @@ export default class MessageReceiver
   public override addEventListener(
     name: 'contactSync',
     handler: (ev: ContactSyncEvent) => void
+  ): void;
+
+  public override addEventListener(
+    name: 'contactSyncRequest',
+    handler: (ev: ContactSyncRequestEvent) => void
   ): void;
 
   public override addEventListener(
@@ -705,6 +730,11 @@ export default class MessageReceiver
   ): void;
 
   public override addEventListener(
+    name: 'attachmentBackfillRequestSync',
+    handler: (ev: AttachmentBackfillRequestSyncEvent) => void
+  ): void;
+
+  public override addEventListener(
     name: 'attachmentBackfillResponseSync',
     handler: (ev: AttachmentBackfillResponseSyncEvent) => void
   ): void;
@@ -712,6 +742,11 @@ export default class MessageReceiver
   public override addEventListener(
     name: 'deviceNameChangeSync',
     handler: (ev: DeviceNameChangeSyncEvent) => void
+  ): void;
+
+  public override addEventListener(
+    name: 'usernameChangeSync',
+    handler: (ev: UsernameChangeSyncEvent) => void
   ): void;
 
   public override addEventListener(name: string, handler: EventHandler): void {
@@ -731,11 +766,11 @@ export default class MessageReceiver
 
   async #dispatchAndWait(id: string, event: Event): Promise<void> {
     drop(
-      this.#appQueue.add(
-        createTaskWithTimeout(
+      this.#appQueue.add(() =>
+        runTaskWithTimeout(
           async () => Promise.all(this.dispatchEvent(event)),
           `dispatchEvent(${event.type}, ${id})`,
-          TASK_WITH_TIMEOUT_OPTIONS
+          'short-lived'
         )
       )
     );
@@ -763,9 +798,7 @@ export default class MessageReceiver
         ? this.#encryptedQueue
         : this.#decryptedQueue;
 
-    return queue.add(
-      createTaskWithTimeout(task, id, TASK_WITH_TIMEOUT_OPTIONS)
-    );
+    return queue.add(() => runTaskWithTimeout(task, id, 'short-lived'));
   }
 
   #onEmpty(): void {
@@ -795,12 +828,8 @@ export default class MessageReceiver
 
       // We don't await here because we don't want this to gate future message processing
       drop(
-        this.#appQueue.add(
-          createTaskWithTimeout(
-            emitEmpty,
-            'emitEmpty',
-            TASK_WITH_TIMEOUT_OPTIONS
-          )
+        this.#appQueue.add(() =>
+          runTaskWithTimeout(emitEmpty, 'emitEmpty', 'short-lived')
         )
       );
     };
@@ -828,11 +857,11 @@ export default class MessageReceiver
     const waitForCacheAddBatcher = async () => {
       await this.#decryptAndCacheBatcher.onIdle();
       drop(
-        this.#incomingQueue.add(
-          createTaskWithTimeout(
+        this.#incomingQueue.add(() =>
+          runTaskWithTimeout(
             waitForIncomingQueue,
             'onEmpty/waitForIncoming',
-            TASK_WITH_TIMEOUT_OPTIONS
+            'short-lived'
           )
         )
       );
@@ -848,10 +877,9 @@ export default class MessageReceiver
     }
 
     for await (const batch of this.#getAllFromCache()) {
-      const max = batch.length;
-      for (let i = 0; i < max; i += 1) {
-        // eslint-disable-next-line no-await-in-loop
-        await this.#queueCached(batch[i]);
+      for (const item of batch) {
+        // oxlint-disable-next-line no-await-in-loop
+        await this.#queueCached(item);
       }
     }
     log.info('queueAllCached - finished');
@@ -895,7 +923,7 @@ export default class MessageReceiver
         serverGuid: item.serverGuid,
         serverTimestamp: item.serverTimestamp,
         urgent: isBoolean(item.urgent) ? item.urgent : true,
-        story: Boolean(item.story),
+        story: item.story,
         reportingToken: item.reportingToken,
         groupId: item.groupId,
       };
@@ -973,11 +1001,11 @@ export default class MessageReceiver
       this.#clearRetryTimeout();
       this.#retryCachedTimeout = setTimeout(() => {
         drop(
-          this.#incomingQueue.add(
-            createTaskWithTimeout(
+          this.#incomingQueue.add(() =>
+            runTaskWithTimeout(
               async () => this.#queueAllCached(),
               'queueAllCached',
-              TASK_WITH_TIMEOUT_OPTIONS
+              'short-lived'
             )
           )
         );
@@ -1004,7 +1032,7 @@ export default class MessageReceiver
 
     const decrypted: Array<
       Readonly<{
-        plaintext: Uint8Array;
+        plaintext: Uint8Array<ArrayBuffer>;
         data: UnprocessedType;
         envelope: UnsealedEnvelope;
       }>
@@ -1042,6 +1070,7 @@ export default class MessageReceiver
               let stores = storesMap.get(destinationServiceId);
               if (!stores) {
                 const sharedParams = {
+                  signalProtocolStore,
                   ourServiceId: destinationServiceId,
                   zone,
                 };
@@ -1212,21 +1241,21 @@ export default class MessageReceiver
 
   async #queueDecryptedEnvelope(
     envelope: UnsealedEnvelope,
-    plaintext: Uint8Array
+    plaintext: Uint8Array<ArrayBuffer>
   ): Promise<void> {
     const id = getEnvelopeId(envelope);
     log.info('queueing decrypted envelope', id);
 
     const task = this.#handleDecryptedEnvelope.bind(this, envelope, plaintext);
-    const taskWithTimeout = createTaskWithTimeout(
-      task,
-      `queueDecryptedEnvelope ${id}`,
-      TASK_WITH_TIMEOUT_OPTIONS
-    );
 
     try {
       await this.#addToQueue(
-        taskWithTimeout,
+        () =>
+          runTaskWithTimeout(
+            task,
+            `queueDecryptedEnvelope ${id}`,
+            'short-lived'
+          ),
         `handleDecryptedEnvelope(${id})`,
         TaskType.Decrypted
       );
@@ -1318,7 +1347,7 @@ export default class MessageReceiver
   // Called after `decryptEnvelope` decrypted the message.
   async #handleDecryptedEnvelope(
     envelope: UnsealedEnvelope,
-    plaintext: Uint8Array
+    plaintext: Uint8Array<ArrayBuffer>
   ): Promise<void> {
     if (this.#stoppingProcessing) {
       return;
@@ -1394,6 +1423,14 @@ export default class MessageReceiver
     //   to make the rest of the app work properly.
     const certificate = messageContent.senderCertificate();
 
+    if (certificate.senderAci() == null) {
+      log.warn(
+        `unsealEnvelope(${logId}): dropping sender certificate without ACI`
+      );
+      this.#removeFromCache(envelope);
+      return undefined;
+    }
+
     const originalSource = envelope.source;
     const originalSourceUuid = envelope.sourceServiceId;
 
@@ -1448,7 +1485,7 @@ export default class MessageReceiver
       return { plaintext: undefined, envelope };
     }
 
-    let ciphertext: Uint8Array;
+    let ciphertext: Uint8Array<ArrayBuffer>;
     if (envelope.content) {
       ciphertext = envelope.content;
     } else {
@@ -1523,12 +1560,18 @@ export default class MessageReceiver
         content.senderKeyDistributionMessage &&
         Bytes.isNotEmpty(content.senderKeyDistributionMessage)
       ) {
-        inProgressMessageType = 'sender key distribution';
-        await this.#handleSenderKeyDistributionMessage(
-          stores,
-          envelope,
-          content.senderKeyDistributionMessage
-        );
+        try {
+          await this.#handleSenderKeyDistributionMessage(
+            stores,
+            envelope,
+            content.senderKeyDistributionMessage
+          );
+        } catch (error) {
+          log.error(
+            `${logId}: Failed to process sender key distribution ` +
+              `message: ${Errors.toLogFormat(error)}`
+          );
+        }
       }
 
       const isStoryReply = Boolean(content.content?.dataMessage?.storyContext);
@@ -1696,7 +1739,7 @@ export default class MessageReceiver
     );
   }
 
-  #unpad(paddedPlaintext: Uint8Array): Uint8Array {
+  #unpad(paddedPlaintext: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
     for (let i = paddedPlaintext.length - 1; i >= 0; i -= 1) {
       if (paddedPlaintext[i] === 0x80) {
         return new Uint8Array(paddedPlaintext.subarray(0, i));
@@ -1800,7 +1843,10 @@ export default class MessageReceiver
       destinationServiceId,
       Address.create(sealedSenderIdentifier, envelope.sourceDevice)
     );
-    const protocolAddress = ProtocolAddress.new(
+
+    const ourDeviceID = this.#storage.user.getCheckedDeviceId();
+    const localAddress = ProtocolAddress.new(destinationServiceId, ourDeviceID);
+    const sourceAddress = ProtocolAddress.new(
       sealedSenderIdentifier,
       envelope.sourceDevice
     );
@@ -1814,7 +1860,8 @@ export default class MessageReceiver
         if (message instanceof PreKeySignalMessage) {
           return signalDecryptPreKey(
             message,
-            protocolAddress,
+            sourceAddress,
+            localAddress,
             sessionStore,
             identityKeyStore,
             preKeyStore,
@@ -1824,7 +1871,8 @@ export default class MessageReceiver
         }
         return signalDecrypt(
           message,
-          protocolAddress,
+          sourceAddress,
+          localAddress,
           sessionStore,
           identityKeyStore
         );
@@ -1838,7 +1886,7 @@ export default class MessageReceiver
   async #innerDecrypt(
     stores: LockedStores,
     envelope: UnsealedEnvelope,
-    ciphertext: Uint8Array,
+    ciphertext: Uint8Array<ArrayBuffer>,
     serviceIdKind: ServiceIdKind
   ): Promise<InnerDecryptResultType | undefined> {
     const {
@@ -1910,6 +1958,10 @@ export default class MessageReceiver
             await signalDecrypt(
               signalMessage,
               ProtocolAddress.new(identifier, sourceDevice),
+              ProtocolAddress.new(
+                this.#storage.user.getCheckedServiceId(serviceIdKind),
+                this.#storage.user.getCheckedDeviceId()
+              ),
               sessionStore,
               identityKeyStore
             )
@@ -1932,13 +1984,21 @@ export default class MessageReceiver
       }
       const preKeySignalMessage = PreKeySignalMessage.deserialize(ciphertext);
 
+      const ourDeviceID = this.#storage.user.getCheckedDeviceId();
+      const localAddress = ProtocolAddress.new(
+        destinationServiceId,
+        ourDeviceID
+      );
+      const sourceAddress = ProtocolAddress.new(identifier, sourceDevice);
+
       const plaintext = await signalProtocolStore.enqueueSessionJob(
         address,
         async () =>
           this.#unpad(
             await signalDecryptPreKey(
               preKeySignalMessage,
-              ProtocolAddress.new(identifier, sourceDevice),
+              sourceAddress,
+              localAddress,
               sessionStore,
               identityKeyStore,
               preKeyStore,
@@ -1964,7 +2024,7 @@ export default class MessageReceiver
   async #decrypt(
     stores: LockedStores,
     envelope: UnsealedEnvelope,
-    ciphertext: Uint8Array,
+    ciphertext: Uint8Array<ArrayBuffer>,
     serviceIdKind: ServiceIdKind
   ): Promise<InnerDecryptResultType | undefined> {
     const uuid = envelope.sourceServiceId;
@@ -2100,21 +2160,13 @@ export default class MessageReceiver
       throw new Error(`${logId}: message was falsey!`);
     }
 
-    // TODO: DESKTOP-5804
-    if (msg.flags && msg.flags & Proto.DataMessage.Flags.END_SESSION) {
-      if (destinationServiceId) {
-        await this.#handleEndSession(envelope, destinationServiceId);
-      } else {
-        throw new Error(`${logId}: Cannot end session with falsey destination`);
-      }
-    }
-
     const message = this.#processDecrypted(envelope, msg);
 
     if (message.body && isBodyTooLong(message.body)) {
-      const length = Buffer.byteLength(message.body);
+      const length = Bytes.byteLength(message.body);
       this.#removeFromCache(envelope);
       log.warn(`${logId}: Dropping too-long message. Length: ${length}`);
+      return;
     }
 
     strictAssert(timestamp, 'Missing sent timestamp');
@@ -2124,15 +2176,17 @@ export default class MessageReceiver
         envelopeId: envelope.id,
         destinationE164: destinationE164 ?? '',
         destinationServiceId,
-        timestamp: toNumber(timestamp),
+        timestamp: SentTimestampMs.fromBigInt(timestamp),
         serverTimestamp: envelope.serverTimestamp,
         device: envelope.sourceDevice,
         unidentifiedStatus,
         message,
-        isRecipientUpdate: Boolean(isRecipientUpdate),
+        isRecipientUpdate,
         receivedAtCounter: envelope.receivedAtCounter,
         receivedAtDate: envelope.receivedAtDate,
-        expirationStartTimestamp: toNumber(expirationStartTimestamp) ?? 0,
+        expirationStartTimestamp: TimestampMs.fromBigInt(
+          expirationStartTimestamp ?? 0n
+        ),
       },
       this.#removeFromCache.bind(this, envelope)
     );
@@ -2175,32 +2229,43 @@ export default class MessageReceiver
       // If a text attachment has a link preview we remove it from the
       // textAttachment data structure and instead process the preview and add
       // it as a "preview" property for the message attributes.
-      const { text, preview: unprocessedPreview } =
-        msg.attachment.textAttachment;
+      const {
+        preview: unprocessedPreview,
+        background,
+        ...textAttachment
+      } = msg.attachment.textAttachment;
       if (unprocessedPreview) {
         preview = processPreview([unprocessedPreview]);
-      } else if (!text) {
+      } else if (!textAttachment.text) {
         throw new Error('Text attachments must have text or link preview!');
       }
 
       attachments.push({
-        size: text?.length ?? 0,
+        size: textAttachment.text?.length ?? 0,
         contentType: TEXT_ATTACHMENT,
         textAttachment: {
-          ...omit(msg.attachment.textAttachment, 'preview'),
+          ...textAttachment,
           textStyle: isKnownProtoEnumMember(
             Proto.TextAttachment.Style,
-            msg.attachment.textAttachment.textStyle
+            textAttachment.textStyle
           )
-            ? msg.attachment.textAttachment.textStyle
+            ? textAttachment.textStyle
             : 0,
-        },
+          gradient: background?.gradient,
+          color: background?.color,
+        } satisfies TextAttachmentType,
         blurHash: generateBlurHash(
-          (msg.attachment.textAttachment.background?.color ||
-            msg.attachment.textAttachment.background?.gradient?.startColor) ??
-            undefined
+          background?.color ?? background?.gradient?.startColor ?? undefined
         ),
       });
+    }
+
+    if (attachments.length > 1) {
+      log.warn(
+        `${logId}: story has ${attachments.length} attachments; ` +
+          'dropping all but the first'
+      );
+      attachments.splice(1);
     }
 
     const groupV2 = msg.group ? processGroupV2Context(msg.group) : undefined;
@@ -2245,7 +2310,7 @@ export default class MessageReceiver
           envelopeId: envelope.id,
           destinationServiceId: envelope.destinationServiceId,
           device: envelope.sourceDevice,
-          isRecipientUpdate: Boolean(sentMessage.isRecipientUpdate),
+          isRecipientUpdate: sentMessage.isRecipientUpdate,
           message,
           receivedAtCounter: envelope.receivedAtCounter,
           receivedAtDate: envelope.receivedAtDate,
@@ -2259,7 +2324,7 @@ export default class MessageReceiver
 
               return {
                 destinationServiceId,
-                isAllowedToReplyToStory: Boolean(isAllowedToReply),
+                isAllowedToReplyToStory: isAllowedToReply,
                 destinationPniIdentityKey: undefined,
                 unidentified: false,
               };
@@ -2303,10 +2368,7 @@ export default class MessageReceiver
           );
         }
 
-        isAllowedToReply.set(
-          destinationServiceId,
-          recipient.isAllowedToReply !== false
-        );
+        isAllowedToReply.set(destinationServiceId, recipient.isAllowedToReply);
       });
 
       distributionListToSentServiceId.forEach((sentToServiceIds, listId) => {
@@ -2321,12 +2383,12 @@ export default class MessageReceiver
               destinationServiceId => ({
                 destinationServiceId,
                 isAllowedToReplyToStory:
-                  isAllowedToReply.has(destinationServiceId),
+                  isAllowedToReply.get(destinationServiceId),
                 unidentified: false,
               })
             ),
             message,
-            isRecipientUpdate: Boolean(sentMessage.isRecipientUpdate),
+            isRecipientUpdate: sentMessage.isRecipientUpdate,
             receivedAtCounter: envelope.receivedAtCounter,
             receivedAtDate: envelope.receivedAtDate,
             storyDistributionListId: normalizeStoryDistributionId(
@@ -2401,6 +2463,13 @@ export default class MessageReceiver
       'MessageReceiver.handleEditMesage: received message from PNI'
     );
 
+    if (message.body && isBodyTooLong(message.body)) {
+      const length = Bytes.byteLength(message.body);
+      this.#removeFromCache(envelope);
+      log.warn(`${logId}: Dropping too-long message. Length: ${length}`);
+      return;
+    }
+
     const ev = new MessageEvent(
       {
         envelopeId: envelope.id,
@@ -2441,7 +2510,6 @@ export default class MessageReceiver
       return;
     }
 
-    let p: Promise<void> = Promise.resolve();
     const { sourceServiceId: sourceAci } = envelope;
     if (!sourceAci) {
       throw new Error(`${logId}: sourceAci was falsey`);
@@ -2454,13 +2522,10 @@ export default class MessageReceiver
       return undefined;
     }
 
-    if (msg.flags && msg.flags & Proto.DataMessage.Flags.END_SESSION) {
-      p = this.#handleEndSession(envelope, sourceAci);
-    }
-
     const { profileKey } = msg;
     const hasProfileKey = profileKey && profileKey.length > 0;
     const isProfileKeyUpdate =
+      // oxlint-disable-next-line no-bitwise
       msg.flags && msg.flags & Proto.DataMessage.Flags.PROFILE_KEY_UPDATE;
 
     if (isProfileKeyUpdate) {
@@ -2485,7 +2550,6 @@ export default class MessageReceiver
 
       drop(this.#dispatchAndWait(getEnvelopeId(envelope), ev));
     }
-    await p;
 
     let type: SendTypesType = 'message';
 
@@ -2497,6 +2561,7 @@ export default class MessageReceiver
       type = 'deleteForEveryone';
     } else if (
       msg.flags &&
+      // oxlint-disable-next-line no-bitwise
       msg.flags & Proto.DataMessage.Flags.EXPIRATION_TIMER_UPDATE
     ) {
       type = 'expirationTimerUpdate';
@@ -2517,9 +2582,10 @@ export default class MessageReceiver
     }
 
     if (message.body && isBodyTooLong(message.body)) {
-      const length = Buffer.byteLength(message.body);
+      const length = Bytes.byteLength(message.body);
       this.#removeFromCache(envelope);
       log.warn(`${logId}: Dropping too-long message. Length: ${length}`);
+      return;
     }
 
     const ev = new MessageEvent(
@@ -2596,7 +2662,7 @@ export default class MessageReceiver
 
   async #innerHandleContentMessage(
     incomingEnvelope: UnsealedEnvelope,
-    plaintext: Uint8Array
+    plaintext: Uint8Array<ArrayBuffer>
   ): Promise<void> {
     const content = Proto.Content.decode(plaintext);
     const envelope = await this.#maybeUpdateTimestamp(incomingEnvelope);
@@ -2658,7 +2724,7 @@ export default class MessageReceiver
 
   #handleDecryptionError(
     envelope: UnsealedEnvelope,
-    decryptionError: Uint8Array
+    decryptionError: Uint8Array<ArrayBuffer>
   ): void {
     const logId = getEnvelopeId(envelope);
     log.info(`handleDecryptionError: ${logId}`);
@@ -2693,7 +2759,7 @@ export default class MessageReceiver
   async #handleSenderKeyDistributionMessage(
     stores: LockedStores,
     envelope: UnsealedEnvelope,
-    distributionMessage: Uint8Array
+    distributionMessage: Uint8Array<ArrayBuffer>
   ): Promise<void> {
     const envelopeId = getEnvelopeId(envelope);
     log.info(`handleSenderKeyDistributionMessage/${envelopeId}`);
@@ -2969,18 +3035,14 @@ export default class MessageReceiver
     envelope: UnsealedEnvelope,
     syncMessage: Proto.SyncMessage
   ): Promise<void> {
-    const ourNumber = this.#storage.user.getNumber();
     const ourAci = this.#storage.user.getCheckedAci();
 
-    const fromSelfSource = envelope.source && envelope.source === ourNumber;
-    const fromSelfSourceUuid =
-      envelope.sourceServiceId && envelope.sourceServiceId === ourAci;
-    if (!fromSelfSource && !fromSelfSourceUuid) {
-      throw new Error('Received sync message from another number');
+    if (envelope.sourceServiceId !== ourAci) {
+      throw new Error('Received sync message from a different account');
     }
 
     const ourDeviceId = this.#storage.user.getDeviceId();
-    // eslint-disable-next-line eqeqeq
+    // oxlint-disable-next-line eqeqeq
     if (envelope.sourceDevice == ourDeviceId) {
       throw new Error('Received sync message from our own device');
     }
@@ -3051,6 +3113,10 @@ export default class MessageReceiver
 
       return this.#handleSentMessage(envelope, sentMessage);
     }
+
+    if (syncMessage.content?.request) {
+      return this.#handleSyncRequest(envelope, syncMessage.content.request);
+    }
     if (syncMessage.content?.contacts) {
       // Note: this method will download attachment and thus might block
       // message processing, but we would like to fully process contact sync
@@ -3058,12 +3124,7 @@ export default class MessageReceiver
       return this.#handleContacts(envelope, syncMessage.content.contacts);
     }
     if (syncMessage.content?.blocked) {
-      return this.#handleBlocked(envelope, syncMessage.content.blocked);
-    }
-    if (syncMessage.content?.request) {
-      log.info('Got SyncMessage Request');
-      this.#removeFromCache(envelope);
-      return;
+      return this._handleBlocked(envelope, syncMessage.content.blocked);
     }
     if (syncMessage.read && syncMessage.read.length) {
       return this.#handleRead(envelope, syncMessage.read);
@@ -3136,11 +3197,20 @@ export default class MessageReceiver
         syncMessage.content.deviceNameChange
       );
     }
+    if (syncMessage.content?.attachmentBackfillRequest) {
+      return this.#handleAttachmentBackfillRequest(
+        envelope,
+        syncMessage.content.attachmentBackfillRequest
+      );
+    }
     if (syncMessage.content?.attachmentBackfillResponse) {
       return this.#handleAttachmentBackfillResponse(
         envelope,
         syncMessage.content.attachmentBackfillResponse
       );
+    }
+    if (syncMessage.content?.usernameChange) {
+      return this.#handleUsernameChangeSync(envelope);
     }
 
     this.#removeFromCache(envelope);
@@ -3188,6 +3258,13 @@ export default class MessageReceiver
 
     const message = this.#processDecrypted(envelope, editMessage.dataMessage);
 
+    if (message.body && isBodyTooLong(message.body)) {
+      const length = Bytes.byteLength(message.body);
+      this.#removeFromCache(envelope);
+      log.warn(`${logId}: Dropping too-long message. Length: ${length}`);
+      return;
+    }
+
     const ev = new SentEvent(
       {
         envelopeId: envelope.id,
@@ -3201,10 +3278,12 @@ export default class MessageReceiver
           ...message,
           editedMessageTimestamp: toNumber(editMessage.targetSentTimestamp),
         },
-        isRecipientUpdate: Boolean(isRecipientUpdate),
+        isRecipientUpdate,
         receivedAtCounter: envelope.receivedAtCounter,
         receivedAtDate: envelope.receivedAtDate,
-        expirationStartTimestamp: toNumber(expirationStartTimestamp) ?? 0,
+        expirationStartTimestamp: TimestampMs.fromBigInt(
+          expirationStartTimestamp ?? 0n
+        ),
       },
       this.#removeFromCache.bind(this, envelope)
     );
@@ -3496,7 +3575,8 @@ export default class MessageReceiver
 
     const callEventDetails = getCallEventForProto(
       callEvent,
-      'MessageReceiver.handleCallEvent'
+      'MessageReceiver.handleCallEvent',
+      envelope.timestamp
     );
 
     const callEventSync = new CallEventSyncEvent(
@@ -3546,6 +3626,7 @@ export default class MessageReceiver
         type: callLinkUpdateSyncType,
         rootKey,
         adminKey,
+        timestamp: envelope.timestamp,
       },
       this.#removeFromCache.bind(this, envelope)
     );
@@ -3566,7 +3647,10 @@ export default class MessageReceiver
 
     const { receivedAtCounter } = envelope;
 
-    const callLogEventDetails = getCallLogEventForProto(callLogEvent);
+    const callLogEventDetails = getCallLogEventForProto(
+      callLogEvent,
+      envelope.timestamp
+    );
     const callLogEventSync = new CallLogEventSyncEvent(
       {
         callLogEventDetails,
@@ -3779,6 +3863,44 @@ export default class MessageReceiver
     log.info('handleDeleteForMeSync: finished');
   }
 
+  async #handleAttachmentBackfillRequest(
+    envelope: ProcessedEnvelope,
+    request: Proto.SyncMessage.AttachmentBackfillRequest
+  ): Promise<void> {
+    const logId = getEnvelopeId(envelope);
+    log.info('handleAttachmentBackfillRequest', logId);
+
+    logUnexpectedUrgentValue(envelope, 'attachmentBackfillRequestSync');
+
+    const targetMessage =
+      request.targetMessage == null
+        ? undefined
+        : processAddressableMessage(request.targetMessage, logId);
+    const targetConversation =
+      request.targetConversation == null
+        ? undefined
+        : processConversationIdentifier(request.targetConversation, logId);
+
+    if (targetMessage == null || targetConversation == null) {
+      log.warn(
+        `handleAttachmentBackfillRequest(${logId}): ` +
+          'missing or invalid target, dropping'
+      );
+      this.#removeFromCache(envelope);
+      return;
+    }
+
+    const attachmentBackfillRequestSync =
+      new AttachmentBackfillRequestSyncEvent(
+        { targetMessage, targetConversation },
+        envelope.timestamp,
+        envelope.id,
+        this.#removeFromCache.bind(this, envelope)
+      );
+
+    await this.#dispatchAndWait(logId, attachmentBackfillRequestSync);
+  }
+
   async #handleAttachmentBackfillResponse(
     envelope: ProcessedEnvelope,
     response: Proto.SyncMessage.AttachmentBackfillResponse
@@ -3895,6 +4017,54 @@ export default class MessageReceiver
     await this.#dispatchAndWait(logId, deviceNameChangeEvent);
   }
 
+  async #handleUsernameChangeSync(envelope: ProcessedEnvelope): Promise<void> {
+    const logId = `handleUsernameChangeSync: ${getEnvelopeId(envelope)}`;
+    log.info(logId);
+
+    logUnexpectedUrgentValue(envelope, 'usernameChangeSync');
+
+    const usernameChangeEvent = new UsernameChangeSyncEvent(
+      this.#removeFromCache.bind(this, envelope)
+    );
+    await this.#dispatchAndWait(logId, usernameChangeEvent);
+  }
+
+  async #handleSyncRequest(
+    envelope: ProcessedEnvelope,
+    syncRequestProto: Proto.SyncMessage.Request
+  ) {
+    if (!window.ConversationController.areWePrimaryDevice()) {
+      log.info('Got SyncMessage Request');
+      this.#removeFromCache(envelope);
+      return;
+    }
+
+    const TYPE = Proto.SyncMessage.Request.Type;
+    const logId = `handleSyncRequest/${getEnvelopeId(envelope)}`;
+    log.info(logId);
+
+    let event;
+    const confirm = this.#removeFromCache.bind(this, envelope);
+    const { timestamp } = envelope;
+    const { type } = syncRequestProto;
+
+    if (type === TYPE.BLOCKED) {
+      event = new BlockSyncRequestEvent(timestamp, confirm);
+    } else if (type === TYPE.CONFIGURATION) {
+      event = new ConfigurationRequestEvent(timestamp, confirm);
+    } else if (type === TYPE.CONTACTS) {
+      event = new ContactSyncRequestEvent(timestamp, confirm);
+    } else if (type === TYPE.KEYS) {
+      event = new KeysRequestEvent(timestamp, confirm);
+    } else {
+      log.info(`${logId}: Unexpected type ${type}`);
+      this.#removeFromCache(envelope);
+      return;
+    }
+
+    await this.#dispatchAndWait(logId, event);
+  }
+
   async #handleContacts(
     envelope: ProcessedEnvelope,
     contactSyncProto: Proto.SyncMessage.Contacts
@@ -3912,7 +4082,7 @@ export default class MessageReceiver
 
     const contactSync = new ContactSyncEvent(
       processAttachment(blob),
-      Boolean(contactSyncProto.complete),
+      contactSyncProto.complete,
       envelope.receivedAtCounter,
       envelope.timestamp
     );
@@ -3921,7 +4091,8 @@ export default class MessageReceiver
 
   // This function calls applyMessageRequestResponse before setting storage so
   // proper before/after logic can be applied within that function.
-  async #handleBlocked(
+  // Exposed only for testing.
+  async _handleBlocked(
     envelope: ProcessedEnvelope,
     blocked: Proto.SyncMessage.Blocked
   ): Promise<void> {
@@ -3935,24 +4106,245 @@ export default class MessageReceiver
       receivedAtCounter: envelope.receivedAtCounter,
       receivedAtMs: envelope.receivedAtDate,
       timestamp: envelope.timestamp,
+      blockedAt: undefined,
     };
 
+    const areModernFieldsUsed =
+      blocked.blockedE164s.length ||
+      blocked.blockedAcis.length ||
+      blocked.blockedGroups.length;
+    const areLegacyFieldsUsed =
+      blocked.numbers.length ||
+      blocked.acisBinary.length ||
+      blocked.acis.length ||
+      blocked.groupIds.length;
+
+    if (areModernFieldsUsed || !areLegacyFieldsUsed) {
+      log.info(`${logId}: Using modern fields`);
+
+      {
+        const previous = this.#storage.get('blocked', []);
+        const updatedBlocked = blocked.blockedE164s
+          .map(item => {
+            if (!item.e164) {
+              return;
+            }
+
+            return {
+              e164: item.e164,
+              blockedAt: item.timestamp
+                ? TimestampMs.fromBigInt(item.timestamp)
+                : undefined,
+            };
+          })
+          .filter(isNotNil);
+
+        const { added, removed } = diffArraysAsSets(
+          previous.map(item => item.e164),
+          updatedBlocked.map(item => item.e164)
+        );
+
+        if (removed.length) {
+          await Promise.all(
+            removed.map(getAndApply(messageRequestEnum.ACCEPT))
+          );
+        }
+
+        await Promise.all(
+          updatedBlocked.map(async item => {
+            if (!item.e164 || !added.includes(item.e164)) {
+              return;
+            }
+
+            const conversation = window.ConversationController.getOrCreate(
+              item.e164,
+              'private'
+            );
+            await conversation.applyMessageRequestResponse(
+              messageRequestEnum.BLOCK,
+              {
+                ...responseInfo,
+                blockedAt: item.blockedAt,
+              }
+            );
+          })
+        );
+
+        log.info(`${logId}: New e164 blocks:`, added);
+        log.info(`${logId}: New e164 unblocks:`, removed);
+
+        await this.#storage.put('blocked', updatedBlocked);
+        itemStorage.blocked.setBlockedNumbers();
+      }
+
+      {
+        const updatedBlocked = blocked.blockedAcis
+          .map((item, index) => {
+            try {
+              const aci = fromAciUuidBytes(item.aciBinary);
+              if (!aci) {
+                return undefined;
+              }
+
+              return {
+                serviceId: aci,
+                blockedAt: item.timestamp
+                  ? TimestampMs.fromBigInt(item.timestamp)
+                  : undefined,
+              };
+            } catch (error) {
+              log.warn(
+                `${logId}: ACI ${index} was malformed`,
+                Errors.toLogFormat(error)
+              );
+              return undefined;
+            }
+          })
+          .filter(isNotNil);
+
+        const previous = this.#storage.get('blocked-uuids', []);
+        const { added, removed } = diffArraysAsSets(
+          previous.map(item => item.serviceId),
+          updatedBlocked.map(item => item.serviceId)
+        );
+
+        if (removed.length) {
+          await Promise.all(
+            removed.map(getAndApply(messageRequestEnum.ACCEPT))
+          );
+        }
+
+        await Promise.all(
+          updatedBlocked.map(async item => {
+            if (!added.includes(item.serviceId)) {
+              return;
+            }
+
+            const conversation = window.ConversationController.getOrCreate(
+              item.serviceId,
+              'private'
+            );
+            await conversation.applyMessageRequestResponse(
+              messageRequestEnum.BLOCK,
+              {
+                ...responseInfo,
+                blockedAt: item.blockedAt,
+              }
+            );
+          })
+        );
+
+        log.info(`${logId}: New aci blocks:`, added);
+        log.info(`${logId}: New aci unblocks:`, removed);
+
+        await this.#storage.put('blocked-uuids', updatedBlocked);
+        itemStorage.blocked.setBlockedServiceIds();
+      }
+
+      {
+        const updatedBlocked = blocked.blockedGroups
+          .map((item, index) => {
+            const { groupId, timestamp } = item;
+
+            if (groupId?.byteLength !== GROUPV2_ID_LENGTH) {
+              log.error(
+                `${logId}: Received invalid groupId value at index ${index}`
+              );
+              return undefined;
+            }
+
+            return {
+              groupId: Bytes.toBase64(groupId),
+              blockedAt: timestamp
+                ? TimestampMs.fromBigInt(timestamp)
+                : undefined,
+            };
+          })
+          .filter(isNotNil);
+
+        const previous = this.#storage.get('blocked-groups', []);
+        const { added, removed } = diffArraysAsSets(
+          previous.map(item => item.groupId),
+          updatedBlocked.map(item => item.groupId)
+        );
+
+        if (removed.length) {
+          await Promise.all(
+            removed.map(async item => {
+              const conversation = window.ConversationController.get(item);
+              if (!conversation) {
+                log.warn(`${logId}: Group groupv2(${item}) not found!`);
+                return;
+              }
+              await conversation.applyMessageRequestResponse(
+                messageRequestEnum.ACCEPT,
+                responseInfo
+              );
+            })
+          );
+        }
+
+        await Promise.all(
+          updatedBlocked.map(async item => {
+            if (!added.includes(item.groupId)) {
+              return;
+            }
+
+            const conversation = window.ConversationController.get(
+              item.groupId
+            );
+            if (!conversation) {
+              log.warn(`${logId}: Group groupv2(${item.groupId}) not found!`);
+              return;
+            }
+            await conversation.applyMessageRequestResponse(
+              messageRequestEnum.BLOCK,
+              { ...responseInfo, blockedAt: item.blockedAt }
+            );
+          })
+        );
+
+        log.info(
+          `${logId}: New groupId blocks:`,
+          added.map(groupId => `groupv2(${groupId})`)
+        );
+        log.info(
+          `${logId}: New groupId unblocks:`,
+          removed.map(groupId => `groupv2(${groupId})`)
+        );
+
+        await this.#storage.put('blocked-groups', updatedBlocked);
+        itemStorage.blocked.setBlockedGroups();
+      }
+
+      this.#removeFromCache(envelope);
+      return;
+    }
+
+    log.info(`${logId}: Using legacy fields`);
+
     function getAndApply(
-      type: Proto.SyncMessage.MessageRequestResponse.Type
+      type: Proto.SyncMessage.MessageRequestResponse.Type,
+      convoType: ConversationAttributesTypeType = 'private'
     ): (value: string) => Promise<void> {
       return async item => {
         const conversation = window.ConversationController.getOrCreate(
           item,
-          'private'
+          convoType
         );
         await conversation.applyMessageRequestResponse(type, responseInfo);
       };
     }
 
+    // If we get here, we need to be ready to keep all existing timestamps!
+
     if (blocked.numbers) {
       const previous = this.#storage.get('blocked', []);
 
-      const { added, removed } = diffArraysAsSets(previous, blocked.numbers);
+      const { added, removed } = diffArraysAsSets(
+        previous.map(item => item.e164),
+        blocked.numbers
+      );
       if (added.length) {
         await Promise.all(added.map(getAndApply(messageRequestEnum.BLOCK)));
       }
@@ -3962,7 +4354,13 @@ export default class MessageReceiver
 
       log.info(`${logId}: New e164 blocks:`, added);
       log.info(`${logId}: New e164 unblocks:`, removed);
-      await this.#storage.put('blocked', blocked.numbers);
+
+      const updatedBlocked = previous
+        .filter(item => !removed.includes(item.e164))
+        .concat(added.map(e164 => ({ e164, blockedAt: undefined })));
+
+      await this.#storage.put('blocked', updatedBlocked);
+      itemStorage.blocked.setBlockedNumbers();
     }
     if (blocked.acisBinary?.length || blocked.acis?.length) {
       const previous = this.#storage.get('blocked-uuids', []);
@@ -3999,7 +4397,13 @@ export default class MessageReceiver
         throw new Error('No blocked acis');
       }
 
-      const { added, removed } = diffArraysAsSets(previous, acis);
+      // Older desktops might send the release note serviceId incorrectly
+      acis = acis.filter(aci => !isReservedServiceId(aci));
+
+      const { added, removed } = diffArraysAsSets(
+        previous.map(item => item.serviceId),
+        acis
+      );
       if (added.length) {
         await Promise.all(added.map(getAndApply(messageRequestEnum.BLOCK)));
       }
@@ -4009,7 +4413,13 @@ export default class MessageReceiver
 
       log.info(`${logId}: New aci blocks:`, added);
       log.info(`${logId}: New aci unblocks:`, removed);
-      await this.#storage.put('blocked-uuids', acis);
+
+      const updatedBlocked = previous
+        .filter(item => !removed.includes(item.serviceId))
+        .concat(added.map(serviceId => ({ serviceId, blockedAt: undefined })));
+
+      await this.#storage.put('blocked-uuids', updatedBlocked);
+      itemStorage.blocked.setBlockedServiceIds();
     }
 
     if (blocked.groupIds) {
@@ -4024,7 +4434,10 @@ export default class MessageReceiver
         }
       });
 
-      const { added, removed } = diffArraysAsSets(previous, groupIds);
+      const { added, removed } = diffArraysAsSets(
+        previous.map(item => item.groupId),
+        groupIds
+      );
       if (added.length) {
         await Promise.all(
           added.map(async item => {
@@ -4064,33 +4477,36 @@ export default class MessageReceiver
         `${logId}: New groupId unblocks:`,
         removed.map(groupId => `groupv2(${groupId})`)
       );
-      await this.#storage.put('blocked-groups', groupIds);
+
+      const updatedBlocked = previous
+        .filter(item => !removed.includes(item.groupId))
+        .concat(added.map(groupId => ({ groupId, blockedAt: undefined })));
+
+      await this.#storage.put('blocked-groups', updatedBlocked);
+      itemStorage.blocked.setBlockedGroups();
     }
 
     this.#removeFromCache(envelope);
   }
 
   #isBlocked(number: string): boolean {
+    const conversation = window.ConversationController.get(number);
+    if (conversation) {
+      return conversation.isBlocked();
+    }
     return this.#storage.blocked.isBlocked(number);
   }
 
   #isServiceIdBlocked(serviceId: ServiceIdString): boolean {
+    const conversation = window.ConversationController.get(serviceId);
+    if (conversation) {
+      return conversation.isBlocked();
+    }
     return this.#storage.blocked.isServiceIdBlocked(serviceId);
   }
 
   #isGroupBlocked(groupId: string): boolean {
     return this.#storage.blocked.isGroupBlocked(groupId);
-  }
-
-  async #handleEndSession(
-    envelope: ProcessedEnvelope,
-    theirServiceId: ServiceIdString
-  ): Promise<void> {
-    log.info(`handleEndSession: closing sessions for ${theirServiceId}`);
-
-    logUnexpectedUrgentValue(envelope, 'resetSession');
-
-    await signalProtocolStore.archiveAllSessions(theirServiceId);
   }
 
   #processDecrypted(
@@ -4268,9 +4684,10 @@ function processBackfilledAttachment(
     'MessageReceiver.handleAttachmentBackfillResponse: ' +
       'invalid attachment pointer'
   );
+  const sanitized = replaceUnicodeV2(attachment);
   return {
     attachment: {
-      ...attachment,
+      ...sanitized,
 
       // Resumable downloads
       downloadPath: createName(),

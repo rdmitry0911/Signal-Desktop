@@ -6,15 +6,16 @@ import { Worker } from 'node:worker_threads';
 import { format } from 'node:util';
 import { app } from 'electron';
 
-import { strictAssert } from '../util/assert.std.js';
-import { explodePromise } from '../util/explodePromise.std.js';
-import type { LoggerType } from '../types/Logging.std.js';
-import * as Errors from '../types/errors.std.js';
-import { SqliteErrorKind } from './errors.std.js';
+import { strictAssert } from '../util/assert.std.ts';
+import { explodePromise } from '../util/explodePromise.std.ts';
+import { getAppRootDir } from '../util/appRootDir.main.ts';
+import type { LoggerType } from '../types/Logging.std.ts';
+import * as Errors from '../types/errors.std.ts';
+import { SqliteErrorKind } from './errors.std.ts';
 import type {
   ServerReadableDirectInterface,
   ServerWritableDirectInterface,
-} from './Interface.std.js';
+} from './Interface.std.ts';
 
 const MIN_TRACE_DURATION = 40;
 
@@ -29,6 +30,7 @@ const PAGING_QUERIES = new Set<keyof ServerReadableDirectInterface>([
 
 export type InitializeOptions = Readonly<{
   appVersion: string;
+  cdn0Url: string;
   configDir: string;
   key: string;
   logger: LoggerType;
@@ -42,6 +44,10 @@ export type WorkerRequest = Readonly<
     }
   | {
       type: 'close' | 'removeDB';
+    }
+  | {
+      type: 'walCheckpoint';
+      reason: string;
     }
   | {
       type: 'sqlCall:read';
@@ -78,8 +84,12 @@ export type WrappedWorkerResponse =
           }>
         | undefined;
       errorKind: SqliteErrorKind | undefined;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      // oxlint-disable-next-line typescript/no-explicit-any
       response: any;
+    }>
+  | Readonly<{
+      type: 'walCheckpointNeeded';
+      reason: string;
     }>
   | WrappedWorkerLogEntry;
 
@@ -130,10 +140,12 @@ export class MainSQL {
   #seq = 0;
   #logger?: LoggerType;
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  #onResponse = new Map<number, ResponseEntry<any>>();
+  // oxlint-disable-next-line typescript/no-explicit-any
+  readonly #onResponse = new Map<number, ResponseEntry<any>>();
 
-  #shouldLogQueryTime: (queryName: string) => boolean;
+  #checkpointPendingReason: string | null = null;
+
+  readonly #shouldLogQueryTime: (queryName: string) => boolean;
   #shouldTrackQueryStats = false;
 
   #queryStats?: {
@@ -147,7 +159,7 @@ export class MainSQL {
   // Without `app`, as in a utility process, all options are required.
   constructor({
     workerCount = WORKER_COUNT,
-    appPath = app.getAppPath(),
+    appPath = getAppRootDir(),
     isPackaged = app.isPackaged,
   }: {
     workerCount?: number;
@@ -174,6 +186,7 @@ export class MainSQL {
 
   public async initialize({
     appVersion,
+    cdn0Url,
     configDir,
     key,
     logger,
@@ -186,11 +199,12 @@ export class MainSQL {
 
     this.#onReady = (async () => {
       const primary = this.#pool[0];
+      strictAssert(primary, 'Missing primary');
       const rest = this.#pool.slice(1);
 
       await this.#send(primary, {
         type: 'init',
-        options: { appVersion, configDir, key },
+        options: { appVersion, cdn0Url, configDir, key },
         isPrimary: true,
       });
 
@@ -198,7 +212,7 @@ export class MainSQL {
         rest.map(worker =>
           this.#send(worker, {
             type: 'init',
-            options: { appVersion, configDir, key },
+            options: { appVersion, cdn0Url, configDir, key },
             isPrimary: false,
           })
         )
@@ -286,26 +300,41 @@ export class MainSQL {
     method: Method,
     ...args: Parameters<ServerReadableDirectInterface[Method]>
   ): Promise<ReturnType<ServerReadableDirectInterface[Method]>> {
+    return this.#sqlRead({
+      type: 'sqlCall:read',
+      method,
+      args,
+    }) as Promise<ReturnType<ServerReadableDirectInterface[Method]>>;
+  }
+
+  async #sqlRead(
+    request: Extract<WorkerRequest, { type: 'sqlCall:read' }>
+  ): Promise<unknown> {
     type SqlCallResult = Readonly<{
-      result: ReturnType<ServerReadableDirectInterface[Method]>;
+      result: unknown;
       duration: number;
     }>;
+
+    if (request.method === 'pageBackupMessages' && this.#pauseWaiters == null) {
+      throw new Error(
+        'pageBackupMessages can only run after pauseWriteAccess()'
+      );
+    }
 
     // pageMessages runs over several queries and needs to have access to
     // the same temporary table, it also creates temporary insert/update
     // triggers so it has to run on the same connection that updates the tables
-    const isPaging = PAGING_QUERIES.has(method);
+    const isPaging = PAGING_QUERIES.has(request.method);
 
     const entry = isPaging ? this.#pool[0] : this.#getWorker();
     strictAssert(entry != null, 'Must have a pool entry');
 
-    const { result, duration } = await this.#send<SqlCallResult>(entry, {
-      type: 'sqlCall:read',
-      method,
-      args,
-    });
+    const { result, duration } = await this.#send<SqlCallResult>(
+      entry,
+      request
+    );
 
-    this.#traceDuration(method, duration);
+    this.#traceDuration(request.method, duration);
 
     return result;
   }
@@ -314,28 +343,37 @@ export class MainSQL {
     method: Method,
     ...args: Parameters<ServerWritableDirectInterface[Method]>
   ): Promise<ReturnType<ServerWritableDirectInterface[Method]>> {
-    type Result = ReturnType<ServerWritableDirectInterface[Method]>;
+    return this.#sqlWrite({
+      type: 'sqlCall:write',
+      method,
+      args,
+    }) as Promise<ReturnType<ServerWritableDirectInterface[Method]>>;
+  }
+
+  async #sqlWrite(
+    request: Extract<WorkerRequest, { type: 'sqlCall:write' }>
+  ): Promise<unknown> {
     type SqlCallResult = Readonly<{
-      result: Result;
+      result: unknown;
       duration: number;
     }>;
 
     while (this.#pauseWaiters != null) {
       const { promise, resolve } = explodePromise<void>();
       this.#pauseWaiters.push(resolve);
-      // eslint-disable-next-line no-await-in-loop
+      // oxlint-disable-next-line no-await-in-loop
       await promise;
     }
 
     const primary = this.#pool[0];
+    strictAssert(primary, 'Missing primary');
 
-    const { result, duration } = await this.#send<SqlCallResult>(primary, {
-      type: 'sqlCall:write',
-      method,
-      args,
-    });
+    const { result, duration } = await this.#send<SqlCallResult>(
+      primary,
+      request
+    );
 
-    this.#traceDuration(method, duration);
+    this.#traceDuration(request.method, duration);
 
     return result;
   }
@@ -374,7 +412,7 @@ export class MainSQL {
     }
 
     const seq = this.#seq;
-    // eslint-disable-next-line no-bitwise
+    // oxlint-disable-next-line no-bitwise
     this.#seq = (this.#seq + 1) >>> 0;
 
     const { promise: result, resolve, reject } = explodePromise<Response>();
@@ -391,17 +429,38 @@ export class MainSQL {
     entry.worker.postMessage(wrappedRequest);
 
     try {
-      // eslint-disable-next-line no-param-reassign
+      // oxlint-disable-next-line no-param-reassign
       entry.load += 1;
       return await result;
     } finally {
-      // eslint-disable-next-line no-param-reassign
+      // oxlint-disable-next-line no-param-reassign
       entry.load -= 1;
+      this.#maybeRunCheckpoint();
     }
+  }
+
+  #maybeRunCheckpoint(): void {
+    if (!this.#isReady || this.#checkpointPendingReason == null) {
+      return;
+    }
+
+    for (const entry of this.#pool) {
+      if (entry.load !== 0) {
+        return;
+      }
+    }
+
+    const reason = this.#checkpointPendingReason;
+    this.#checkpointPendingReason = null;
+    const primary = this.#pool[0];
+    strictAssert(primary, 'Missing primary');
+    void this.#send(primary, { type: 'walCheckpoint', reason });
   }
 
   async #terminate(request: WorkerRequest): Promise<void> {
     const primary = this.#pool[0];
+    strictAssert(primary, 'Missing primary');
+
     const rest = this.#pool.slice(1);
 
     // Terminate non-primary workers first
@@ -451,7 +510,7 @@ export class MainSQL {
     this.#logger?.info(
       `Top ${maxQueriesToLog} queries by cumulative duration (ms) over last ${epochDuration}ms` +
         `${epochName ? ` during '${epochName}'` : ''}: ` +
-        `${sortedByCumulativeDuration
+        sortedByCumulativeDuration
           .slice(0, maxQueriesToLog)
           .map(stats => {
             return (
@@ -461,7 +520,7 @@ export class MainSQL {
               `count: ${stats.count}`
             );
           })
-          .join(' ||| ')}` +
+          .join(' ||| ') +
         `; Total cumulative duration of all SQL queries during this epoch: ${this.#roundDuration(cumulativeDuration)}ms`
     );
   }
@@ -495,7 +554,7 @@ export class MainSQL {
   }
 
   #createWorker(): CreateWorkerResultType {
-    const scriptPath = join(this.#appPath, 'ts', 'sql', 'mainWorker.node.js');
+    const scriptPath = join(this.#appPath, 'bundles', 'workers', 'sql.js');
 
     const worker = new Worker(scriptPath);
 
@@ -504,6 +563,12 @@ export class MainSQL {
         const { level, args } = wrappedResponse;
         strictAssert(this.#logger !== undefined, 'Logger not initialized');
         this.#logger[level](`MainSQL: ${format(...args)}`);
+        return;
+      }
+
+      if (wrappedResponse.type === 'walCheckpointNeeded') {
+        this.#checkpointPendingReason = wrappedResponse.reason;
+        this.#maybeRunCheckpoint();
         return;
       }
 
@@ -536,6 +601,8 @@ export class MainSQL {
   // Find first pool entry with minimal load
   #getWorker(): PoolEntry {
     let min = this.#pool[0];
+    strictAssert(min, 'Missing min');
+
     for (const entry of this.#pool) {
       if (min && min.load < entry.load) {
         continue;

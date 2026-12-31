@@ -2,26 +2,28 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import lodash from 'lodash';
-import React, { useCallback } from 'react';
+import classNames from 'classnames';
+import { useCallback, useState, useMemo, useEffect, type JSX } from 'react';
 import type { ListRowProps } from 'react-virtualized';
 
-import type { ConversationType } from '../state/ducks/conversations.preload.js';
-import type { LocalizerType } from '../types/Util.std.js';
-import { ToastType } from '../types/Toast.dom.js';
-import { filterAndSortConversations } from '../util/filterAndSortConversations.std.js';
-import { ConfirmationDialog } from './ConfirmationDialog.dom.js';
-import type { GroupListItemConversationType } from './conversationList/GroupListItem.dom.js';
+import type { ConversationType } from '../state/ducks/conversations.preload.ts';
+import type { LocalizerType } from '../types/Util.std.ts';
+import { ToastType } from '../types/Toast.std.ts';
+import { filterAndSortConversations } from '../util/filterAndSortConversations.std.ts';
+import type { GroupListItemConversationType } from './conversationList/GroupListItem.dom.tsx';
 import {
   DisabledReason,
   GroupListItem,
-} from './conversationList/GroupListItem.dom.js';
-import { Modal } from './Modal.dom.js';
-import { SearchInput } from './SearchInput.dom.js';
-import { useRestoreFocus } from '../hooks/useRestoreFocus.dom.js';
-import { ListView } from './ListView.dom.js';
-import { ListTile } from './ListTile.dom.js';
-import type { ShowToastAction } from '../state/ducks/toast.preload.js';
-import { SizeObserver } from '../hooks/useSizeObserver.dom.js';
+} from './conversationList/GroupListItem.dom.tsx';
+import { AxoDialog } from '@signalapp/axo/AxoDialog';
+import { AxoSearchField } from '@signalapp/axo/AxoSearchField';
+import { tw } from '@signalapp/axo/tw';
+import { ListView } from './ListView.dom.tsx';
+import { ListTile } from './ListTile.dom.tsx';
+import type { ShowToastAction } from '../state/ducks/toast.dom.ts';
+import { SizeObserver } from '../hooks/useSizeObserver.dom.tsx';
+import { strictAssert } from '../util/assert.std.ts';
+import { AxoConfirmDialog } from '@signalapp/axo/AxoConfirmDialog';
 
 const { pick } = lodash;
 
@@ -55,17 +57,17 @@ export function AddUserToAnotherGroupModal({
   showToast,
   candidateConversations,
   regionCode,
-}: Props): React.JSX.Element | null {
-  const [searchTerm, setSearchTerm] = React.useState('');
-  const [filteredConversations, setFilteredConversations] = React.useState(
+}: Props): JSX.Element | null {
+  const [searchTerm, setSearchTerm] = useState('');
+  const [filteredConversations, setFilteredConversations] = useState(
     filterAndSortConversations(candidateConversations, '', undefined)
   );
 
-  const [selectedGroupId, setSelectedGroupId] = React.useState<
-    undefined | string
-  >(undefined);
+  const [selectedGroupId, setSelectedGroupId] = useState<undefined | string>(
+    undefined
+  );
 
-  const groupLookup: Map<string, ConversationType> = React.useMemo(() => {
+  const groupLookup: Map<string, ConversationType> = useMemo(() => {
     const map = new Map();
     candidateConversations.forEach(conversation => {
       map.set(conversation.id, conversation);
@@ -73,11 +75,9 @@ export function AddUserToAnotherGroupModal({
     return map;
   }, [candidateConversations]);
 
-  const [inputRef] = useRestoreFocus();
-
   const normalizedSearchTerm = searchTerm.trim();
 
-  React.useEffect(() => {
+  useEffect(() => {
     const timeout = setTimeout(() => {
       setFilteredConversations(
         filterAndSortConversations(
@@ -101,16 +101,19 @@ export function AddUserToAnotherGroupModal({
     ? groupLookup.get(selectedGroupId)
     : undefined;
 
-  const handleSearchInputChange = React.useCallback(
-    (event: React.ChangeEvent<HTMLInputElement>) => {
-      setSearchTerm(event.target.value);
+  const handleOpenChange = useCallback(
+    (open: boolean) => {
+      if (!open) {
+        toggleAddUserToAnotherGroupModal(undefined);
+      }
     },
-    [setSearchTerm]
+    [toggleAddUserToAnotherGroupModal]
   );
 
-  const handleGetRow = React.useCallback(
+  const handleGetRow = useCallback(
     (idx: number): GroupListItemConversationType => {
       const convo = filteredConversations[idx];
+      strictAssert(convo, 'Missing conversation');
 
       // these are always populated in the case of a group
       const memberships = convo.memberships ?? [];
@@ -162,89 +165,95 @@ export function AddUserToAnotherGroupModal({
   );
 
   return (
-    <>
-      {!selectedGroup && (
-        <Modal
-          modalName="AddUserToAnotherGroupModal"
-          hasXButton
-          i18n={i18n}
-          onClose={toggleAddUserToAnotherGroupModal}
-          title={i18n('icu:AddUserToAnotherGroupModal__title')}
-          moduleClassName="AddUserToAnotherGroupModal"
-          padded={false}
-        >
-          <div className="AddUserToAnotherGroupModal__main-body">
-            <SearchInput
-              i18n={i18n}
+    <AxoDialog.Root open onOpenChange={handleOpenChange}>
+      <AxoDialog.Content size="md" escape="cancel-is-noop">
+        <AxoDialog.Header>
+          <AxoDialog.Title>
+            {i18n('icu:AddUserToAnotherGroupModal__title')}
+          </AxoDialog.Title>
+          <AxoDialog.Close />
+        </AxoDialog.Header>
+        <AxoDialog.Search>
+          <AxoSearchField.Root value={searchTerm} onValueChange={setSearchTerm}>
+            <AxoSearchField.Icon />
+            <AxoSearchField.Input
               placeholder={i18n(
                 'icu:AddUserToAnotherGroupModal__search-placeholder'
               )}
-              onChange={handleSearchInputChange}
-              ref={inputRef}
-              value={searchTerm}
+              autoFocus
             />
-            <SizeObserver>
-              {(ref, size) => {
-                return (
-                  <div
-                    className="AddUserToAnotherGroupModal__list-wrapper"
-                    ref={ref}
-                  >
-                    {size != null && (
-                      <ListView
-                        width={size.width}
-                        height={size.height}
-                        rowCount={filteredConversations.length}
-                        calculateRowHeight={handleCalculateRowHeight}
-                        rowRenderer={renderGroupListItem}
-                      />
-                    )}
-                  </div>
-                );
-              }}
-            </SizeObserver>
-          </div>
-        </Modal>
-      )}
+            <AxoSearchField.Clear />
+          </AxoSearchField.Root>
+        </AxoDialog.Search>
+        <AxoDialog.Body
+          scrollbarWidth="none"
+          // ListView has its own scroll container
+          padding="deprecated-only-scrollbar-gutter"
+        >
+          <SizeObserver>
+            {(ref, size) => {
+              return (
+                <div
+                  ref={ref}
+                  className={classNames(
+                    'AddUserToAnotherGroupModal',
+                    tw('h-110 w-full')
+                  )}
+                >
+                  {size != null && !size.hidden && (
+                    <ListView
+                      width={size.width}
+                      height={size.height}
+                      rowCount={filteredConversations.length}
+                      calculateRowHeight={handleCalculateRowHeight}
+                      rowRenderer={renderGroupListItem}
+                    />
+                  )}
+                </div>
+              );
+            }}
+          </SizeObserver>
+        </AxoDialog.Body>
+      </AxoDialog.Content>
 
       {selectedGroupId && selectedGroup && (
-        <ConfirmationDialog
-          dialogName="AddUserToAnotherGroupModal__confirm"
+        <AxoConfirmDialog.Root
+          open
+          onOpenChange={() => setSelectedGroupId(undefined)}
           title={i18n('icu:AddUserToAnotherGroupModal__confirm-title')}
-          i18n={i18n}
-          onClose={() => setSelectedGroupId(undefined)}
-          actions={[
-            {
-              text: i18n('icu:AddUserToAnotherGroupModal__confirm-add'),
-              style: 'affirmative',
-              action: () => {
-                showToast({
-                  toastType: ToastType.AddingUserToGroup,
-                  parameters: {
-                    contact: contact.title,
-                  },
-                });
-                addMembersToGroup(selectedGroupId, [contact.id], {
-                  onSuccess: () =>
-                    showToast({
-                      toastType: ToastType.UserAddedToGroup,
-                      parameters: {
-                        contact: contact.title,
-                        group: selectedGroup.title,
-                      },
-                    }),
-                });
-                toggleAddUserToAnotherGroupModal(undefined);
-              },
-            },
-          ]}
-        >
-          {i18n('icu:AddUserToAnotherGroupModal__confirm-message', {
+          description={i18n('icu:AddUserToAnotherGroupModal__confirm-message', {
             contact: contact.title,
             group: selectedGroup.title,
           })}
-        </ConfirmationDialog>
+        >
+          <AxoConfirmDialog.Cancel />
+          <AxoConfirmDialog.Action
+            variant="strong-primary"
+            onClick={() => {
+              showToast({
+                toastType: ToastType.AddingUserToGroup,
+                parameters: {
+                  contact: contact.title,
+                },
+              });
+              addMembersToGroup(selectedGroupId, [contact.id], {
+                onSuccess: () => {
+                  showToast({
+                    toastType: ToastType.UserAddedToGroup,
+                    parameters: {
+                      contact: contact.title,
+                      group: selectedGroup.title,
+                    },
+                  });
+                },
+              });
+              toggleAddUserToAnotherGroupModal(undefined);
+            }}
+          >
+            {i18n('icu:AddUserToAnotherGroupModal__confirm-add')}
+          </AxoConfirmDialog.Action>
+        </AxoConfirmDialog.Root>
       )}
-    </>
+    </AxoDialog.Root>
   );
 }

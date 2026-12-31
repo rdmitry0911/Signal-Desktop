@@ -8,26 +8,26 @@
 
 import lodash from 'lodash';
 
-import * as Bytes from '../Bytes.std.js';
-import { createLogger } from '../logging/log.std.js';
-import { signalProtocolStore } from '../SignalProtocolStore.preload.js';
-import { DataReader } from '../sql/Client.preload.js';
-import { AppViewType } from '../state/ducks/app.preload.js';
-import { itemStorage } from '../textsecure/Storage.preload.js';
-import * as Errors from '../types/errors.std.js';
-import { InstallScreenStep } from '../types/InstallScreen.std.js';
+import * as Bytes from '../Bytes.std.ts';
+import { createLogger } from '../logging/log.std.ts';
+import { signalProtocolStore } from '../SignalProtocolStore.preload.ts';
+import { DataReader } from '../sql/Client.dom.ts';
+import { AppViewType } from '../types/app.std.ts';
+import { itemStorage } from '../textsecure/Storage.dom.ts';
+import * as Errors from '../types/errors.std.ts';
+import { InstallScreenStep } from '../types/InstallScreen.std.ts';
 import {
   STATEMENT_PREFIX,
   type PluginWindowRequest,
   type PluginWindowResult,
   type ReportProgress,
-} from '../types/PluginSurface.std.js';
-import * as Registration from '../util/registration.preload.js';
-import { showConfirmationDialog } from '../util/showConfirmationDialog.dom.js';
-import { backupsService } from './backups/index.preload.js';
-import { validateLocalBackupStructure } from './backups/util/localBackup.node.js';
-import { mergeHistory } from './mergeHistory.preload.js';
-import { askForHistory } from './pluginHistory.dom.js';
+} from '../types/PluginSurface.std.ts';
+import * as Registration from '../util/registration.dom.ts';
+import { showConfirmationDialog } from '../util/showConfirmationDialog.dom.tsx';
+import { backupsService } from './backups/index.preload.ts';
+import { validateLocalBackupStructure } from './backups/util/localBackup.node.ts';
+import { mergeHistory } from './mergeHistory.preload.ts';
+import { askForHistory } from './pluginHistory.dom.ts';
 
 const { throttle } = lodash;
 
@@ -45,12 +45,9 @@ function askUser(pluginName: string): Promise<boolean> {
   const { i18n } = window.SignalContext;
   return new Promise(resolve => {
     showConfirmationDialog({
-      dialogName: 'PluginBackup.export',
       title: i18n('icu:PluginBackup__title'),
       description: i18n('icu:PluginBackup__body', { plugin: pluginName }),
       okText: i18n('icu:PluginBackup__confirm'),
-      noMouseClose: true,
-      onTopOfEverything: true,
       resolve: () => resolve(true),
       reject: () => resolve(false),
     });
@@ -59,17 +56,13 @@ function askUser(pluginName: string): Promise<boolean> {
 
 /** The question whether to continue with an import. */
 function askAboutImport(
-  dialogName: string,
   texts: Readonly<{ title: string; description: string; okText: string }>,
-  confirmStyle: 'affirmative' | 'negative'
+  confirmStyle: 'strong-primary' | 'strong-destructive'
 ): Promise<boolean> {
   return new Promise(resolve => {
     showConfirmationDialog({
-      dialogName,
       ...texts,
       confirmStyle,
-      noMouseClose: true,
-      onTopOfEverything: true,
       resolve: () => resolve(true),
       reject: () => resolve(false),
     });
@@ -79,29 +72,27 @@ function askAboutImport(
 function askToAdd(plugin: string): Promise<boolean> {
   const { i18n } = window.SignalContext;
   return askAboutImport(
-    'PluginBackup.add',
     {
       title: i18n('icu:PluginBackup__add-title'),
       description: i18n('icu:PluginBackup__add-body', {
         plugin,
-        account: itemStorage.user.getNumber() ?? '',
+        account: itemStorage.user.getOptionalNumber() ?? '',
       }),
       okText: i18n('icu:PluginBackup__add-confirm'),
     },
-    'affirmative'
+    'strong-primary'
   );
 }
 
 function askToReplace(count: number): Promise<boolean> {
   const { i18n } = window.SignalContext;
   return askAboutImport(
-    'PluginBackup.replace',
     {
       title: i18n('icu:PluginBackup__replace-title'),
       description: i18n('icu:PluginBackup__replace-body', { count }),
       okText: i18n('icu:PluginBackup__replace-confirm'),
     },
-    'negative'
+    'strong-destructive'
   );
 }
 

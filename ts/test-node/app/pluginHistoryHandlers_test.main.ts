@@ -18,29 +18,29 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type SQL from '@signalapp/sqlcipher';
 
-import { PluginAccount } from '../../../app/PluginAccount.main.js';
-import { PluginDialogs } from '../../../app/PluginDialogs.main.js';
-import { PluginExports } from '../../../app/pluginExports.main.js';
-import { hashContents } from '../../../app/pluginBackupStatement.node.js';
+import { PluginAccount } from '../../../app/PluginAccount.main.ts';
+import { PluginDialogs } from '../../../app/PluginDialogs.main.ts';
+import { PluginExports } from '../../../app/pluginExports.main.ts';
+import { hashContents } from '../../../app/pluginBackupStatement.node.ts';
 import {
   createHistoryHandlers,
   findSignalDesktop,
   type DecryptKey,
-} from '../../../app/pluginHistoryHandlers.main.js';
-import { RpcError } from '../../../app/SPPDispatcher.main.js';
+} from '../../../app/pluginHistoryHandlers.main.ts';
+import { RpcError } from '../../../app/SPPDispatcher.main.ts';
 import {
   createHistoryDatabase,
   HISTORY_ACI,
   HISTORY_KEY as KEY,
   HISTORY_POOL,
   historyIdentity,
-} from '../../test-helpers/desktopHistory.node.js';
+} from '../../test-helpers/desktopHistory.node.ts';
 import {
   LinkState,
   STATEMENT_PREFIX,
   type PluginHostProgress,
   type PluginWindowRequest,
-} from '../../types/PluginSurface.std.js';
+} from '../../types/PluginSurface.std.ts';
 
 const ID = 'dev.example.plugin';
 const METHOD = 'signal/openDesktopHistory';

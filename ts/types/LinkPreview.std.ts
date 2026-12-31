@@ -4,38 +4,39 @@
 import lodash from 'lodash';
 // This file gets imported into renderer that does not have access to Node.js
 // builtins, use an `npm` package.
-// eslint-disable-next-line import/enforce-node-protocol-usage
+// oxlint-disable-next-line unicorn/prefer-node-protocol
 import nodeUrl from 'url';
 import LinkifyIt from 'linkify-it';
 
-import { maybeParseUrl } from '../util/url.std.js';
-import { replaceEmojiWithSpaces } from '../util/emoji.std.js';
-import { count } from '../util/grapheme.std.js';
+import { maybeParseUrl } from '../util/url.std.ts';
 
-import type { AttachmentWithHydratedData } from './Attachment.std.js';
+import type { InMemoryAttachmentDraftType } from './Attachment.std.ts';
 import {
   artAddStickersRoute,
   groupInvitesRoute,
   linkCallRoute,
-} from '../util/signalRoutes.std.js';
-import type { Backups } from '../protobuf/index.std.js';
-import type { LinkPreviewType } from './message/LinkPreviews.std.js';
+} from '../util/signalRoutes.std.ts';
+import type { Backups } from '../protobuf/index.std.ts';
+import type { LinkPreviewType } from './message/LinkPreviews.std.ts';
+import { Emoji } from '@signalapp/emoji';
 
-const { isNumber, compact, isEmpty, range } = lodash;
+const { isNumber, compact, isEmpty } = lodash;
 
-export type LinkPreviewImage = AttachmentWithHydratedData;
+export type LinkPreviewDraftImageType = InMemoryAttachmentDraftType;
 
-export type LinkPreviewResult = {
-  title: string | null;
+export type LinkPreviewDraftType = {
+  title: string | undefined;
   url: string;
-  image?: LinkPreviewImage;
-  description: string | null;
-  date: number | null;
-};
+  image?: LinkPreviewDraftImageType;
+  description: string | undefined;
+  date: number | undefined;
 
-export type LinkPreviewWithDomain = {
-  domain: string;
-} & LinkPreviewResult;
+  // Hydrated separately
+  domain: string | undefined;
+  isStickerPack: boolean;
+  isCallLink: boolean;
+  callLinkRoomId: string | undefined;
+};
 
 export enum LinkPreviewSourceType {
   Composer,
@@ -164,9 +165,11 @@ export function findLinks(text: string, caretLocation?: number): Array<string> {
   }
 
   const haveCaretLocation = isNumber(caretLocation);
-  const textLength = count(text || '');
+  const textWithoutEmoji = Emoji.replaceEmojiWithOneSpace(text);
+  const textLength = textWithoutEmoji.length;
 
-  const matches = linkify.match(text ? replaceEmojiWithSpaces(text) : '') || [];
+  const matches = linkify.match(textWithoutEmoji) ?? [];
+
   return compact(
     matches.map(match => {
       if (!haveCaretLocation) {
@@ -207,37 +210,6 @@ export function getDomain(href: string): string {
   return url.hostname;
 }
 
-// See <https://tools.ietf.org/html/rfc3986>.
-const VALID_URI_CHARACTERS = new Set([
-  '%',
-  // "gen-delims"
-  ':',
-  '/',
-  '?',
-  '#',
-  '[',
-  ']',
-  '@',
-  // "sub-delims"
-  '!',
-  '$',
-  '&',
-  "'",
-  '(',
-  ')',
-  '*',
-  '+',
-  ',',
-  ';',
-  '=',
-  // unreserved
-  ...String.fromCharCode(...range(65, 91), ...range(97, 123)),
-  ...range(10).map(String),
-  '-',
-  '.',
-  '_',
-  '~',
-]);
 const ASCII_PATTERN = /[\u0020-\u007F]/g;
 const MAX_HREF_LENGTH = 2 ** 12;
 
@@ -304,12 +276,5 @@ export function isLinkSneaky(href: string): boolean {
     return true;
   }
 
-  // We can't use `url.pathname` (and so on) because it automatically encodes strings.
-  //   For example, it turns `/aquí` into `/aqu%C3%AD`.
-  const startOfPathAndHash = href.indexOf('/', url.protocol.length + 4);
-  const pathAndHash =
-    startOfPathAndHash === -1 ? '' : href.substr(startOfPathAndHash);
-  return [...pathAndHash].some(
-    character => !VALID_URI_CHARACTERS.has(character)
-  );
+  return false;
 }

@@ -30,15 +30,16 @@ import {
 } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
-import { createLogger } from '../ts/logging/log.std.js';
-import type { PluginDialogs } from './PluginDialogs.main.js';
-import type { PluginDirectories } from './PluginState.node.js';
+import { createLogger } from '../ts/logging/log.std.ts';
+import type { PluginDialogs } from './PluginDialogs.main.ts';
+import type { PluginDirectories } from './PluginState.node.ts';
 import {
   ERR_INTERNAL,
   ERR_INVALID_PARAMS,
   RpcError,
+  type JsonValue,
   type SignalHandlerMap,
-} from './SPPDispatcher.main.js';
+} from './SPPDispatcher.main.ts';
 
 const log = createLogger('pluginFileHandlers');
 
@@ -184,7 +185,7 @@ export function createFileHandlers({
       ) {
         throw new RpcError(ERR_INVALID_PARAMS, 'extensions: invalid');
       }
-      const show = async () => {
+      const show = async (): Promise<JsonValue> => {
         const path = await fileDialogs.chooseFile(
           getName(pluginId),
           extensions
@@ -233,7 +234,7 @@ export function createFileHandlers({
         throw new RpcError(ERR_INVALID_PARAMS, 'name: invalid');
       }
       const { stateDir } = getDirectories(pluginId);
-      const show = async () => {
+      const show = async (): Promise<JsonValue> => {
         // Open before the dialog: what the user saves is what was there then.
         const { file, size } = await openOutgoing(stateDir, name);
         try {

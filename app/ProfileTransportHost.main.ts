@@ -8,26 +8,28 @@ import { join } from 'node:path';
 
 import { safeStorage, utilityProcess, type UtilityProcess } from 'electron';
 
-import { createLogger } from '../ts/logging/log.std.js';
-import { getLogLevelString } from '../ts/logging/shared.std.js';
-import { strictAssert } from '../ts/util/assert.std.js';
+import { getAppRootDir } from '../ts/util/appRootDir.main.ts';
+
+import { createLogger } from '../ts/logging/log.std.ts';
+import { getLogLevelString } from '../ts/logging/shared.std.ts';
+import { strictAssert } from '../ts/util/assert.std.ts';
 import {
   explodePromise,
   type ExplodePromiseResultType,
-} from '../ts/util/explodePromise.std.js';
-import { sleep } from '../ts/util/sleep.std.js';
-import type { ProfileAccount } from './ProfileDecryptor.main.js';
+} from '../ts/util/explodePromise.std.ts';
+import { sleep } from '../ts/util/sleep.std.ts';
+import type { ProfileAccount } from './ProfileDecryptor.main.ts';
 import type {
   DrainOptions,
   DrainResult,
   WakeReason,
-} from './ProfileTransport.main.js';
+} from './ProfileTransport.main.ts';
 import type {
   TransportCall,
   TransportMessage,
   TransportRequest,
   TransportSettings,
-} from './ProfileTransportProcess.main.js';
+} from './ProfileTransportProcess.main.ts';
 
 const log = createLogger('ProfileTransportHost');
 
@@ -173,7 +175,7 @@ export class ProfileTransportHost {
 
   #start(): Child {
     const child = utilityProcess.fork(
-      join(__dirname, 'ProfileTransportProcess.main.js'),
+      join(getAppRootDir(), 'bundles', 'profile-transport.js'),
       [],
       {
         serviceName: 'Background receiver',

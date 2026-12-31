@@ -3,7 +3,7 @@
 
 import { z } from 'zod';
 
-import { createLogger } from '../ts/logging/log.std.js';
+import { createLogger } from '../ts/logging/log.std.ts';
 
 const log = createLogger('PluginManifest');
 
@@ -96,7 +96,7 @@ export type PluginManifest = z.infer<typeof PluginManifestSchema>;
 
 /** Returns null when the file is missing or does not fit the schema. */
 export function parsePluginManifest(
-  data: Buffer | undefined
+  data: Buffer<ArrayBuffer> | undefined
 ): PluginManifest | null {
   if (data == null) {
     return null;

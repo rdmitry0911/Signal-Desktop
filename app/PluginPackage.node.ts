@@ -31,11 +31,11 @@ import { z } from 'zod';
 import {
   PluginProblem,
   type PluginProblemInfo,
-} from '../ts/types/PluginSurface.std.js';
+} from '../ts/types/PluginSurface.std.ts';
 import {
   parsePluginManifest,
   type PluginManifest,
-} from './PluginManifest.std.js';
+} from './PluginManifest.std.ts';
 
 export const SIGNATURE_FILE = 'signal_plugin.sig';
 export const MANIFEST_FILE = 'signal_plugin.json';
@@ -77,7 +77,7 @@ export type PluginPackage = Readonly<{
   developerKey: string;
   /** Names this exact package: it covers the hash of every file. */
   digest: string;
-  files: ReadonlyMap<string, Buffer>;
+  files: ReadonlyMap<string, Buffer<ArrayBuffer>>;
   /** The content of the signature file. */
   signature: string;
 }>;
@@ -180,7 +180,7 @@ export async function readPluginPackage(root: string): Promise<PluginPackage> {
   }
 
   const expected = new Map(Object.entries(claims.files));
-  const files = new Map<string, Buffer>();
+  const files = new Map<string, Buffer<ArrayBuffer>>();
   let total = 0;
   for (const path of paths) {
     if (path === SIGNATURE_FILE) {

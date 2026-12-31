@@ -13,19 +13,19 @@ import { join } from 'node:path';
 import { access, readFile } from 'node:fs/promises';
 import { v4 } from 'uuid';
 
-import type { App } from '../playwright.node.js';
-import { Bootstrap } from '../bootstrap.node.js';
+import type { App } from '../playwright.node.ts';
+import { Bootstrap } from '../bootstrap.node.ts';
 import {
+  getLoadedImagesInside,
   getMessageInTimelineByTimestamp,
   getTimelineMessageWithText,
   sendMessageWithAttachments,
   sendTextMessage,
-} from '../helpers.node.js';
-import * as durations from '../../util/durations/index.std.js';
-import { strictAssert } from '../../util/assert.std.js';
-import { IMAGE_PNG, VIDEO_MP4 } from '../../types/MIME.std.js';
-import { toBase64 } from '../../Bytes.std.js';
-import type { AttachmentType } from '../../types/Attachment.std.js';
+} from '../helpers.node.ts';
+import * as durations from '../../util/durations/index.std.ts';
+import { strictAssert } from '../../util/assert.std.ts';
+import { IMAGE_PNG, VIDEO_MP4 } from '../../types/MIME.std.ts';
+import { toBase64 } from '../../Bytes.std.ts';
 
 export const debug = createDebug('mock:test:attachments');
 
@@ -60,7 +60,7 @@ describe('attachments', function (this: Mocha.Suite) {
     let state = StorageState.getEmpty();
 
     const { phone, contacts } = bootstrap;
-    [pinned] = contacts;
+    [pinned] = contacts as [PrimaryDevice];
 
     state = state.addContact(pinned, {
       identityKey: pinned.publicKey.serialize(),
@@ -94,6 +94,7 @@ describe('attachments', function (this: Mocha.Suite) {
     } = await sendMessageWithAttachments(page, pinned, 'This is my cat', [
       CAT_PATH,
     ]);
+    strictAssert(attachmentCat, 'attachment must exist');
 
     const Message = getTimelineMessageWithText(page, 'This is my cat');
     const MessageSent = Message.locator(
@@ -124,8 +125,8 @@ describe('attachments', function (this: Mocha.Suite) {
     });
 
     await expect(
-      getMessageInTimelineByTimestamp(page, incomingTimestamp).locator(
-        'img.module-image__image'
+      getLoadedImagesInside(
+        getMessageInTimelineByTimestamp(page, incomingTimestamp)
       )
     ).toBeVisible();
 
@@ -178,13 +179,13 @@ describe('attachments', function (this: Mocha.Suite) {
     });
 
     await expect(
-      getMessageInTimelineByTimestamp(page, incrementalTimestamp).locator(
-        'img.module-image__image'
+      getLoadedImagesInside(
+        getMessageInTimelineByTimestamp(page, incrementalTimestamp)
       )
     ).toBeVisible();
     await expect(
-      getMessageInTimelineByTimestamp(page, badIncrementalTimestamp).locator(
-        'img.module-image__image'
+      getLoadedImagesInside(
+        getMessageInTimelineByTimestamp(page, badIncrementalTimestamp)
       )
     ).toBeVisible();
 
@@ -249,7 +250,7 @@ describe('attachments', function (this: Mocha.Suite) {
       timestamp: phoneTimestamp,
     });
     await getMessageInTimelineByTimestamp(page, phoneTimestamp)
-      .locator('.module-image--loaded')
+      .locator('.module-image[data-loaded]')
       .waitFor();
 
     debug('receiving same attachment from contact');
@@ -264,7 +265,7 @@ describe('attachments', function (this: Mocha.Suite) {
     });
 
     await getMessageInTimelineByTimestamp(page, friendTimestamp)
-      .locator('.module-image--loaded')
+      .locator('.module-image[data-loaded]')
       .waitFor();
 
     debug('sending same attachment from desktop');
@@ -278,13 +279,16 @@ describe('attachments', function (this: Mocha.Suite) {
     strictAssert(sentTimestamp, 'outgoing timestamp must exist');
 
     const phoneDBMessage = (await app.getMessagesBySentAt(phoneTimestamp))[0];
-    const phoneDBAttachment: AttachmentType = phoneDBMessage.attachments?.[0];
-
     const friendDBMessage = (await app.getMessagesBySentAt(friendTimestamp))[0];
-    const friendDBAttachment: AttachmentType = friendDBMessage.attachments?.[0];
-
     const sentDBMessage = (await app.getMessagesBySentAt(sentTimestamp))[0];
-    const sentDBAttachment: AttachmentType = sentDBMessage.attachments?.[0];
+
+    strictAssert(phoneDBMessage, 'outgoing sync message exists in DB');
+    strictAssert(friendDBMessage, 'incoming message exists in DB');
+    strictAssert(sentDBMessage, 'sent message exists in DB');
+
+    const phoneDBAttachment = phoneDBMessage.attachments?.[0];
+    const friendDBAttachment = friendDBMessage.attachments?.[0];
+    const sentDBAttachment = sentDBMessage.attachments?.[0];
 
     strictAssert(phoneDBAttachment, 'outgoing sync message exists in DB');
     strictAssert(friendDBAttachment, 'incoming message exists in DB');
@@ -381,13 +385,11 @@ describe('attachments', function (this: Mocha.Suite) {
       [CAT_PATH]
     );
 
-    const firstAttachment: AttachmentType = (
-      await app.getMessagesBySentAt(firstTimestamp)
-    )[0].attachments?.[0];
+    const firstAttachment = (await app.getMessagesBySentAt(firstTimestamp))[0]
+      ?.attachments?.[0];
 
-    const secondAttachment: AttachmentType = (
-      await app.getMessagesBySentAt(secondTimestamp)
-    )[0].attachments?.[0];
+    const secondAttachment = (await app.getMessagesBySentAt(secondTimestamp))[0]
+      ?.attachments?.[0];
 
     strictAssert(firstAttachment, 'firstAttachment exists in DB');
     strictAssert(secondAttachment, 'secondAttachment exists in DB');
@@ -450,13 +452,13 @@ describe('attachments', function (this: Mocha.Suite) {
     });
 
     await expect(
-      getMessageInTimelineByTimestamp(page, incomingVideoTimestamp).locator(
-        'img.module-image__image'
+      getLoadedImagesInside(
+        getMessageInTimelineByTimestamp(page, incomingVideoTimestamp)
       )
     ).toBeVisible();
     await expect(
-      getMessageInTimelineByTimestamp(page, incomingCatTimestamp).locator(
-        'img.module-image__image'
+      getLoadedImagesInside(
+        getMessageInTimelineByTimestamp(page, incomingCatTimestamp)
       )
     ).toBeVisible();
 
@@ -470,6 +472,7 @@ describe('attachments', function (this: Mocha.Suite) {
       ]);
 
     const sentVideo = sentVideoAttachments[0];
+    assert.exists(sentVideo);
     assert.deepStrictEqual(
       sentVideo.attachmentIdentifier,
       recentPointer.attachmentIdentifier
@@ -486,6 +489,7 @@ describe('attachments', function (this: Mocha.Suite) {
     assert.notDeepEqual(sentVideo.fileName, recentPointer.fileName);
 
     const sentCat = sentCatAttachments[0];
+    assert.exists(sentCat);
     assert.notDeepEqual(
       sentCat.attachmentIdentifier,
       stalePointer.attachmentIdentifier

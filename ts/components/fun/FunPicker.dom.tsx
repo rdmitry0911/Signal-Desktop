@@ -1,27 +1,28 @@
 // Copyright 2025 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
-import type { ReactNode } from 'react';
-import React, { memo, useCallback, useEffect } from 'react';
-import type { Placement } from 'react-aria';
-import { DialogTrigger } from 'react-aria-components';
-import { createKeybindingsHandler } from 'tinykeys';
-import { FunPickerTabKey } from './constants.dom.js';
-import { FunPopover } from './base/FunPopover.dom.js';
+import type { ReactNode, JSX } from 'react';
+import { memo, useCallback, useEffect, useEffectEvent } from 'react';
+import { tinykeys } from 'tinykeys';
+import { FunPickerTabKey } from './constants.dom.tsx';
+import {
+  FunPopover,
+  type FunPopoverPlacement,
+} from './base/FunPopover.dom.tsx';
 import {
   FunPickerTab,
   FunTabList,
   FunTabPanel,
   FunTabs,
-} from './base/FunTabs.dom.js';
-import type { FunEmojiSelection } from './panels/FunPanelEmojis.dom.js';
-import { FunPanelEmojis } from './panels/FunPanelEmojis.dom.js';
-import type { FunGifSelection } from './panels/FunPanelGifs.dom.js';
-import { FunPanelGifs } from './panels/FunPanelGifs.dom.js';
-import type { FunStickerSelection } from './panels/FunPanelStickers.dom.js';
-import { FunPanelStickers } from './panels/FunPanelStickers.dom.js';
-import { useFunContext } from './FunProvider.dom.js';
-import type { ThemeType } from '../../types/Util.std.js';
-import { FunErrorBoundary } from './base/FunErrorBoundary.dom.js';
+} from './base/FunTabs.dom.tsx';
+import type { FunEmojiSelection } from './panels/FunPanelEmojis.dom.tsx';
+import { FunPanelEmojis } from './panels/FunPanelEmojis.dom.tsx';
+import type { FunGifSelection } from './panels/FunPanelGifs.dom.tsx';
+import { FunPanelGifs } from './panels/FunPanelGifs.dom.tsx';
+import type { FunStickerSelection } from './panels/FunPanelStickers.dom.tsx';
+import { FunPanelStickers } from './panels/FunPanelStickers.dom.tsx';
+import { useFunContext } from './FunProvider.dom.tsx';
+import type { ThemeType } from '../../types/Util.std.ts';
+import { FunErrorBoundary } from './base/FunErrorBoundary.dom.tsx';
 
 /**
  * FunPicker
@@ -34,97 +35,112 @@ export type FunPickerProps = Readonly<{
   onSelectSticker: (stickerSelection: FunStickerSelection) => void;
   onSelectGif: (gifSelection: FunGifSelection) => void;
   onAddStickerPack: (() => void) | null;
-  placement?: Placement;
+  onMarkStickerAsFavorite: (
+    stickerSelection: FunStickerSelection,
+    markAsFavorite: boolean
+  ) => void;
+  placement?: FunPopoverPlacement;
   theme?: ThemeType;
   children: ReactNode;
 }>;
 
 export const FunPicker = memo(function FunPicker(
   props: FunPickerProps
-): React.JSX.Element {
+): JSX.Element {
   const { onOpenChange } = props;
   const fun = useFunContext();
-  const { i18n, onOpenChange: onFunOpenChange, onChangeTab } = fun;
-
-  const handleOpenChange = useCallback(
-    (open: boolean) => {
-      onOpenChange(open);
-      onFunOpenChange(open);
-    },
-    [onOpenChange, onFunOpenChange]
-  );
+  const { i18n, onChangeTab } = fun;
 
   const handleClose = useCallback(() => {
-    handleOpenChange(false);
-  }, [handleOpenChange]);
+    onOpenChange(false);
+  }, [onOpenChange]);
+
+  const onSelectEmojisTabShortcut = useEffectEvent((event: KeyboardEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onChangeTab(FunPickerTabKey.EmojisTab);
+    onOpenChange(true);
+  });
+
+  const onSelectStickersTabShortcut = useEffectEvent((event: KeyboardEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onChangeTab(FunPickerTabKey.StickersTab);
+    onOpenChange(true);
+  });
+
+  const onSelectGifsTabShortcut = useEffectEvent((event: KeyboardEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onChangeTab(FunPickerTabKey.GifsTab);
+    onOpenChange(true);
+  });
 
   useEffect(() => {
-    const onKeyDown = createKeybindingsHandler({
-      '$mod+Shift+J': () => {
-        onChangeTab(FunPickerTabKey.Emoji);
-        handleOpenChange(true);
+    return tinykeys(
+      window,
+      {
+        '$mod+Shift+J': onSelectEmojisTabShortcut,
+        '$mod+Shift+O': onSelectStickersTabShortcut,
+        '$mod+Shift+G': onSelectGifsTabShortcut,
       },
-      '$mod+Shift+O': () => {
-        onChangeTab(FunPickerTabKey.Stickers);
-        handleOpenChange(true);
-      },
-      '$mod+Shift+G': () => {
-        onChangeTab(FunPickerTabKey.Gifs);
-        handleOpenChange(true);
-      },
-    });
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [handleOpenChange, onChangeTab]);
+      {
+        // Override default ignore so shortcuts work while textboxes are focused
+        ignore: () => false,
+      }
+    );
+  }, []);
 
   return (
-    <DialogTrigger isOpen={props.open} onOpenChange={handleOpenChange}>
-      {props.children}
-      <FunPopover placement={props.placement} theme={props.theme}>
-        <FunTabs value={fun.tab} onChange={fun.onChangeTab}>
-          <FunTabList>
-            <FunPickerTab id={FunPickerTabKey.Emoji}>
-              {i18n('icu:FunPicker__Tab--Emojis')}
-            </FunPickerTab>
-            <FunPickerTab id={FunPickerTabKey.Stickers}>
-              {i18n('icu:FunPicker__Tab--Stickers')}
-            </FunPickerTab>
-            <FunPickerTab id={FunPickerTabKey.Gifs}>
-              {i18n('icu:FunPicker__Tab--Gifs')}
-            </FunPickerTab>
-          </FunTabList>
-          <FunTabPanel id={FunPickerTabKey.Emoji}>
-            <FunErrorBoundary>
-              <FunPanelEmojis
-                onSelectEmoji={props.onSelectEmoji}
-                onClose={handleClose}
-                showCustomizePreferredReactionsButton={false}
-                closeOnSelect={false}
-              />
-            </FunErrorBoundary>
-          </FunTabPanel>
-          <FunTabPanel id={FunPickerTabKey.Stickers}>
-            <FunErrorBoundary>
-              <FunPanelStickers
-                showTimeStickers={false}
-                onSelectSticker={props.onSelectSticker}
-                onAddStickerPack={props.onAddStickerPack}
-                onClose={handleClose}
-              />
-            </FunErrorBoundary>
-          </FunTabPanel>
-          <FunTabPanel id={FunPickerTabKey.Gifs}>
-            <FunErrorBoundary>
-              <FunPanelGifs
-                onSelectGif={props.onSelectGif}
-                onClose={handleClose}
-              />
-            </FunErrorBoundary>
-          </FunTabPanel>
-        </FunTabs>
-      </FunPopover>
-    </DialogTrigger>
+    <FunPopover
+      open={props.open}
+      onOpenChange={onOpenChange}
+      trigger={props.children}
+      placement={props.placement}
+      theme={props.theme}
+    >
+      <FunTabs value={fun.tab} onChange={fun.onChangeTab}>
+        <FunTabList>
+          <FunPickerTab id={FunPickerTabKey.EmojisTab}>
+            {i18n('icu:FunPicker__Tab--Emojis')}
+          </FunPickerTab>
+          <FunPickerTab id={FunPickerTabKey.StickersTab}>
+            {i18n('icu:FunPicker__Tab--Stickers')}
+          </FunPickerTab>
+          <FunPickerTab id={FunPickerTabKey.GifsTab}>
+            {i18n('icu:FunPicker__Tab--Gifs')}
+          </FunPickerTab>
+        </FunTabList>
+        <FunTabPanel id={FunPickerTabKey.EmojisTab}>
+          <FunErrorBoundary>
+            <FunPanelEmojis
+              onSelectEmoji={props.onSelectEmoji}
+              onClose={handleClose}
+              showCustomizePreferredReactionsButton={false}
+              closeOnSelect={false}
+            />
+          </FunErrorBoundary>
+        </FunTabPanel>
+        <FunTabPanel id={FunPickerTabKey.StickersTab}>
+          <FunErrorBoundary>
+            <FunPanelStickers
+              showTimeStickers={false}
+              onSelectSticker={props.onSelectSticker}
+              onAddStickerPack={props.onAddStickerPack}
+              onMarkStickerAsFavorite={props.onMarkStickerAsFavorite}
+              onClose={handleClose}
+            />
+          </FunErrorBoundary>
+        </FunTabPanel>
+        <FunTabPanel id={FunPickerTabKey.GifsTab}>
+          <FunErrorBoundary>
+            <FunPanelGifs
+              onSelectGif={props.onSelectGif}
+              onClose={handleClose}
+            />
+          </FunErrorBoundary>
+        </FunTabPanel>
+      </FunTabs>
+    </FunPopover>
   );
 });

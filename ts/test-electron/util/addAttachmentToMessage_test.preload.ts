@@ -7,17 +7,17 @@ import { randomBytes } from 'node:crypto';
 import { readdir, writeFile } from 'node:fs/promises';
 import { v7 } from 'uuid';
 
-import * as MIME from '../../types/MIME.std.js';
-import { composeAttachment } from '../../test-node/util/queueAttachmentDownloads_test.preload.js';
-import { addAttachmentToMessage } from '../../messageModifiers/AttachmentDownloads.preload.js';
-import { getMessageById } from '../../messages/getMessageById.preload.js';
-import { MessageCache } from '../../services/MessageCache.preload.js';
-import { getAttachmentsPath } from '../../../app/attachments.node.js';
-import { getAbsoluteAttachmentPath } from '../../util/migrations.preload.js';
-import { DataWriter } from '../../sql/Client.preload.js';
-import type { MessageAttributesType } from '../../model-types.js';
-import { itemStorage } from '../../textsecure/Storage.preload.js';
-import { generateAci } from '../../types/ServiceId.std.js';
+import * as MIME from '../../types/MIME.std.ts';
+import { composeAttachment } from '../../test-node/util/queueAttachmentDownloads_test.preload.ts';
+import { addAttachmentToMessage } from '../../messageModifiers/AttachmentDownloads.preload.ts';
+import { getMessageById } from '../../messages/getMessageById.dom.ts';
+import { MessageCache } from '../../services/MessageCache.preload.ts';
+import { getAttachmentsPath } from '../../../app/attachments.node.ts';
+import { getAbsoluteAttachmentPath } from '../../util/migrations.preload.ts';
+import { DataWriter } from '../../sql/Client.dom.ts';
+import type { MessageAttributesType } from '../../model-types.std.ts';
+import { itemStorage } from '../../textsecure/Storage.dom.ts';
+import { generateAci } from '../../test-helpers/serviceIdUtils.std.ts';
 
 describe('addAttachmentToMessage', () => {
   beforeEach(async () => {
@@ -147,7 +147,7 @@ describe('addAttachmentToMessage', () => {
     );
 
     const message = await getMessageById(messageId);
-    assert.deepStrictEqual(message?.attributes.preview?.[0].image, {
+    assert.deepStrictEqual(message?.attributes.preview?.[0]?.image, {
       ...attachment,
       path: '/path/to/attachment',
     });
@@ -181,7 +181,7 @@ describe('addAttachmentToMessage', () => {
 
     const message = await getMessageById(messageId);
     assert.deepStrictEqual(
-      message?.attributes.editHistory?.[0].preview?.[0].image,
+      message?.attributes.editHistory?.[0]?.preview?.[0]?.image,
       {
         ...attachment,
         path: '/path/to/attachment',
@@ -215,7 +215,7 @@ describe('addAttachmentToMessage', () => {
 
     const message = await getMessageById(messageId);
     assert.deepStrictEqual(
-      message?.attributes.quote?.attachments[0].thumbnail,
+      message?.attributes.quote?.attachments[0]?.thumbnail,
       {
         ...attachment,
         path: '/path/to/attachment',
@@ -258,7 +258,7 @@ describe('addAttachmentToMessage', () => {
 
     const message = await getMessageById(messageId);
     assert.deepStrictEqual(
-      message?.attributes.editHistory?.[0].quote?.attachments[0].thumbnail,
+      message?.attributes.editHistory?.[0]?.quote?.attachments[0]?.thumbnail,
       {
         ...attachment,
         path: '/path/to/attachment',
@@ -310,6 +310,9 @@ describe('addAttachmentToMessage', () => {
             isProfile: false,
             avatar: attachment,
           },
+          aci: undefined,
+          note: undefined,
+          nickname: undefined,
         },
       ],
     });
@@ -394,11 +397,11 @@ describe('addAttachmentToMessage', () => {
 
     const message = await getMessageById(messageId);
     assert.deepStrictEqual(
-      message?.attributes.editHistory?.[0].body,
+      message?.attributes.editHistory?.[0]?.body,
       'attachmenttext'
     );
     assert.deepStrictEqual(
-      message?.attributes.editHistory?.[0].bodyAttachment,
+      message?.attributes.editHistory?.[0]?.bodyAttachment,
       {
         ...attachment,
         path: 'bodyAttachmentPath',
@@ -406,5 +409,163 @@ describe('addAttachmentToMessage', () => {
     );
     // attachment is deleted from disk after download
     assert.deepEqual(await listAttachmentsOnDisk(), []);
+  });
+
+  it('does not replace already downloaded body attachment in edit history', async () => {
+    await writeAttachmentToDisk('editBodyAttachmentPath', 'edited');
+    const digest = randomBytes(32).toString('base64');
+    const originalBodyAttachment = composeAttachment({
+      digest,
+      path: 'originalBodyAttachmentPath',
+      plaintextHash: randomBytes(32).toString('hex'),
+    });
+    // Same digest, but a different size results in a different plaintext
+    const editBodyAttachment = composeAttachment({ digest, size: 6 });
+
+    const { id: messageId } = await saveMessage({
+      body: 'edi',
+      bodyAttachment: editBodyAttachment,
+      editHistory: [
+        {
+          timestamp: 2,
+          received_at: 2,
+          body: 'edi',
+          bodyAttachment: editBodyAttachment,
+        },
+        {
+          timestamp: 1,
+          received_at: 1,
+          body: 'original',
+          bodyAttachment: originalBodyAttachment,
+        },
+      ],
+    });
+
+    await addAttachmentToMessage(
+      messageId,
+      { ...editBodyAttachment, pending: true },
+      'logid',
+      {
+        type: 'long-message',
+      }
+    );
+
+    const downloadedEditBodyAttachment = {
+      ...editBodyAttachment,
+      path: 'editBodyAttachmentPath',
+      plaintextHash: randomBytes(32).toString('hex'),
+    };
+    await addAttachmentToMessage(
+      messageId,
+      downloadedEditBodyAttachment,
+      'logid',
+      {
+        type: 'long-message',
+      }
+    );
+
+    const message = await getMessageById(messageId);
+    assert.deepStrictEqual(message?.attributes.body, 'edited');
+    assert.deepStrictEqual(
+      message?.attributes.bodyAttachment,
+      downloadedEditBodyAttachment
+    );
+    assert.deepStrictEqual(
+      message?.attributes.editHistory?.[0]?.body,
+      'edited'
+    );
+    assert.deepStrictEqual(
+      message?.attributes.editHistory?.[0]?.bodyAttachment,
+      downloadedEditBodyAttachment
+    );
+    // the edit that was already downloaded is left as is
+    assert.deepStrictEqual(
+      message?.attributes.editHistory?.[1]?.body,
+      'original'
+    );
+    assert.deepStrictEqual(
+      message?.attributes.editHistory?.[1]?.bodyAttachment?.path,
+      'originalBodyAttachmentPath'
+    );
+    assert.deepStrictEqual(
+      message?.attributes.editHistory?.[1]?.bodyAttachment?.plaintextHash,
+      originalBodyAttachment.plaintextHash
+    );
+    // attachment is deleted from disk after download
+    assert.deepEqual(await listAttachmentsOnDisk(), []);
+  });
+
+  it('throws error if body attachment found but already downloaded', async () => {
+    await writeAttachmentToDisk('newBodyAttachmentPath', 'replaced');
+    const bodyAttachment = composeAttachment({
+      digest: randomBytes(32).toString('base64'),
+      path: 'bodyAttachmentPath',
+    });
+
+    const { id: messageId } = await saveMessage({
+      body: 'original',
+      bodyAttachment,
+      editHistory: [
+        {
+          timestamp: 1,
+          received_at: 1,
+          body: 'original',
+          bodyAttachment,
+        },
+      ],
+    });
+
+    await assert.isRejected(
+      addAttachmentToMessage(
+        messageId,
+        { ...bodyAttachment, path: 'newBodyAttachmentPath' },
+        'logid',
+        {
+          type: 'long-message',
+        }
+      ),
+      'AttachmentNotNeededForMessageError'
+    );
+
+    const message = await getMessageById(messageId);
+    assert.deepStrictEqual(message?.attributes.body, 'original');
+    assert.deepStrictEqual(
+      message?.attributes.bodyAttachment?.path,
+      'bodyAttachmentPath'
+    );
+    assert.deepStrictEqual(
+      message?.attributes.editHistory?.[0]?.body,
+      'original'
+    );
+    assert.deepStrictEqual(
+      message?.attributes.editHistory?.[0]?.bodyAttachment?.path,
+      'bodyAttachmentPath'
+    );
+    // the attachment that was not needed is deleted from disk
+    assert.deepEqual(await listAttachmentsOnDisk(), []);
+  });
+
+  it('drops link previews whose url is not in the downloaded body', async () => {
+    await writeAttachmentToDisk('bodyAttachmentPath', 'long text, no links');
+    const attachment = composeAttachment({
+      digest: randomBytes(32).toString('base64'),
+    });
+
+    const { id: messageId } = await saveMessage({
+      body: 'long text https://signal.org/blog',
+      bodyAttachment: attachment,
+      preview: [{ url: 'https://signal.org/blog', title: 'Signal' }],
+    });
+
+    await addAttachmentToMessage(
+      messageId,
+      { ...attachment, path: 'bodyAttachmentPath' },
+      'logid',
+      { type: 'long-message' }
+    );
+
+    const message = await getMessageById(messageId);
+    assert.deepStrictEqual(message?.attributes.body, 'long text, no links');
+    assert.deepStrictEqual(message?.attributes.preview, []);
   });
 });

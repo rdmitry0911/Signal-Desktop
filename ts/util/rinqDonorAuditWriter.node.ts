@@ -28,7 +28,7 @@ import * as fs from 'node:fs/promises';
 import * as fsSync from 'node:fs';
 import * as path from 'node:path';
 
-import type { ProfileResource } from './rinqMountedRuntime.node.js';
+import type { ProfileResource } from './rinqMountedRuntime.node.ts';
 
 export class RinqDonorAuditWriter implements ProfileResource {
   private fd: fsSync.WriteStream | null = null;
@@ -36,7 +36,7 @@ export class RinqDonorAuditWriter implements ProfileResource {
 
   constructor(
     private readonly profileId: string,
-    private readonly donorRuntimeDir: string,
+    private readonly donorRuntimeDir: string
   ) {
     this.boundFilePath = path.join(donorRuntimeDir, 'donor.log');
   }
@@ -55,7 +55,7 @@ export class RinqDonorAuditWriter implements ProfileResource {
     if (!this.fd) return;
     const stream = this.fd;
     this.fd = null;
-    await new Promise<void>((resolve) => {
+    await new Promise<void>(resolve => {
       stream.end(() => resolve());
     });
   }
@@ -67,10 +67,12 @@ export class RinqDonorAuditWriter implements ProfileResource {
   /** Append a line. Used by the verifier write_A / write_B proofs. */
   async appendLine(line: string): Promise<void> {
     if (!this.fd) {
-      throw new Error(`RinqDonorAuditWriter: not open (profile=${this.profileId})`);
+      throw new Error(
+        `RinqDonorAuditWriter: not open (profile=${this.profileId})`
+      );
     }
     await new Promise<void>((resolve, reject) => {
-      this.fd!.write(line + '\n', (err) => (err ? reject(err) : resolve()));
+      this.fd!.write(line + '\n', err => (err ? reject(err) : resolve()));
     });
   }
 
@@ -88,7 +90,7 @@ export class RinqDonorAuditWriter implements ProfileResource {
 
 /** Factory binds the resource to a profile id + donor runtime dir resolver. */
 export function rinqDonorAuditWriterFactory(
-  donorRuntimeDirResolver: (profileId: string) => string,
+  donorRuntimeDirResolver: (profileId: string) => string
 ): (profileId: string) => RinqDonorAuditWriter {
   return (profileId: string): RinqDonorAuditWriter =>
     new RinqDonorAuditWriter(profileId, donorRuntimeDirResolver(profileId));

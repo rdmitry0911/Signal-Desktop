@@ -48,27 +48,27 @@ import {
   signalDecryptPreKey,
 } from '@signalapp/libsignal-client';
 
-import * as Bytes from '../ts/Bytes.std.js';
-import type { ConversationAttributesType } from '../ts/model-types.d.ts';
-import { SignalService as Proto } from '../ts/protobuf/index.std.js';
+import * as Bytes from '../ts/Bytes.std.ts';
+import type { ConversationAttributesType } from '../ts/model-types.std.ts';
+import { SignalService as Proto } from '../ts/protobuf/index.std.ts';
 import type {
   StoredItemType,
   ItemKeyType,
   UnprocessedType,
-} from '../ts/sql/Interface.std.js';
-import type { MainSQL } from '../ts/sql/main.main.js';
+} from '../ts/sql/Interface.std.ts';
+import type { MainSQL } from '../ts/sql/main.main.ts';
 import {
   isPniString,
   type ServiceIdString,
-} from '../ts/types/ServiceId.std.js';
-import { strictAssert } from '../ts/util/assert.std.js';
-import { combineNames } from '../ts/util/combineNames.std.js';
-import { fromAciUuidBytesOrString } from '../ts/util/ServiceId.node.js';
-import { toNumber } from '../ts/util/toNumber.std.js';
+} from '../ts/types/ServiceId.std.ts';
+import { strictAssert } from '../ts/util/assert.std.ts';
+import { combineNames } from '../ts/util/combineNames.std.ts';
+import { fromAciUuidBytesOrString } from '../ts/util/ServiceId.node.ts';
+import { toNumber } from '../ts/util/toNumber.std.ts';
 import {
   deriveGroupID,
   deriveGroupSecretParams,
-} from '../ts/util/zkgroup.node.js';
+} from '../ts/util/zkgroup.node.ts';
 
 const MAX_BODY_LENGTH = 200;
 
@@ -242,6 +242,7 @@ class SenderKeys extends SenderKeyStore {
 }
 
 type Stores = Readonly<{
+  serviceId: string;
   identity: Identity;
   kyberPreKeys: KyberPreKeys;
   preKeys: PreKeys;
@@ -251,7 +252,7 @@ type Stores = Readonly<{
 }>;
 
 type Decrypted = Readonly<{
-  plaintext: Uint8Array;
+  plaintext: Uint8Array<ArrayBuffer>;
   sender: string;
   address: ProtocolAddress;
 }>;
@@ -262,7 +263,7 @@ type Chat = Readonly<{
   isMuted: () => boolean;
 }>;
 
-function unpad(padded: Uint8Array): Uint8Array {
+function unpad(padded: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
   const end = padded.lastIndexOf(0x80);
   return end === -1 ? padded : padded.subarray(0, end);
 }
@@ -371,6 +372,7 @@ export async function loadProfileAccount(
 
 export class ProfileDecryptor {
   readonly #ourAci: string;
+  readonly #ourDeviceId: number;
   readonly #stores: ReadonlyMap<string, Stores>;
   readonly #trustRoots: ReadonlyArray<PublicKey>;
   readonly #chats: ReadonlyMap<string, Chat>;
@@ -381,6 +383,7 @@ export class ProfileDecryptor {
 
   private constructor(args: {
     ourAci: string;
+    ourDeviceId: number;
     stores: ReadonlyMap<string, Stores>;
     trustRoots: ReadonlyArray<PublicKey>;
     chats: ReadonlyMap<string, Chat>;
@@ -388,6 +391,7 @@ export class ProfileDecryptor {
     notificationSetting: string;
   }) {
     this.#ourAci = args.ourAci;
+    this.#ourDeviceId = args.ourDeviceId;
     this.#stores = args.stores;
     this.#trustRoots = args.trustRoots;
     this.#chats = args.chats;
@@ -397,7 +401,7 @@ export class ProfileDecryptor {
 
   static async load(
     sql: MainSQL,
-    ourAci: string,
+    { aci: ourAci, deviceId }: Pick<ProfileAccount, 'aci' | 'deviceId'>,
     trustRoots: ReadonlyArray<string>
   ): Promise<ProfileDecryptor> {
     const [
@@ -440,6 +444,7 @@ export class ProfileDecryptor {
     for (const [serviceId, { privKey }] of Object.entries(identityKeys ?? {})) {
       const prefix = `${serviceId}:`;
       stores.set(serviceId, {
+        serviceId,
         identity: new Identity(
           PrivateKey.deserialize(Bytes.fromBase64(privKey)),
           registrationIds?.[serviceId as ServiceIdString] ?? 0
@@ -483,14 +488,16 @@ export class ProfileDecryptor {
 
     return new ProfileDecryptor({
       ourAci,
+      ourDeviceId: deviceId,
       stores,
       trustRoots: trustRoots.map(root =>
         PublicKey.deserialize(Bytes.fromBase64(root))
       ),
       chats,
-      blocked: new Set(
-        [...(blockedServiceIds ?? []), ...(blockedGroups ?? [])].map(String)
-      ),
+      blocked: new Set([
+        ...(blockedServiceIds ?? []).map(it => String(it.serviceId)),
+        ...(blockedGroups ?? []).map(it => it.groupId),
+      ]),
       notificationSetting: notificationSetting ?? 'message',
     });
   }
@@ -571,14 +578,16 @@ export class ProfileDecryptor {
     sender: string,
     device: number,
     type: number,
-    content: Uint8Array
+    content: Uint8Array<ArrayBuffer>
   ): Promise<Decrypted | null> {
     const address = Address.new(sender, device);
-    let padded: Uint8Array;
+    const localAddress = Address.new(stores.serviceId, this.#ourDeviceId);
+    let padded: Uint8Array<ArrayBuffer>;
     if (type === CiphertextMessageType.PreKey) {
       padded = await signalDecryptPreKey(
         PreKeySignalMessage.deserialize(content),
         address,
+        localAddress,
         stores.sessions,
         stores.identity,
         stores.preKeys,
@@ -589,6 +598,7 @@ export class ProfileDecryptor {
       padded = await signalDecrypt(
         SignalMessage.deserialize(content),
         address,
+        localAddress,
         stores.sessions,
         stores.identity
       );

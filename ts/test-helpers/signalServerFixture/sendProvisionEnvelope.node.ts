@@ -1,5 +1,6 @@
-// Copyright 2026 Rinq Contributors
+// Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
+// Copyright 2026 Rinq Contributors
 
 /**
  * G2b-2 — Primary-device provisioning-send helper against the local
@@ -67,101 +68,114 @@
  */
 
 import * as crypto from 'node:crypto';
-import protobufjs from 'protobufjs';
 
 // Node's built-in `WebSocket` (Node 22+; this workspace runs Node 24).
 // Declared via `globalThis` so this file does not pick up a DOM
 // `WebSocket` typing from a different lib config.
-declare const WebSocket: {
-  new (url: string | URL): WebSocketLike;
-};
+declare const WebSocket: new (url: string | URL) => WebSocketLike;
 
 type WebSocketLike = {
   binaryType: string;
   readyState: number;
   addEventListener: (
     event: 'open' | 'error' | 'message' | 'close',
-    handler: (e: { data?: ArrayBuffer | Uint8Array | Buffer }) => void
+    handler: (e: {
+      data?: ArrayBuffer | Uint8Array<ArrayBuffer> | Buffer<ArrayBuffer>;
+    }) => void
   ) => void;
-  send: (data: Uint8Array | string) => void;
+  send: (data: Uint8Array<ArrayBuffer> | string) => void;
   close: () => void;
 };
 
+import { IdentityKeyPair } from '@signalapp/libsignal-client';
 import {
-  IdentityKeyPair,
-  PrivateKey,
-  hkdf,
-} from '@signalapp/libsignal-client';
-import { SignalService as Proto } from '../../protobuf/index.std.js';
+  ProvisioningPublicKey,
+  RecvProvisionCiphertextState,
+  encryptProvisionMessage,
+} from '@signalapp/libsignal-client/dist/Provisioning.js';
+import { SignalService as Proto } from '../../protobuf/index.std.ts';
 
 import {
   registerPrimaryDevice,
   type RegisteredPrimaryDevice,
-} from './registerPrimaryDevice.node.js';
+} from './registerPrimaryDevice.node.ts';
 
 const DEFAULT_FIXTURE_URL = 'http://localhost:8080';
 const DEFAULT_TEST_NUMBER = '+15555550100';
 const SECONDARY_WS_TIMEOUT_MS = 30_000;
-const HKDF_LABEL = Buffer.from('TextSecure Provisioning Message');
 
-// ─────────── WebSocket sub-protocol (hand-rolled via protobufjs) ───────────
+// ─────────── WebSocket sub-protocol ───────────
 //
-// Defined as a local protobufjs Root rather than imported from
-// @signalapp/mock-server because the cycle prompt forbids using
-// mock-server as the verification server and we don't want a
-// transitive dependency on its compiled output. The schema mirrors
-// `Signal-Server/websocket-resources/src/main/proto/WebSocketProtocol.proto`
-// exactly.
+// Written by hand: the app has no schema of it, and mock-server must not be the
+// one that checks the server. The fields are those of
+// `Signal-Server/websocket-resources/src/main/proto/WebSocketProtocol.proto`.
 
-const WS_PROTOCOL_ROOT = protobufjs.Root.fromJSON({
-  nested: {
-    signalservice: {
-      nested: {
-        WebSocketRequestMessage: {
-          fields: {
-            verb: { type: 'string', id: 1 },
-            path: { type: 'string', id: 2 },
-            body: { type: 'bytes', id: 3 },
-            headers: { type: 'string', id: 5, rule: 'repeated' },
-            id: { type: 'uint64', id: 4 },
-          },
-        },
-        WebSocketResponseMessage: {
-          fields: {
-            id: { type: 'uint64', id: 1 },
-            status: { type: 'uint32', id: 2 },
-            message: { type: 'string', id: 3 },
-            headers: { type: 'string', id: 5, rule: 'repeated' },
-            body: { type: 'bytes', id: 4 },
-          },
-        },
-        WebSocketMessage: {
-          fields: {
-            type: { type: 'WebSocketMessage.Type', id: 1 },
-            request: { type: 'WebSocketRequestMessage', id: 2 },
-            response: { type: 'WebSocketResponseMessage', id: 3 },
-          },
-          nested: {
-            Type: {
-              values: { UNKNOWN: 0, REQUEST: 1, RESPONSE: 2 },
-            },
-          },
-        },
-      },
-    },
-  },
-});
+const WS_REQUEST = 1;
+const WS_RESPONSE = 2;
 
-const WebSocketMessageType =
-  WS_PROTOCOL_ROOT.lookupType('signalservice.WebSocketMessage');
-const WebSocketResponseMessageType = WS_PROTOCOL_ROOT.lookupType(
-  'signalservice.WebSocketResponseMessage'
-);
+function encodeVarint(value: bigint): Buffer<ArrayBuffer> {
+  const bytes = new Array<number>();
+  let rest = value;
+  do {
+    const low = Number(rest % 128n);
+    rest /= 128n;
+    bytes.push(rest > 0n ? low + 128 : low);
+  } while (rest > 0n);
+  return Buffer.from(bytes);
+}
+
+function encodeField(
+  id: number,
+  value: bigint | Buffer<ArrayBuffer>
+): Buffer<ArrayBuffer> {
+  return typeof value === 'bigint'
+    ? Buffer.concat([encodeVarint(BigInt(id * 8)), encodeVarint(value)])
+    : Buffer.concat([
+        encodeVarint(BigInt(id * 8 + 2)),
+        encodeVarint(BigInt(value.length)),
+        value,
+      ]);
+}
+
+/** The last value of each field; only numbers and bytes occur here. */
+function decodeFields(
+  buffer: Buffer<ArrayBuffer>
+): Map<number, bigint | Buffer<ArrayBuffer>> {
+  const fields = new Map<number, bigint | Buffer<ArrayBuffer>>();
+  let position = 0;
+  const readVarint = (): bigint => {
+    let value = 0n;
+    for (let shift = 0n; ; shift += 7n) {
+      const byte = buffer.readUInt8(position);
+      position += 1;
+      value += BigInt(byte % 128) * 2n ** shift;
+      if (byte < 128) {
+        return value;
+      }
+    }
+  };
+  while (position < buffer.length) {
+    const tag = Number(readVarint());
+    const wireType = tag % 8;
+    const id = (tag - wireType) / 8;
+    const value = readVarint();
+    if (wireType === 0) {
+      fields.set(id, value);
+    } else if (wireType === 2) {
+      const end = position + Number(value);
+      fields.set(id, buffer.subarray(position, end));
+      position = end;
+    } else {
+      throw new Error(`decodeFields: unexpected wire type ${wireType}`);
+    }
+  }
+  return fields;
+}
 
 type DecodedWsRequest = {
   verb: string;
   path: string;
-  body: Buffer;
+  body: Uint8Array<ArrayBuffer>;
   id: bigint;
 };
 
@@ -169,173 +183,64 @@ function encodeWsResponse(
   id: bigint,
   status: number,
   message: string
-): Uint8Array {
-  const responseMsg = WebSocketResponseMessageType.create({
-    id,
-    status,
-    message,
-    headers: [],
-    body: new Uint8Array(0),
-  });
-  const wsMsg = WebSocketMessageType.create({
-    type: 2, // RESPONSE
-    response: responseMsg,
-  });
-  return WebSocketMessageType.encode(wsMsg).finish();
+): Uint8Array<ArrayBuffer> {
+  const response = Buffer.concat([
+    encodeField(1, id),
+    encodeField(2, BigInt(status)),
+    encodeField(3, Buffer.from(message)),
+  ]);
+  return Buffer.concat([
+    encodeField(1, BigInt(WS_RESPONSE)),
+    encodeField(3, response),
+  ]);
 }
 
-function decodeWsMessage(buffer: Buffer): {
+function decodeWsMessage(buffer: Buffer<ArrayBuffer>): {
   request?: DecodedWsRequest;
 } {
-  const decoded = WebSocketMessageType.decode(buffer) as unknown as {
-    type: number;
-    request?: {
-      verb: string;
-      path: string;
-      body: Uint8Array;
-      id: bigint | number;
-    };
-  };
-  if (decoded.type === 1 && decoded.request) {
-    return {
-      request: {
-        verb: decoded.request.verb,
-        path: decoded.request.path,
-        body: Buffer.from(decoded.request.body),
-        id: BigInt(decoded.request.id),
-      },
-    };
+  const message = decodeFields(buffer);
+  const encodedRequest = message.get(2);
+  if (
+    message.get(1) !== BigInt(WS_REQUEST) ||
+    !Buffer.isBuffer(encodedRequest)
+  ) {
+    return {};
   }
-  return {};
-}
-
-// ─────────── ProvisioningCipher (independent libsignal-compatible impl) ───────────
-
-export type EncryptedProvisionEnvelope = Readonly<{
-  envelopeBytes: Uint8Array;
-  ephemeralPublicKey: Uint8Array;
-}>;
-
-/**
- * Encrypt a serialized `ProvisionMessage` bytes for the given
- * secondary public key, producing a serialized `ProvisionEnvelope`
- * ready for `PUT /v1/provisioning/{destination}`.
- *
- * Algorithm (Signal protocol, public spec; matches
- * libsignal-protocol-java's `ProvisioningCipher.encrypt`):
- *
- *   ephemeralPriv := Curve25519.generate()
- *   agreement    := ephemeralPriv.agree(secondaryPub)
- *   secrets      := HKDF-SHA256(agreement, "", "TextSecure Provisioning Message", 64)
- *   aesKey       := secrets[0..32]
- *   macKey       := secrets[32..64]
- *   iv           := randomBytes(16)
- *   ciphertext   := AES-256-CBC(aesKey, iv, provisionMessageBytes)
- *   versioned    := 0x01 || iv || ciphertext
- *   mac          := HMAC-SHA256(macKey, versioned)
- *   body         := versioned || mac
- *
- *   ProvisionEnvelope := { publicKey: ephemeralPriv.publicKey.serialize(), body }
- */
-export function encryptProvisionEnvelope(
-  provisionMessageBytes: Uint8Array,
-  secondaryPublicKeySerialized: Uint8Array
-): EncryptedProvisionEnvelope {
-  const ephemeralPriv = PrivateKey.generate();
-  const ephemeralPub = ephemeralPriv.getPublicKey();
-
-  // Reconstruct the secondary's PublicKey from its serialized form.
-  // PublicKey.deserialize accepts the 33-byte Curve25519 wire form.
-  const PublicKey = (
-    require('@signalapp/libsignal-client') as typeof import('@signalapp/libsignal-client')
-  ).PublicKey;
-  const secondaryPub = PublicKey.deserialize(secondaryPublicKeySerialized);
-
-  const agreement = ephemeralPriv.agree(secondaryPub);
-  // libsignal `hkdf(outputLength, ikm, label, salt)`: label is the
-  // info parameter, salt is null/empty for provisioning.
-  const secrets = Buffer.from(
-    hkdf(64, agreement, HKDF_LABEL, null)
-  );
-  const aesKey = secrets.subarray(0, 32);
-  const macKey = secrets.subarray(32, 64);
-
-  const iv = crypto.randomBytes(16);
-  const cipher = crypto.createCipheriv('aes-256-cbc', aesKey, iv);
-  const ciphertext = Buffer.concat([
-    cipher.update(Buffer.from(provisionMessageBytes)),
-    cipher.final(),
-  ]);
-
-  const versioned = Buffer.concat([Buffer.from([0x01]), iv, ciphertext]);
-  const mac = crypto
-    .createHmac('sha256', macKey)
-    .update(versioned)
-    .digest();
-  const body = Buffer.concat([versioned, mac]);
-
-  const envelope = Proto.ProvisionEnvelope.encode({
-    publicKey: ephemeralPub.serialize(),
-    body,
-  });
-
+  const request = decodeFields(encodedRequest);
+  const id = request.get(4);
+  const body = request.get(3);
   return {
-    envelopeBytes: envelope,
-    ephemeralPublicKey: ephemeralPub.serialize(),
+    request: {
+      verb: String(request.get(1) ?? ''),
+      path: String(request.get(2) ?? ''),
+      body: Buffer.isBuffer(body) ? new Uint8Array(body) : new Uint8Array(0),
+      id: typeof id === 'bigint' ? id : 0n,
+    },
   };
 }
 
-export function decryptProvisionEnvelope(
-  envelopeBytes: Uint8Array,
-  secondaryPrivateKey: PrivateKey
-): Uint8Array {
-  const envelope = Proto.ProvisionEnvelope.decode(envelopeBytes);
-  if (envelope.publicKey == null || envelope.body == null) {
-    throw new Error('decryptProvisionEnvelope: envelope missing publicKey/body');
-  }
-  const PublicKey = (
-    require('@signalapp/libsignal-client') as typeof import('@signalapp/libsignal-client')
-  ).PublicKey;
-  const ephemeralPub = PublicKey.deserialize(Buffer.from(envelope.publicKey));
-
-  const agreement = secondaryPrivateKey.agree(ephemeralPub);
-  const secrets = Buffer.from(hkdf(64, agreement, HKDF_LABEL, null));
-  const aesKey = secrets.subarray(0, 32);
-  const macKey = secrets.subarray(32, 64);
-
-  const body = Buffer.from(envelope.body);
-  if (body.length < 1 + 16 + 32) {
-    throw new Error('decryptProvisionEnvelope: body too short');
-  }
-  const version = body[0];
-  if (version !== 0x01) {
-    throw new Error(
-      `decryptProvisionEnvelope: unexpected version 0x${version.toString(16)}`
-    );
-  }
-  const macStart = body.length - 32;
-  const mac = body.subarray(macStart);
-  const versioned = body.subarray(0, macStart);
-  const expectedMac = crypto
-    .createHmac('sha256', macKey)
-    .update(versioned)
-    .digest();
-  if (!crypto.timingSafeEqual(mac, expectedMac)) {
-    throw new Error('decryptProvisionEnvelope: MAC verification failed');
-  }
-  const iv = versioned.subarray(1, 17);
-  const ciphertext = versioned.subarray(17);
-  const decipher = crypto.createDecipheriv('aes-256-cbc', aesKey, iv);
-  return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+/** What the primary does with the public key from the QR code. */
+export function encryptProvisionEnvelope(
+  provisionMessageBytes: Uint8Array<ArrayBuffer>,
+  secondaryPublicKeySerialized: Uint8Array<ArrayBuffer>
+): Readonly<{ envelopeBytes: Uint8Array<ArrayBuffer> }> {
+  return {
+    envelopeBytes: encryptProvisionMessage(
+      ProvisioningPublicKey.deserialize(secondaryPublicKeySerialized),
+      provisionMessageBytes
+    ),
+  };
 }
 
 // ─────────── Synthetic secondary WebSocket listener ───────────
 
 export type SyntheticSecondary = Readonly<{
-  publicKeySerialized: Uint8Array;
-  privateKey: PrivateKey;
+  publicKeySerialized: Uint8Array<ArrayBuffer>;
+  decryptEnvelope: (
+    envelope: Uint8Array<ArrayBuffer>
+  ) => Uint8Array<ArrayBuffer>;
   destinationAddressPromise: Promise<string>;
-  envelopePromise: Promise<Uint8Array>;
+  envelopePromise: Promise<Uint8Array<ArrayBuffer>>;
   close(): void;
 }>;
 
@@ -361,8 +266,7 @@ export async function openSyntheticSecondary(
   const ws: WebSocketLike = new WebSocket(wsUrl);
   ws.binaryType = 'arraybuffer';
 
-  const privateKey = PrivateKey.generate();
-  const publicKey = privateKey.getPublicKey();
+  const state = RecvProvisionCiphertextState.generate();
 
   let resolveAddress: (addr: string) => void;
   let rejectAddress: (err: Error) => void;
@@ -371,12 +275,14 @@ export async function openSyntheticSecondary(
     rejectAddress = reject;
   });
 
-  let resolveEnvelope: (env: Uint8Array) => void;
+  let resolveEnvelope: (env: Uint8Array<ArrayBuffer>) => void;
   let rejectEnvelope: (err: Error) => void;
-  const envelopePromise = new Promise<Uint8Array>((resolve, reject) => {
-    resolveEnvelope = resolve;
-    rejectEnvelope = reject;
-  });
+  const envelopePromise = new Promise<Uint8Array<ArrayBuffer>>(
+    (resolve, reject) => {
+      resolveEnvelope = resolve;
+      rejectEnvelope = reject;
+    }
+  );
 
   const timer = setTimeout(() => {
     rejectAddress(new Error('synthetic-secondary: address timeout'));
@@ -400,13 +306,13 @@ export async function openSyntheticSecondary(
     );
   });
   ws.addEventListener('message', (event: { data?: unknown }) => {
-    let buf: Buffer;
+    let buf: Buffer<ArrayBuffer>;
     if (event.data instanceof ArrayBuffer) {
       buf = Buffer.from(event.data);
     } else if (event.data instanceof Uint8Array) {
       buf = Buffer.from(event.data);
     } else if (Buffer.isBuffer(event.data)) {
-      buf = event.data;
+      buf = Buffer.from(event.data);
     } else {
       return;
     }
@@ -447,8 +353,8 @@ export async function openSyntheticSecondary(
   });
 
   return {
-    publicKeySerialized: publicKey.serialize(),
-    privateKey,
+    publicKeySerialized: state.publicKey.serialize(),
+    decryptEnvelope: envelope => state.decryptEnvelope(envelope),
     destinationAddressPromise,
     envelopePromise,
     close() {
@@ -474,8 +380,7 @@ export async function requestLinkDeviceToken(
   primary: RegisteredPrimaryDevice,
   userAgent: string = 'rinq-g2b2/1.0'
 ): Promise<LinkDeviceToken> {
-  const url =
-    fixtureUrl.replace(/\/+$/, '') + '/v1/devices/provisioning/code';
+  const url = fixtureUrl.replace(/\/+$/, '') + '/v1/devices/provisioning/code';
   // AccountAuthenticator parses the basic-auth username as
   // `<accountId>` or `<accountId>.<deviceId>` per `getIdentifierAndDeviceId`.
   // Post-registration the canonical username is the ACI UUID; the
@@ -524,7 +429,7 @@ export async function requestLinkDeviceToken(
 export function buildProvisionMessage(
   primary: RegisteredPrimaryDevice,
   provisioningCode: string
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
   const aciIdentityKeyPair = IdentityKeyPair.deserialize(
     Buffer.from(primary.aciIdentityKeyPairSerialized)
   );
@@ -558,6 +463,7 @@ export function buildProvisionMessage(
     mediaRootBackupKey: null,
     aciBinary: null,
     pniBinary: null,
+    authCredentialSalt: null,
   });
 }
 
@@ -565,7 +471,7 @@ export async function putProvisionEnvelope(
   fixtureUrl: string,
   primary: RegisteredPrimaryDevice,
   destination: string,
-  envelopeBytes: Uint8Array,
+  envelopeBytes: Uint8Array<ArrayBuffer>,
   userAgent: string = 'rinq-g2b2/1.0'
 ): Promise<void> {
   const url =
@@ -636,22 +542,16 @@ export async function runProvisionEnvelopeFlow(
       secondary.publicKeySerialized
     );
 
-    await putProvisionEnvelope(
-      fixtureUrl,
-      primary,
-      destination,
-      envelopeBytes
-    );
+    await putProvisionEnvelope(fixtureUrl, primary, destination, envelopeBytes);
 
     const forwardedEnvelopeBytes = await secondary.envelopePromise;
-    const decrypted = decryptProvisionEnvelope(
-      forwardedEnvelopeBytes,
-      secondary.privateKey
-    );
+    const decrypted = secondary.decryptEnvelope(forwardedEnvelopeBytes);
 
     const provisionMessage = Proto.ProvisionMessage.decode(decrypted);
 
-    if (provisionMessage.provisioningCode !== linkDeviceToken.verificationCode) {
+    if (
+      provisionMessage.provisioningCode !== linkDeviceToken.verificationCode
+    ) {
       throw new Error(
         `provisioningCode mismatch: ProvisionMessage=${provisionMessage.provisioningCode} ` +
           `LinkDeviceToken.verificationCode=${linkDeviceToken.verificationCode}`

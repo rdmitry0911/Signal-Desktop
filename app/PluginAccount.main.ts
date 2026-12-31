@@ -8,8 +8,8 @@
 import {
   LinkState,
   type PluginAccountStatus,
-} from '../ts/types/PluginSurface.std.js';
-import { ERR_INTERNAL, RpcError } from './SPPDispatcher.main.js';
+} from '../ts/types/PluginSurface.std.ts';
+import { ERR_INTERNAL, RpcError } from './SPPDispatcher.main.ts';
 
 // `Provisioner` replaces the address at this interval.
 const URL_LIFETIME_MS = 45_000;
@@ -18,8 +18,8 @@ const LINK_TIMEOUT_MS = 90_000;
 export class PluginAccount {
   #status: PluginAccountStatus | undefined;
   #statusSince = 0;
-  #waiting = new Set<() => void>();
-  #startLinking: () => void;
+  readonly #waiting = new Set<() => void>();
+  readonly #startLinking: () => void;
 
   /** `startLinking` asks the window to begin again after a failure. */
   constructor({ startLinking }: { startLinking: () => void }) {

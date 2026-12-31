@@ -11,36 +11,17 @@
   overflow: auto;
 }
 
-.CallingRaisedHandsList__width-container {
-  display: flex;
+.CallingSidePanel__Row.CallingRaisedHandsList__Row {
   flex-direction: column;
   width: 320px;
-  height: auto;
-  padding-block: 1px;
   padding-inline: 1px;
   // This should be above .CallingRaisedHandsList__Button
   margin-block-end: 72px;
   margin-inline-start: 8px;
-  overflow: hidden;
-}
 
-.CallingRaisedHandsList__overlay {
-  background: transparent;
-}
-
-.CallingRaisedHandsList__overlay-container {
-  flex-direction: column;
-  padding: 0;
-  justify-content: flex-end;
-  align-items: start;
-}
-
-.CallingRaisedHandsList__Overlay {
-  align-items: start;
-}
-
-.CallingRaisedHandsList__TitleHint {
-  font-weight: normal;
+  &::after {
+    content: none;
+  }
 }
 
 .CallingRaisedHandsList .module-calling-participants-list__contact:last-child {
@@ -63,10 +44,8 @@
     z-index: variables.$z-index-above-above-base;
   }
 
-  @include mixins.keyboard-mode {
-    &:focus {
-      outline: 2px solid variables.$color-ultramarine;
-    }
+  &:focus-visible {
+    @include mixins.axo-focus-ring;
   }
 }
 
@@ -84,20 +63,6 @@
   );
 }
 
-.CallingRaisedHandsList__NameHandIcon {
-  display: inline-block;
-  $icon-size: 16px;
-  width: $icon-size;
-  height: $icon-size;
-  margin-inline: 8px;
-  content: '';
-
-  @include mixins.color-svg(
-    '../images/icons/v3/raise_hand/raise_hand-light.svg',
-    variables.$color-gray-15
-  );
-}
-
 .CallingRaisedHandsList__LowerMyHandLink {
   @include mixins.button-reset;
   & {
@@ -108,9 +73,7 @@
     color: variables.$color-ultramarine-pastel;
   }
 
-  @include mixins.keyboard-mode {
-    &:focus {
-      outline: 2px solid variables.$color-ultramarine;
-    }
+  &:focus-visible {
+    @include mixins.axo-focus-ring;
   }
 }

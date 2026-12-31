@@ -22,14 +22,14 @@ import SQL from '@signalapp/sqlcipher';
 import { assert } from 'chai';
 import { v4 as generateUuid } from 'uuid';
 
-import { mergeHistory } from '../../sql/server/mergeHistory.node.js';
-import { SCHEMA_VERSIONS } from '../../sql/migrations/index.node.js';
-import type { WritableDB } from '../../sql/Interface.std.js';
+import { mergeHistory } from '../../sql/server/mergeHistory.node.ts';
+import { SCHEMA_VERSIONS } from '../../sql/migrations/index.node.ts';
+import type { WritableDB } from '../../sql/Interface.std.ts';
 import type {
   HistoryEvent,
   MergedHistory,
-} from '../../types/HistoryMerge.std.js';
-import { insertData, updateToVersion } from './helpers.node.js';
+} from '../../types/HistoryMerge.std.ts';
+import { insertData, updateToVersion } from './helpers.node.ts';
 
 const KEY = 'ab'.repeat(32);
 const DAY = 86_400_000;
@@ -188,7 +188,7 @@ describe('mergeHistory', () => {
         serviceId: (fields.serviceId as string) ?? null,
         e164: (fields.e164 as string) ?? null,
         groupId: (fields.groupId as string) ?? null,
-        expireTimerVersion: json.expireTimerVersion as number,
+        expireTimerVersion: json.expireTimerVersion,
       },
     ]);
   }
@@ -501,7 +501,13 @@ describe('mergeHistory', () => {
     insertData(backup.db, 'items', [
       {
         id: 'blocked-uuids',
-        json: { id: 'blocked-uuids', value: [FRIEND, STRANGER] },
+        json: {
+          id: 'blocked-uuids',
+          value: [
+            { serviceId: FRIEND, blockedAt: 5 },
+            { serviceId: STRANGER, blockedAt: 6 },
+          ],
+        },
       },
     ]);
     addTo(backup, OLD + 2000, 'new');
@@ -545,7 +551,9 @@ describe('mergeHistory', () => {
       [{ id: STRANGER, publicKey: 'new', verified: 0 }]
     );
     // Somebody who exists here is not blocked by a backup.
-    assert.deepEqual(result.blocked.serviceIds, [STRANGER]);
+    assert.deepEqual(result.blocked.serviceIds, [
+      { serviceId: STRANGER, blockedAt: 6 },
+    ]);
     assert.include(
       get<string>("SELECT json FROM items WHERE id = 'blocked-uuids'"),
       STRANGER

@@ -3,9 +3,9 @@
 
 import { assert } from 'chai';
 
-import { PluginCalls } from '../../../app/pluginCallHandlers.main.js';
-import type { JsonValue } from '../../../app/SPPDispatcher.main.js';
-import type { PluginWindowRequest } from '../../types/PluginSurface.std.js';
+import { PluginCalls } from '../../../app/pluginCallHandlers.main.ts';
+import type { JsonValue } from '../../../app/SPPDispatcher.main.ts';
+import type { PluginWindowRequest } from '../../types/PluginSurface.std.ts';
 
 const ACI = '11111111-1111-4111-8111-111111111111';
 const CALL = {

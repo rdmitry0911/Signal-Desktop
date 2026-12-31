@@ -8,7 +8,7 @@ import {
   ERR_CLICK_REQUIRED,
   ERR_INTERNAL,
   RpcError,
-} from './SPPDispatcher.main.js';
+} from './SPPDispatcher.main.ts';
 
 const CLICK_LIFETIME_MS = 10_000;
 

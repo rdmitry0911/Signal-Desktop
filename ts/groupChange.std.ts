@@ -1,39 +1,40 @@
 // Copyright 2020 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { JSX } from 'react';
+
 import type { ReadonlyDeep } from 'type-fest';
 import type {
   LocalizerType,
   ICUStringMessageParamsByKeyType,
   ICUJSXMessageParamsByKeyType,
-} from './types/Util.std.js';
+} from './types/Util.std.ts';
 import type {
   ServiceIdString,
   AciString,
   PniString,
-} from './types/ServiceId.std.js';
-import { missingCaseError } from './util/missingCaseError.std.js';
+} from './types/ServiceId.std.ts';
+import { missingCaseError } from './util/missingCaseError.std.ts';
 
 import type {
   GroupV2ChangeDetailType,
   GroupV2ChangeType,
-} from './types/groups.std.js';
-import { SignalService as Proto } from './protobuf/index.std.js';
-import { createLogger } from './logging/log.std.js';
+} from './types/groups.std.ts';
+import { SignalService as Proto } from './protobuf/index.std.ts';
+import { createLogger } from './logging/log.std.ts';
 
 const log = createLogger('groupChange');
 
-type SelectParamsByKeyType<T extends string | React.JSX.Element> =
-  T extends string
-    ? ICUStringMessageParamsByKeyType
-    : ICUJSXMessageParamsByKeyType;
+type SelectParamsByKeyType<T extends string | JSX.Element> = T extends string
+  ? ICUStringMessageParamsByKeyType
+  : ICUJSXMessageParamsByKeyType;
 
-export type SmartContactRendererType<T extends string | React.JSX.Element> = (
-  serviceId: ServiceIdString
-) => T extends string ? string : React.JSX.Element;
+export type SmartContactRendererType<T extends string | JSX.Element> = (
+  serviceId: string
+) => T extends string ? string : JSX.Element;
 
 type StringRendererType<
-  T extends string | React.JSX.Element,
+  T extends string | JSX.Element,
   ParamsByKeyType extends SelectParamsByKeyType<T> = SelectParamsByKeyType<T>,
 > = <Key extends keyof ParamsByKeyType>(
   id: Key,
@@ -41,7 +42,8 @@ type StringRendererType<
   components: ParamsByKeyType[Key]
 ) => T;
 
-export type RenderOptionsType<T extends string | React.JSX.Element> = {
+export type RenderOptionsType<T extends string | JSX.Element> = {
+  areWeAdmin: boolean;
   // `from` will be a PNI when the change is "declining a PNI invite".
   from?: ServiceIdString;
   i18n: LocalizerType;
@@ -54,11 +56,11 @@ export type RenderOptionsType<T extends string | React.JSX.Element> = {
 const AccessControlEnum = Proto.AccessControl.AccessRequired;
 const RoleEnum = Proto.Member.Role;
 
-export type RenderChangeResultType<T extends string | React.JSX.Element> =
+export type RenderChangeResultType<T extends string | JSX.Element> =
   ReadonlyArray<
     Readonly<{
       detail: GroupV2ChangeDetailType;
-      text: T extends string ? string : React.JSX.Element;
+      text: T extends string ? string : JSX.Element;
 
       // Used to differentiate between the multiple texts produced by
       // 'admin-approval-bounce'
@@ -66,7 +68,7 @@ export type RenderChangeResultType<T extends string | React.JSX.Element> =
     }>
   >;
 
-export function renderChange<T extends string | React.JSX.Element>(
+export function renderChange<T extends string | JSX.Element>(
   change: ReadonlyDeep<GroupV2ChangeType>,
   options: RenderOptionsType<T>
 ): RenderChangeResultType<T> {
@@ -89,11 +91,12 @@ export function renderChange<T extends string | React.JSX.Element>(
   });
 }
 
-function renderChangeDetail<T extends string | React.JSX.Element>(
+function renderChangeDetail<T extends string | JSX.Element>(
   detail: ReadonlyDeep<GroupV2ChangeDetailType>,
   options: RenderOptionsType<T>
 ): string | T | ReadonlyArray<string | T> {
   const {
+    areWeAdmin,
     from,
     i18n: localizer,
     ourAci,
@@ -452,12 +455,17 @@ function renderChangeDetail<T extends string | React.JSX.Element>(
     });
   }
   if (detail.type === 'member-remove') {
-    const { aci } = detail;
+    const { aci, deleteData } = detail;
     const weAreLeaver = isOurServiceId(aci);
 
     if (weAreLeaver) {
       if (fromYou) {
         return i18n('icu:GroupV2--member-remove--you--you');
+      }
+      if (from && deleteData) {
+        return i18n('icu:GroupV2--member-remove-super--you--other', {
+          adminName: renderContact(from),
+        });
       }
       if (from) {
         return i18n('icu:GroupV2--member-remove--you--other', {
@@ -468,6 +476,11 @@ function renderChangeDetail<T extends string | React.JSX.Element>(
     }
 
     if (fromYou) {
+      if (deleteData) {
+        return i18n('icu:GroupV2--member-remove-super--other--you', {
+          memberName: renderContact(aci),
+        });
+      }
       return i18n('icu:GroupV2--member-remove--other--you', {
         memberName: renderContact(aci),
       });
@@ -478,6 +491,12 @@ function renderChangeDetail<T extends string | React.JSX.Element>(
       });
     }
     if (from) {
+      if (deleteData && areWeAdmin) {
+        return i18n('icu:GroupV2--member-super-remove--other--other', {
+          adminName: renderContact(from),
+          memberName: renderContact(aci),
+        });
+      }
       return i18n('icu:GroupV2--member-remove--other--other', {
         adminName: renderContact(from),
         memberName: renderContact(aci),
@@ -911,6 +930,26 @@ function renderChangeDetail<T extends string | React.JSX.Element>(
       });
     }
     return i18n('icu:GroupV2--announcements--member--unknown');
+  }
+  if (detail.type === 'terminated') {
+    const { deleteData } = detail;
+    if (fromYou && deleteData) {
+      return i18n('icu:GroupV2--terminated-super--you');
+    }
+    if (fromYou) {
+      return i18n('icu:GroupV2--terminated--you');
+    }
+    if (from && deleteData) {
+      return i18n('icu:GroupV2--terminated-super--other', {
+        memberName: renderContact(from),
+      });
+    }
+    if (from) {
+      return i18n('icu:GroupV2--terminated--other', {
+        memberName: renderContact(from),
+      });
+    }
+    return i18n('icu:GroupV2--terminated--unknown');
   }
   if (detail.type === 'summary') {
     return i18n('icu:GroupV2--summary');

@@ -2,32 +2,35 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import lodash from 'lodash';
-import type { ClientZkGroupCipher } from '@signalapp/libsignal-client/zkgroup.js';
+import { v4 as generateGuid } from 'uuid';
 import { LRUCache } from 'lru-cache';
-import { createLogger } from './logging/log.std.js';
+
+import type { ClientZkGroupCipher } from '@signalapp/libsignal-client/zkgroup.js';
+
+import { createLogger } from './logging/log.std.ts';
 import {
   getCheckedGroupCredentialsForToday,
   maybeFetchNewCredentials,
-} from './services/groupCredentialFetcher.preload.js';
-import { DataReader, DataWriter } from './sql/Client.preload.js';
+} from './services/groupCredentialFetcher.preload.ts';
+import { DataReader, DataWriter } from './sql/Client.dom.ts';
 import {
   toWebSafeBase64,
   fromWebSafeBase64,
-} from './util/webSafeBase64.std.js';
-import { assertDev, strictAssert } from './util/assert.std.js';
-import { isMoreRecentThan } from './util/timestamp.std.js';
+} from './util/webSafeBase64.std.ts';
+import { assertDev, strictAssert } from './util/assert.std.ts';
+import { isMoreRecentThan } from './util/timestamp.std.ts';
 import {
   MINUTE,
   DurationInSeconds,
   SECOND,
-} from './util/durations/index.std.js';
-import { drop } from './util/drop.std.js';
-import { dropNull } from './util/dropNull.std.js';
+} from './util/durations/index.std.ts';
+import { drop } from './util/drop.std.ts';
+import { dropNull } from './util/dropNull.std.ts';
 import {
   writeNewAttachmentData,
   readAttachmentData,
   maybeDeleteAttachmentFile,
-} from './util/migrations.preload.js';
+} from './util/migrations.preload.ts';
 import type {
   ConversationAttributesType,
   GroupV2MemberType,
@@ -35,14 +38,14 @@ import type {
   GroupV2PendingMemberType,
   GroupV2BannedMemberType,
   MessageAttributesType,
-} from './model-types.d.ts';
+} from './model-types.std.ts';
 import {
   createProfileKeyCredentialPresentation,
   decodeProfileKeyCredentialPresentation,
-  decryptGroupBlob,
-  decryptProfileKey,
   decryptAci,
+  decryptGroupBlob,
   decryptPni,
+  decryptProfileKey,
   decryptServiceId,
   deriveGroupID,
   deriveGroupPublicParams,
@@ -54,16 +57,16 @@ import {
   getClientZkGroupCipher,
   getClientZkProfileOperations,
   verifyNotarySignature,
-} from './util/zkgroup.node.js';
+} from './util/zkgroup.node.ts';
 import {
   computeHash,
   deriveMasterKeyFromGroupV1,
   getRandomBytes,
-} from './Crypto.node.js';
+} from './Crypto.node.ts';
 import type {
   GroupCredentialsType,
   GroupLogResponseType,
-} from './textsecure/WebAPI.preload.js';
+} from './textsecure/WebAPI.preload.ts';
 import {
   createGroup,
   getGroup,
@@ -73,82 +76,88 @@ import {
   getExternalGroupCredential,
   modifyGroup,
   uploadGroupAvatar,
-} from './textsecure/WebAPI.preload.js';
-import { HTTPError } from './types/HTTPError.std.js';
-import { CURRENT_SCHEMA_VERSION as MAX_MESSAGE_SCHEMA } from './types/Message2.preload.js';
-import type { ConversationModel } from './models/conversations.preload.js';
-import { getGroupSizeHardLimit } from './groups/limits.dom.js';
+} from './textsecure/WebAPI.preload.ts';
+import { HTTPError } from './types/HTTPError.std.ts';
+import { CURRENT_SCHEMA_VERSION as MAX_MESSAGE_SCHEMA } from './types/Message2.dom.ts';
+import type { ConversationModel } from './models/conversations.preload.ts';
+import { getGroupSizeHardLimit } from './groups/limits.std.ts';
 import {
   isGroupV1 as getIsGroupV1,
   isGroupV2 as getIsGroupV2,
   isGroupV2,
   isMe,
-} from './util/whatTypeOfConversation.dom.js';
-import * as Bytes from './Bytes.std.js';
-import type { AvatarDataType } from './types/Avatar.std.js';
-import type { GroupV2ChangeDetailType } from './types/groups.std.js';
+} from './util/whatTypeOfConversation.dom.ts';
+import * as Bytes from './Bytes.std.ts';
+import type { AvatarDataType } from './types/Avatar.std.ts';
+import type { GroupV2ChangeDetailType } from './types/groups.std.ts';
 import type {
   ServiceIdString,
   AciString,
   PniString,
-} from './types/ServiceId.std.js';
+} from './types/ServiceId.std.ts';
 import {
   ServiceIdKind,
   isPniString,
   isServiceIdString,
-} from './types/ServiceId.std.js';
-import { isAciString } from './util/isAciString.std.js';
-import * as Errors from './types/errors.std.js';
-import { SignalService as Proto } from './protobuf/index.std.js';
-import { isNotNil } from './util/isNotNil.std.js';
-import { isAccessControlEnabled } from './groups/util.std.js';
+} from './types/ServiceId.std.ts';
+import { isAciString } from './util/isAciString.std.ts';
+import * as Errors from './types/errors.std.ts';
+import { SignalService as Proto } from './protobuf/index.std.ts';
+import { isNotNil } from './util/isNotNil.std.ts';
+import { isAccessControlEnabled } from './groups/util.std.ts';
 
 import {
   conversationJobQueue,
   conversationQueueJobEnum,
-} from './jobs/conversationJobQueue.preload.js';
-import { ReadStatus } from './messages/MessageReadStatus.std.js';
-import { SeenStatus } from './MessageSeenStatus.std.js';
-import { incrementMessageCounter } from './util/incrementMessageCounter.preload.js';
-import { sleep } from './util/sleep.std.js';
-import { groupInvitesRoute } from './util/signalRoutes.std.js';
+} from './jobs/conversationJobQueue.preload.ts';
+import { ReadStatus } from './messages/MessageReadStatus.std.ts';
+import { SeenStatus } from './MessageSeenStatus.std.ts';
+import { incrementMessageCounter } from './util/incrementMessageCounter.dom.ts';
+import { sleep } from './util/sleep.std.ts';
+import { groupInvitesRoute } from './util/signalRoutes.std.ts';
 import {
   decodeGroupSendEndorsementsResponse,
   validateGroupSendEndorsementsExpiration,
-} from './util/groupSendEndorsements.preload.js';
-import { getProfile } from './util/getProfile.preload.js';
-import { generateMessageId } from './util/generateMessageId.node.js';
-import { postSaveUpdates } from './util/cleanup.preload.js';
-import { MessageModel } from './models/messages.preload.js';
-import { areWePending } from './util/groupMembershipUtils.preload.js';
+} from './util/groupSendEndorsements.preload.ts';
+import { getProfile } from './util/getProfile.preload.ts';
+import { profileService } from './services/profiles.preload.ts';
+import { generateMessageId } from './util/generateMessageId.node.ts';
+import { postSaveUpdates } from './util/cleanup.preload.ts';
+import { MessageModel } from './models/messages.dom.ts';
+import { areWePending } from './util/groupMembershipUtils.dom.ts';
 import {
   isConversationAccepted,
   isTrustedContact,
-} from './util/isConversationAccepted.preload.js';
-import { itemStorage } from './textsecure/Storage.preload.js';
+} from './util/isConversationAccepted.dom.ts';
+import { itemStorage } from './textsecure/Storage.dom.ts';
 import {
   EMOJI_OUTGOING_BYTE_LIMIT,
   SERVER_EMOJI_BYTE_LIMIT,
   SERVER_STRING_BYTE_LIMIT,
-} from './types/GroupMemberLabels.std.js';
-import { getConversationIdForLogging } from './util/idForLogging.preload.js';
-import { toNumber } from './util/toNumber.std.js';
+} from './types/GroupMemberLabels.std.ts';
+import { getConversationIdForLogging } from './util/idForLogging.dom.ts';
+import { toNumber } from './util/toNumber.std.ts';
+import { computeGroupNameHash } from './util/Conversation.preload.ts';
+import { Emoji } from '@signalapp/emoji';
+import { areWeInGroupWith } from './util/areWeInGroupWith.dom.ts';
+import { registrationJobQueue } from './jobs/registrationJobQueue.preload.ts';
 
 import Actions = Proto.GroupChange.Actions;
 import AccessRequired = Proto.AccessControl.AccessRequired;
 import MemberRole = Proto.Member.Role;
+import { maybeNotify } from './messages/maybeNotify.preload.ts';
 
 const { compact, difference, flatten, fromPairs, isNumber, omit, values } =
   lodash;
 
 const log = createLogger('groups');
 
-export { joinViaLink } from './groups/joinViaLink.preload.js';
+export { startJoinViaLink } from './groups/joinViaLink.preload.ts';
 
 export type GroupFields = {
-  readonly id: Uint8Array;
-  readonly secretParams: Uint8Array;
-  readonly publicParams: Uint8Array;
+  readonly id: Uint8Array<ArrayBuffer>;
+  readonly secretParams: Uint8Array<ArrayBuffer>;
+  readonly publicParams: Uint8Array<ArrayBuffer>;
 };
 
 const MAX_CACHED_GROUP_FIELDS = 100;
@@ -196,6 +205,7 @@ function toGroupActionsParams(
     addMembersBanned: null,
     deleteMembersBanned: null,
     promoteMembersPendingPniAciProfileKey: null,
+    terminateGroup: null,
     ...input,
   };
 }
@@ -211,7 +221,7 @@ type UpdatesResultType = {
 };
 
 type UploadedAvatarType = {
-  data: Uint8Array;
+  data: Uint8Array<ArrayBuffer>;
   hash: string;
   key: string;
 };
@@ -254,13 +264,13 @@ const GROUP_DESC_MAX_ENCRYPTED_BYTES = 8192;
 const TEMPORAL_AUTH_REJECTED_CODE = 401;
 const GROUP_ACCESS_DENIED_CODE = 403;
 const GROUP_NONEXISTENT_CODE = 404;
-const SUPPORTED_CHANGE_EPOCH = 6; // support for ModifyMemberLabelAction
+const SUPPORTED_CHANGE_EPOCH = 7; // support for GroupTerminateChangeUpdate
 export const LINK_VERSION_ERROR = 'LINK_VERSION_ERROR';
 const GROUP_INVITE_LINK_PASSWORD_LENGTH = 16;
 
 // Group Links
 
-export function generateGroupInviteLinkPassword(): Uint8Array {
+export function generateGroupInviteLinkPassword(): Uint8Array<ArrayBuffer> {
   return getRandomBytes(GROUP_INVITE_LINK_PASSWORD_LENGTH);
 }
 
@@ -272,7 +282,11 @@ export async function getPreJoinGroupInfo(
 ): Promise<Proto.GroupJoinInfo> {
   const data = deriveGroupFields(Bytes.fromBase64(masterKeyBase64));
 
+  // Ensure we have the credentials we need before attempting GroupsV2 operations
+  await maybeFetchNewCredentials();
+
   return makeRequestWithCredentials({
+    // oxlint-disable-next-line typescript/restrict-template-expressions
     logId: `getPreJoinInfo/groupv2(${data.id})`,
     publicParams: Bytes.toBase64(data.publicParams),
     secretParams: Bytes.toBase64(data.secretParams),
@@ -357,7 +371,7 @@ async function uploadAvatar(options: {
   logId: string;
   publicParams: string;
   secretParams: string;
-  data: Uint8Array;
+  data: Uint8Array<ArrayBuffer>;
 }): Promise<UploadedAvatarType> {
   const { logId, publicParams, secretParams, data } = options;
 
@@ -397,7 +411,7 @@ async function uploadAvatar(options: {
 function buildGroupTitleBuffer(
   clientZkGroupCipher: ClientZkGroupCipher,
   title: string
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
   const titleBlobPlaintext = Proto.GroupAttributeBlob.encode({
     content: {
       title,
@@ -416,7 +430,7 @@ function buildGroupTitleBuffer(
 function buildGroupDescriptionBuffer(
   clientZkGroupCipher: ClientZkGroupCipher,
   description: string
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
   const attrsBlobPlaintext = Proto.GroupAttributeBlob.encode({
     content: {
       descriptionText: description,
@@ -474,7 +488,7 @@ function buildGroupProto(
   const publicKey = Bytes.fromBase64(publicParams);
   const version = attributes.revision || 0;
 
-  let title: Uint8Array | null = null;
+  let title: Uint8Array<ArrayBuffer> | null = null;
   if (attributes.name) {
     title = buildGroupTitleBuffer(clientZkGroupCipher, attributes.name);
   }
@@ -484,7 +498,7 @@ function buildGroupProto(
     avatarUrl = attributes.avatarUrl;
   }
 
-  let disappearingMessagesTimer: Uint8Array | null = null;
+  let disappearingMessagesTimer: Uint8Array<ArrayBuffer> | null = null;
   if (attributes.expireTimer) {
     const timerBlobPlaintext = Proto.GroupAttributeBlob.encode({
       content: {
@@ -594,6 +608,7 @@ function buildGroupProto(
     membersBanned: null,
     inviteLinkPassword: null,
     announcementsOnly: null,
+    terminated: null,
   };
 }
 
@@ -656,13 +671,8 @@ export async function buildAddMembersChange(
         return;
       }
 
-      // Refresh our local data to be sure
-      if (!contact.get('profileKey') || !contact.get('profileKeyCredential')) {
-        await contact.getProfiles();
-      }
-
-      const profileKey = contact.get('profileKey');
-      const profileKeyCredential = contact.get('profileKeyCredential');
+      const profileKeyCredential =
+        await profileService.getProfileKeyCredential(contact);
 
       const member = {
         userId: encryptServiceId(clientZkGroupCipher, serviceId),
@@ -676,7 +686,7 @@ export async function buildAddMembersChange(
       // This is inspired by [Android's equivalent code][0].
       //
       // [0]: https://github.com/signalapp/Signal-Android/blob/2be306867539ab1526f0e49d1aa7bd61e783d23f/libsignal/service/src/main/java/org/whispersystems/signalservice/api/groupsv2/GroupsV2Operations.java#L152-L174
-      if (profileKey && profileKeyCredential) {
+      if (profileKeyCredential != null) {
         const presentation = createProfileKeyCredentialPresentation(
           clientZkProfileCipher,
           profileKeyCredential,
@@ -737,7 +747,7 @@ export async function buildUpdateAttributesChange(
     'id' | 'revision' | 'publicParams' | 'secretParams'
   >,
   attributes: Readonly<{
-    avatar?: undefined | Uint8Array;
+    avatar?: undefined | Uint8Array<ArrayBuffer>;
     description?: string;
     title?: string;
   }>
@@ -855,6 +865,42 @@ export function buildInviteLinkPasswordChange(
     modifyInviteLinkPassword: {
       inviteLinkPassword: Bytes.fromBase64(inviteLinkPassword),
     },
+  });
+}
+
+export function buildModifyMemberProfileKeyChange({
+  group,
+  profileKeyCredentialBase64,
+  serverPublicParamsBase64,
+}: {
+  group: ConversationAttributesType;
+  profileKeyCredentialBase64: string;
+  serverPublicParamsBase64: string;
+}): Actions.Params {
+  if (!group.secretParams) {
+    throw new Error(
+      'buildModifyMemberProfileKeyChange: group was missing secretParams!'
+    );
+  }
+
+  const clientZkProfileCipher = getClientZkProfileOperations(
+    serverPublicParamsBase64
+  );
+  const presentation = createProfileKeyCredentialPresentation(
+    clientZkProfileCipher,
+    profileKeyCredentialBase64,
+    group.secretParams
+  );
+
+  return toGroupActionsParams({
+    version: (group.revision || 0) + 1,
+    modifyMemberProfileKeys: [
+      {
+        presentation,
+        userId: null,
+        profileKey: null,
+      },
+    ],
   });
 }
 
@@ -1142,7 +1188,7 @@ export function buildAddMember({
     return member.serviceId === serviceId;
   });
 
-  let deletedUserId: Uint8Array | null = null;
+  let deletedUserId: Uint8Array<ArrayBuffer> | null = null;
   if (doesMemberNeedUnban) {
     const clientZkGroupCipher = getClientZkGroupCipher(group.secretParams);
     const userIdCipherText = encryptServiceId(clientZkGroupCipher, serviceId);
@@ -1321,7 +1367,7 @@ export function buildModifyMemberLabelChange({
 }: {
   serviceId: ServiceIdString;
   group: ConversationAttributesType;
-  labelEmoji: string | undefined;
+  labelEmoji: Emoji.Variant | undefined;
   labelString: string | undefined;
 }): Actions.Params {
   const logId = `buildModifyMemberLabelChange(${getConversationIdForLogging(group)})`;
@@ -1333,8 +1379,8 @@ export function buildModifyMemberLabelChange({
   const clientZkGroupCipher = getClientZkGroupCipher(group.secretParams);
   const userIdCipherText = encryptServiceId(clientZkGroupCipher, serviceId);
 
-  let encryptedLabelEmoji: Uint8Array | null = null;
-  let encryptedLabelString: Uint8Array | null = null;
+  let encryptedLabelEmoji: Uint8Array<ArrayBuffer> | null = null;
+  let encryptedLabelString: Uint8Array<ArrayBuffer> | null = null;
 
   if (labelEmoji) {
     const labelEmojiBytes = Bytes.fromString(labelEmoji);
@@ -1421,7 +1467,7 @@ export function buildPromoteMemberChange({
   group,
   profileKeyCredentialBase64,
   serverPublicParamsBase64,
-  isPendingPniAciProfileKey = false,
+  isPendingPniAciProfileKey,
 }: BuildPromoteMemberChangeOptionsType): Actions.Params {
   if (!group.secretParams) {
     throw new Error(
@@ -1464,6 +1510,30 @@ export function buildPromoteMemberChange({
   });
 }
 
+export type BuildTerminateChangeOptionsType = Readonly<{
+  group: ConversationAttributesType;
+  clearMembership: boolean;
+}>;
+
+export function buildTerminateChange({
+  group,
+  clearMembership,
+}: BuildTerminateChangeOptionsType): Actions.Params {
+  return toGroupActionsParams({
+    version: (group.revision || 0) + 1,
+    terminateGroup: {
+      clearMembership,
+    },
+  });
+}
+
+export type P2PGroupChangeOptionsType = Readonly<{
+  deleteData?: {
+    memberAcis: ReadonlyArray<AciString>;
+    terminate?: boolean;
+  };
+}>;
+
 async function uploadGroupChange({
   actions,
   groupId,
@@ -1494,6 +1564,7 @@ export async function modifyGroupV2({
   conversation,
   usingCredentialsFrom,
   createGroupChange,
+  p2pGroupChangeOptions,
   extraConversationsForSend,
   inviteLinkPassword,
   name,
@@ -1502,6 +1573,7 @@ export async function modifyGroupV2({
   conversation: ConversationModel;
   usingCredentialsFrom: ReadonlyArray<ConversationModel>;
   createGroupChange: () => Promise<Actions.Params | undefined>;
+  p2pGroupChangeOptions?: P2PGroupChangeOptionsType | undefined;
   extraConversationsForSend?: ReadonlyArray<string>;
   inviteLinkPassword?: string;
   name: string;
@@ -1525,32 +1597,19 @@ export async function modifyGroupV2({
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
     log.info(`modifyGroupV2/${logId}: Starting attempt ${attempt}`);
     try {
-      // eslint-disable-next-line no-await-in-loop
+      // oxlint-disable-next-line no-await-in-loop
       await window.waitForEmptyEventQueue();
 
-      // Fetch profiles for contacts that do not have credentials (or have
-      // expired credentials)
-      {
-        const membersMissingCredentials = usingCredentialsFrom.filter(member =>
-          member.hasProfileKeyCredentialExpired()
-        );
-        const logIds = membersMissingCredentials.map(member =>
-          member.idForLogging()
-        );
-
-        if (logIds.length !== 0) {
-          log.info(`modifyGroupV2/${logId}: Fetching profiles for ${logIds}`);
-        }
-
-        // eslint-disable-next-line no-await-in-loop
-        await Promise.all(
-          membersMissingCredentials.map(member => member.getProfiles())
-        );
-      }
+      // oxlint-disable-next-line no-await-in-loop
+      await Promise.all(
+        usingCredentialsFrom.map(member => {
+          return profileService.getProfileKeyCredential(member);
+        })
+      );
 
       log.info(`modifyGroupV2/${logId}: Queuing attempt ${attempt}`);
 
-      // eslint-disable-next-line no-await-in-loop
+      // oxlint-disable-next-line no-await-in-loop
       await conversation.queueJob('modifyGroupV2', async () => {
         log.info(`modifyGroupV2/${logId}: Running attempt ${attempt}`);
 
@@ -1600,6 +1659,7 @@ export async function modifyGroupV2({
           groupChange: {
             base64: groupChangeBase64,
             isTrusted: true,
+            p2pGroupChangeOptions,
           },
           newRevision,
         });
@@ -1614,6 +1674,7 @@ export async function modifyGroupV2({
           type: conversationQueueJobEnum.enum.GroupUpdate,
           conversationId: conversation.id,
           groupChangeBase64,
+          p2pGroupChangeOptions,
           recipients: syncMessageOnly ? [] : groupV2Info.members.slice(),
           revision: groupV2Info.revision,
         });
@@ -1656,7 +1717,7 @@ export async function modifyGroupV2({
           `modifyGroupV2/${logId}: Conflict while updating. Trying again...`
         );
 
-        // eslint-disable-next-line no-await-in-loop
+        // oxlint-disable-next-line no-await-in-loop
         await conversation.fetchLatestGroupV2Data({ force: true });
       } else if (error.code === 400 && !refreshedCredentials) {
         const logIds = usingCredentialsFrom.map(member =>
@@ -1665,21 +1726,17 @@ export async function modifyGroupV2({
         if (logIds.length !== 0) {
           log.warn(
             `modifyGroupV2/${logId}: Profile key credentials were not ` +
-              `up-to-date. Updating profiles for ${logIds} and retrying`
+              `up-to-date. Refetching for ${logIds.join(', ')} and retrying`
           );
         }
 
+        // The next attempt fetches new credentials
         for (const member of usingCredentialsFrom) {
           member.set({
             profileKeyCredential: null,
             profileKeyCredentialExpiration: null,
           });
         }
-
-        // eslint-disable-next-line no-await-in-loop
-        await Promise.all(
-          usingCredentialsFrom.map(member => member.getProfiles())
-        );
 
         // Fetch credentials only once
         refreshedCredentials = true;
@@ -1705,7 +1762,9 @@ export function idForLogging(groupId: string | undefined): string {
   return `groupv2(${groupId})`;
 }
 
-export function deriveGroupFields(masterKey: Uint8Array): GroupFields {
+export function deriveGroupFields(
+  masterKey: Uint8Array<ArrayBuffer>
+): GroupFields {
   if (masterKey.length !== MASTER_KEY_LENGTH) {
     throw new Error(
       `deriveGroupFields: masterKey had length ${masterKey.length}, ` +
@@ -1792,7 +1851,7 @@ export async function fetchMembershipProof({
 export async function createGroupV2(
   options: Readonly<{
     name: string;
-    avatar: undefined | Uint8Array;
+    avatar: undefined | Uint8Array<ArrayBuffer>;
     expireTimer: undefined | DurationInSeconds;
     conversationIds: ReadonlyArray<string>;
     avatars?: ReadonlyArray<AvatarDataType>;
@@ -1825,10 +1884,7 @@ export async function createGroupV2(
 
   const ourConversation =
     window.ConversationController.getOurConversationOrThrow();
-  if (ourConversation.hasProfileKeyCredentialExpired()) {
-    log.info(`createGroupV2/${logId}: fetching our own credentials`);
-    await ourConversation.getProfiles();
-  }
+  await profileService.getProfileKeyCredential(ourConversation);
 
   const membersV2: Array<GroupV2MemberType> = [
     {
@@ -1861,12 +1917,9 @@ export async function createGroupV2(
         return;
       }
 
-      // Refresh our local data to be sure
-      if (contact.hasProfileKeyCredentialExpired()) {
-        await contact.getProfiles();
-      }
-
-      if (contact.get('profileKey') && contact.get('profileKeyCredential')) {
+      const profileKeyCredential =
+        await profileService.getProfileKeyCredential(contact);
+      if (profileKeyCredential != null) {
         strictAssert(isAciString(contactServiceId), 'profile key without ACI');
         membersV2.push({
           aci: contactServiceId,
@@ -1978,7 +2031,7 @@ export async function createGroupV2(
 
     log.warn(
       `createGroupV2/${logId}: Profile key credentials were not ` +
-        `up-to-date. Updating profiles for ${logIds} and retrying`
+        `up-to-date. Updating profiles for ${logIds.join(', ')} and retrying`
     );
 
     return createGroupV2({
@@ -2014,6 +2067,7 @@ export async function createGroupV2(
       avatar: avatarAttribute,
       avatars,
       groupVersion: 2,
+      groupVerifiedNameHash: computeGroupNameHash(name),
       masterKey,
       profileSharing: true,
       timestamp: now,
@@ -2133,6 +2187,7 @@ export function maybeDeriveGroupV2Id(conversation: ConversationModel): boolean {
 type WrappedGroupChangeType = Readonly<{
   base64: string;
   isTrusted: boolean;
+  p2pGroupChangeOptions?: P2PGroupChangeOptionsType;
 }>;
 
 type MigratePropsType = Readonly<{
@@ -2143,7 +2198,7 @@ type MigratePropsType = Readonly<{
   groupChange?: WrappedGroupChangeType;
 }>;
 
-export async function isGroupEligibleToMigrate(
+async function isGroupEligibleToMigrate(
   conversation: ConversationModel
 ): Promise<boolean> {
   if (!getIsGroupV1(conversation.attributes)) {
@@ -2232,12 +2287,9 @@ export async function getGroupMigrationMembers(
           return null;
         }
 
-        // Refresh our local data to be sure
-        if (!contact.get('profileKeyCredential')) {
-          await contact.getProfiles();
-        }
-
-        if (!contact.get('profileKeyCredential')) {
+        const profileKeyCredential =
+          await profileService.getProfileKeyCredential(contact);
+        if (profileKeyCredential == null) {
           log.warn(
             `getGroupMigrationMembers/${logId}: membersV2 - no profileKeyCredential for ${e164}, skipping.`
           );
@@ -2450,7 +2502,10 @@ export async function initiateMigrationToGroupV2(
         avatarUrl: avatarAttribute?.url,
       });
 
-      let groupSendEndorsementsResponse: Uint8Array | null | undefined;
+      let groupSendEndorsementsResponse:
+        | Uint8Array<ArrayBuffer>
+        | null
+        | undefined;
       try {
         const groupResponse = await makeRequestWithCredentials({
           logId: `initiateMigrationToGroupV2/${logId}`,
@@ -2496,7 +2551,7 @@ export async function initiateMigrationToGroupV2(
       });
 
       if (itemStorage.blocked.isGroupBlocked(previousGroupV1Id)) {
-        await itemStorage.blocked.addBlockedGroup(groupId);
+        await itemStorage.blocked.addBlockedGroup(groupId, undefined);
       }
 
       // Save these most recent updates to conversation
@@ -2578,12 +2633,12 @@ export async function waitThenRespondToGroupV2Migration(
   });
 }
 
-export function buildMigrationBubble(
+function buildMigrationBubble(
   previousGroupV1MembersIds: ReadonlyArray<string>,
   newAttributes: ConversationAttributesType
 ): GroupChangeMessageType {
   const ourAci = itemStorage.user.getCheckedAci();
-  const ourPni = itemStorage.user.getPni();
+  const ourPni = itemStorage.user.getOptionalPni();
   const ourConversationId =
     window.ConversationController.getOurConversationId();
 
@@ -2623,7 +2678,7 @@ export function buildMigrationBubble(
   };
 }
 
-export function getBasicMigrationBubble(): GroupChangeMessageType {
+function getBasicMigrationBubble(): GroupChangeMessageType {
   return {
     type: 'group-v1-migration',
     groupMigration: {
@@ -2790,7 +2845,7 @@ export async function respondToGroupV2Migration({
   };
 
   let firstGroupState: Proto.Group.Params | null | undefined;
-  let groupSendEndorsementsResponse: Uint8Array | null | undefined;
+  let groupSendEndorsementsResponse: Uint8Array<ArrayBuffer> | null | undefined;
 
   try {
     const fetchedAt = Date.now();
@@ -2840,14 +2895,14 @@ export async function respondToGroupV2Migration({
           );
 
           if (itemStorage.blocked.isGroupBlocked(previousGroupV1Id)) {
-            await itemStorage.blocked.addBlockedGroup(groupId);
+            await itemStorage.blocked.addBlockedGroup(groupId, undefined);
           }
 
           if (wereWePreviouslyAMember) {
             log.info(
               `respondToGroupV2Migration/${logId}: Upgrading group with migration/removed events`
             );
-            const ourNumber = itemStorage.user.getNumber();
+            const ourNumber = itemStorage.user.getOptionalNumber();
             await updateGroup({
               conversation,
               receivedAt,
@@ -2859,7 +2914,9 @@ export async function respondToGroupV2Migration({
                   addedBy: undefined,
                   left: true,
                   members: (conversation.get('members') || []).filter(
-                    item => item !== ourAci && item !== ourNumber
+                    item =>
+                      item !== ourAci &&
+                      (ourNumber == null || item !== ourNumber)
                   ),
                 },
                 groupChangeMessages: [
@@ -2921,7 +2978,7 @@ export async function respondToGroupV2Migration({
     );
   }
 
-  const groupState = decryptGroupState(
+  const groupState = _decryptGroupState(
     firstGroupState,
     attributes.secretParams,
     logId
@@ -2979,7 +3036,7 @@ export async function respondToGroupV2Migration({
   });
 
   if (itemStorage.blocked.isGroupBlocked(previousGroupV1Id)) {
-    await itemStorage.blocked.addBlockedGroup(groupId);
+    await itemStorage.blocked.addBlockedGroup(groupId, undefined);
   }
 
   // Save these most recent updates to conversation
@@ -3023,6 +3080,7 @@ type MaybeUpdatePropsType = Readonly<{
   newRevision?: number;
   receivedAt?: number;
   sentAt?: number;
+  serverGuid?: string;
   dropInitialJoinMessage?: boolean;
   force?: boolean;
   groupChange?: WrappedGroupChangeType;
@@ -3083,6 +3141,7 @@ export async function maybeUpdateGroup(
     newRevision,
     receivedAt,
     sentAt,
+    serverGuid,
   }: MaybeUpdatePropsType,
   { viaFirstStorageSync = false } = {}
 ): Promise<void> {
@@ -3101,7 +3160,7 @@ export async function maybeUpdateGroup(
     });
 
     await updateGroup(
-      { conversation, receivedAt, sentAt, updates },
+      { conversation, receivedAt, sentAt, serverGuid, updates },
       { viaFirstStorageSync }
     );
   } catch (error) {
@@ -3128,11 +3187,13 @@ async function updateGroup(
     conversation,
     receivedAt,
     sentAt,
+    serverGuid,
     updates,
   }: {
     conversation: ConversationModel;
     receivedAt?: number;
     sentAt?: number;
+    serverGuid?: string;
     updates: UpdatesResultType;
   },
   { viaFirstStorageSync = false } = {}
@@ -3141,7 +3202,7 @@ async function updateGroup(
 
   const { newAttributes, groupChangeMessages, newProfileKeys } = updates;
   const ourAci = itemStorage.user.getCheckedAci();
-  const ourPni = itemStorage.user.getPni();
+  const ourPni = itemStorage.user.getOptionalPni();
 
   const wasMemberOrPending =
     conversation.hasMember(ourAci) ||
@@ -3150,8 +3211,10 @@ async function updateGroup(
   const isMemberOrPending =
     !newAttributes.left ||
     newAttributes.pendingMembersV2?.some(
-      item => item.serviceId === ourAci || item.serviceId === ourPni
+      item => item.serviceId === ourAci || (ourPni && item.serviceId === ourPni)
     );
+  const justTerminated =
+    !conversation.isTerminated() && Boolean(newAttributes.terminated);
 
   // Ensure that all generated messages are ordered properly.
   // Before the provided timestamp so update messages appear before the
@@ -3192,13 +3255,14 @@ async function updateGroup(
       conversationId: conversation.id,
       received_at_ms: syntheticSentAt,
       sent_at: syntheticSentAt,
+      serverGuid,
       timestamp,
     };
   });
 
-  const contactsWithoutProfileKey = new Array<ConversationModel>();
+  const contactsNeedingFetch = new Array<ConversationModel>();
 
-  // Capture profile key for each member in the group, if we don't have it yet
+  // Update profile key for each member, if self-updated or we have no profileKey for them
   for (const [aci, profileKey] of newProfileKeys) {
     const contact = window.ConversationController.getOrCreate(aci, 'private');
 
@@ -3208,20 +3272,20 @@ async function updateGroup(
       profileKey.length > 0 &&
       contact.get('profileKey') !== profileKey
     ) {
-      contactsWithoutProfileKey.push(contact);
+      contactsNeedingFetch.push(contact);
       drop(contact.setProfileKey(profileKey, { reason: 'updateGroup' }));
     }
   }
 
   let profileFetches: Promise<Array<void>> | undefined;
-  if (contactsWithoutProfileKey.length !== 0) {
+  if (contactsNeedingFetch.length !== 0) {
     log.info(
       `updateGroup/${logId}: fetching ` +
-        `${contactsWithoutProfileKey.length} missing profiles`
+        `${contactsNeedingFetch.length} missing profiles`
     );
 
     profileFetches = Promise.all(
-      contactsWithoutProfileKey.map(contact => {
+      contactsNeedingFetch.map(contact => {
         return getProfile({
           serviceId: contact.getServiceId() ?? null,
           e164: contact.get('e164') ?? null,
@@ -3235,7 +3299,7 @@ async function updateGroup(
   const justAdded = !wasMemberOrPending && isMemberOrPending;
   const addedBy =
     newAttributes.pendingMembersV2?.find(
-      item => item.serviceId === ourAci || item.serviceId === ourPni
+      item => item.serviceId === ourAci || (ourPni && item.serviceId === ourPni)
     )?.addedByUserId || newAttributes.addedBy;
 
   if (justAdded) {
@@ -3293,16 +3357,29 @@ async function updateGroup(
         viaStorageServiceSync: false,
       });
     }
+
+    if (conversation.get('deleteData') && !newAttributes.deleteData) {
+      log.info(
+        `updateGroup/${logId}: Readded to a group from which we were super removed.`
+      );
+    }
   }
+  const justLeft = conversation.hasMember(ourAci) && !isMemberOrPending;
+  const previousMemberACIs = (conversation.get('membersV2') || []).map(
+    member => member.aci
+  );
+  const currentMemberACIs = (newAttributes.membersV2 || []).map(
+    member => member.aci
+  );
 
   // We update group membership last to ensure that all notifications are in place before
   //   the group updates happen on the model.
   if (changeMessagesToSave.length > 0) {
     try {
-      if (contactsWithoutProfileKey && contactsWithoutProfileKey.length > 0) {
+      if (contactsNeedingFetch && contactsNeedingFetch.length > 0) {
         await Promise.race([profileFetches, sleep(30 * SECOND)]);
         log.info(
-          `updateGroup/${logId}: timed out or finished fetching ${contactsWithoutProfileKey.length} profiles`
+          `updateGroup/${logId}: timed out or finished fetching ${contactsNeedingFetch.length} profiles`
         );
       }
     } catch (error) {
@@ -3317,6 +3394,10 @@ async function updateGroup(
   conversation.set({
     ...omit(newAttributes, FIELDS_UNRELATED_TO_GROUP_STATE),
     active_at: activeAt,
+
+    // Reset `needsGroupUpdate` so that group can be synced to storage service
+    // after the first fetch.
+    needsGroupUpdate: undefined,
   });
 
   if (idChanged) {
@@ -3329,6 +3410,88 @@ async function updateGroup(
 
   // Save these most recent updates to conversation
   await updateConversation(conversation.attributes);
+
+  // Super remove message deletion
+  if ((justLeft || justTerminated) && newAttributes.deleteData) {
+    const lastChangeMessage = changeMessagesToSave.at(-1);
+    strictAssert(
+      lastChangeMessage,
+      'super remove or terminate occurred but change message was missing'
+    );
+    const receivedAtToPreserveLastMessage = lastChangeMessage.received_at - 1;
+    drop(
+      conversation.destroyMessages({
+        source: 'super-remove',
+        receivedAt: receivedAtToPreserveLastMessage,
+      })
+    );
+  }
+
+  // Do these checks after group was updated - we want areWeInGroupWith to be accurate
+  const profileKey = itemStorage.get('profileKey');
+  if (
+    window.ConversationController.areWePrimaryDevice() &&
+    Bytes.isNotEmpty(profileKey)
+  ) {
+    const shouldWeRotate = getShouldWeRotateProfileKey({
+      logId: `updateGroup/${logId}`,
+      justLeft,
+      previousMemberACIs,
+      currentMemberACIs,
+    });
+    if (shouldWeRotate) {
+      await registrationJobQueue.add({
+        type: 'RotateProfileKey',
+        id: generateGuid(),
+        oldProfileKeyBase64: Bytes.toBase64(profileKey),
+      });
+    }
+  }
+}
+
+export function getShouldWeRotateProfileKey({
+  logId,
+  justLeft,
+  previousMemberACIs,
+  currentMemberACIs,
+}: {
+  logId: string;
+  justLeft: boolean;
+  previousMemberACIs: Array<AciString>;
+  currentMemberACIs: Array<AciString>;
+}): boolean {
+  if (justLeft) {
+    const blockedAcis = previousMemberACIs.filter(aci =>
+      itemStorage.blocked.isServiceIdBlocked(aci)
+    );
+    const result = blockedAcis.some(aci => !areWeInGroupWith(aci));
+
+    if (result) {
+      log.info(
+        `${logId}: We just left group; a former member was blocked and is no longer in any shared groups`
+      );
+    }
+
+    return result;
+  }
+
+  const justLeftGroupAcis = difference(previousMemberACIs, currentMemberACIs);
+  if (justLeftGroupAcis.length > 0) {
+    const blockedAcis = justLeftGroupAcis.filter(aci =>
+      itemStorage.blocked.isServiceIdBlocked(aci)
+    );
+    const result = blockedAcis.some(aci => !areWeInGroupWith(aci));
+
+    if (result) {
+      log.info(
+        `${logId}: Group member who left group was blocked and is no longer in any shared groups`
+      );
+    }
+
+    return result;
+  }
+
+  return false;
 }
 
 // Exported for testing
@@ -3356,6 +3519,10 @@ export function _mergeGroupChangeMessages(
 
   const [firstDetail] = firstChange.details;
   const [secondDetail] = secondChange.details;
+
+  strictAssert(firstDetail, 'Missing firstDetail');
+  strictAssert(secondDetail, 'Missing secondDetail');
+
   let isApprovalPending: boolean;
   if (secondDetail.type === 'admin-approval-add-one') {
     isApprovalPending = true;
@@ -3428,6 +3595,7 @@ export function _isGroupChangeMessageBounceable(
   }
 
   const [first] = groupV2Change.details;
+  strictAssert(first, 'Missing first');
   if (
     first.type === 'admin-approval-add-one' ||
     first.type === 'admin-approval-bounce'
@@ -3526,6 +3694,15 @@ async function appendChangeMessages(
 
     const model = window.MessageCache.register(new MessageModel(changeMessage));
     drop(conversation.onNewMessage(model));
+
+    drop(
+      maybeNotify({
+        kind: 'groupUpdate',
+        message: model.attributes,
+        conversation,
+      })
+    );
+
     newMessages += 1;
   }
 
@@ -3583,7 +3760,7 @@ async function getGroupUpdates({
       groupChange.changeEpoch <= SUPPORTED_CHANGE_EPOCH;
 
     if (isChangeSupported) {
-      const { isTrusted } = wrappedGroupChange;
+      const { isTrusted, p2pGroupChangeOptions } = wrappedGroupChange;
       let isUntrustedChangeVerified = false;
 
       if (!isTrusted) {
@@ -3639,6 +3816,7 @@ async function getGroupUpdates({
           group,
           newRevision,
           groupChange,
+          p2pGroupChangeOptions,
         });
       }
     }
@@ -3858,7 +4036,7 @@ async function updateGroupViaState({
   const { group: groupState, groupSendEndorsementsResponse } = groupResponse;
   strictAssert(groupState, 'updateGroupViaState: Group state must be present');
 
-  const decryptedGroupState = decryptGroupState(
+  const decryptedGroupState = _decryptGroupState(
     groupState,
     secretParams,
     logId
@@ -3914,10 +4092,12 @@ async function updateGroupViaSingleChange({
   group,
   groupChange,
   newRevision,
+  p2pGroupChangeOptions,
 }: {
   group: ConversationAttributesType;
   groupChange: Proto.GroupChange.Params;
   newRevision: number;
+  p2pGroupChangeOptions?: P2PGroupChangeOptionsType;
 }): Promise<UpdatesResultType> {
   const previouslyKnewAboutThisGroup =
     isNumber(group.revision) && group.membersV2?.length;
@@ -3929,6 +4109,7 @@ async function updateGroupViaSingleChange({
     group,
     groupChange,
     newRevision,
+    p2pGroupChangeOptions,
   });
 
   const nowInGroup = !singleChangeResult.newAttributes.left;
@@ -4074,17 +4255,17 @@ async function updateGroupViaLogs({
   }
 
   let response: GroupLogResponseType;
-  let groupSendEndorsementsResponse: Uint8Array | null = null;
+  let groupSendEndorsementsResponse: Uint8Array<ArrayBuffer> | null = null;
   const changes: Array<Proto.GroupChanges.Params> = [];
   do {
     const fetchedAt = Date.now();
-    // eslint-disable-next-line no-await-in-loop
+    // oxlint-disable-next-line no-await-in-loop
     response = await makeRequestWithCredentials({
       logId: `getGroupLog/${logId}`,
       publicParams,
       secretParams,
 
-      // eslint-disable-next-line no-loop-func
+      // oxlint-disable-next-line no-loop-func
       request: requestOptions =>
         getGroupLog(
           {
@@ -4107,7 +4288,7 @@ async function updateGroupViaLogs({
       log.info(
         'updateGroupViaLogs: Received paginated response, deleting group endorsements'
       );
-      // eslint-disable-next-line no-await-in-loop
+      // oxlint-disable-next-line no-await-in-loop
       await DataWriter.deleteAllEndorsementsForGroup(groupId);
       cachedEndorsementsExpiration = null; // gets sent as 0 in header
     }
@@ -4178,7 +4359,7 @@ async function generateLeftGroupChanges(
   const logId = idForLogging(group.groupId);
   log.info(`generateLeftGroupChanges/${logId}: Starting...`);
   const ourAci = itemStorage.user.getCheckedAci();
-  const ourPni = itemStorage.user.getCheckedPni();
+  const ourPni = itemStorage.user.getOptionalPni();
 
   const { masterKey, groupInviteLinkPassword } = group;
   let { revision } = group;
@@ -4207,7 +4388,8 @@ async function generateLeftGroupChanges(
     addedBy: undefined,
     membersV2: (group.membersV2 || []).filter(member => member.aci !== ourAci),
     pendingMembersV2: (group.pendingMembersV2 || []).filter(
-      member => member.serviceId !== ourAci && member.serviceId !== ourPni
+      member =>
+        member.serviceId !== ourAci && (!ourPni || member.serviceId !== ourPni)
     ),
     pendingAdminApprovalV2: (group.pendingAdminApprovalV2 || []).filter(
       member => member.aci !== ourAci
@@ -4267,18 +4449,14 @@ async function integrateGroupChanges({
   const finalMessages: Array<Array<GroupChangeMessageType>> = [];
   const finalNewProfileKeys = new Map<AciString, string>();
 
-  const imax = changes.length;
-  for (let i = 0; i < imax; i += 1) {
-    const { groupChanges } = changes[i];
+  for (const change of changes) {
+    const { groupChanges } = change;
 
     if (!groupChanges) {
       continue;
     }
 
-    const jmax = groupChanges.length;
-    for (let j = 0; j < jmax; j += 1) {
-      const changeState = groupChanges[j];
-
+    for (const changeState of groupChanges) {
       const { groupChange, groupState } = changeState;
 
       if (!groupChange && !groupState) {
@@ -4293,7 +4471,7 @@ async function integrateGroupChanges({
           newAttributes,
           groupChangeMessages,
           newProfileKeys,
-          // eslint-disable-next-line no-await-in-loop
+          // oxlint-disable-next-line no-await-in-loop
         } = await integrateGroupChange({
           group: attributes,
           newRevision,
@@ -4323,8 +4501,8 @@ async function integrateGroupChanges({
   if (isFirstFetch && moreThanOneVersion) {
     // The first array in finalMessages is from the first revision we could process. It
     //   should contain a message about how we joined the group.
-    const joinMessages = finalMessages[0];
-    const alreadyHaveJoinMessage = joinMessages && joinMessages.length > 0;
+    const joinMessage = finalMessages[0]?.[0];
+    const alreadyHaveJoinMessage = joinMessage != null;
 
     // There have been other changes since that first revision, so we generate diffs for
     //   the whole of the change since then, likely without the initial join message.
@@ -4334,9 +4512,8 @@ async function integrateGroupChanges({
       dropInitialJoinMessage: alreadyHaveJoinMessage,
     });
 
-    const groupChangeMessages = alreadyHaveJoinMessage
-      ? [joinMessages[0], ...otherMessages]
-      : otherMessages;
+    const groupChangeMessages =
+      joinMessage != null ? [joinMessage, ...otherMessages] : otherMessages;
 
     return {
       newAttributes: attributes,
@@ -4357,11 +4534,13 @@ async function integrateGroupChange({
   groupChange,
   groupState,
   newRevision,
+  p2pGroupChangeOptions,
 }: {
   group: ConversationAttributesType;
   groupChange?: Proto.GroupChange.Params;
   groupState?: Proto.Group.Params;
   newRevision: number | undefined;
+  p2pGroupChangeOptions?: P2PGroupChangeOptionsType;
 }): Promise<UpdatesResultType> {
   const logId = idForLogging(group.groupId);
   if (!group.secretParams) {
@@ -4416,7 +4595,7 @@ async function integrateGroupChange({
       };
     }
 
-    decryptedChangeActions = decryptGroupChange(
+    decryptedChangeActions = _decryptGroupChange(
       groupChangeActions,
       group.secretParams,
       logId
@@ -4486,6 +4665,7 @@ async function integrateGroupChange({
       await applyGroupChange({
         group,
         actions: decryptedChangeActions,
+        p2pGroupChangeOptions,
         sourceServiceId,
       });
 
@@ -4494,6 +4674,7 @@ async function integrateGroupChange({
       current: newAttributes,
       sourceServiceId,
       promotedAciToPniMap,
+      p2pGroupChangeOptions,
     });
 
     attributes = newAttributes;
@@ -4519,7 +4700,7 @@ async function integrateGroupChange({
       }
     );
 
-    const decryptedGroupState = decryptGroupState(
+    const decryptedGroupState = _decryptGroupState(
       groupState,
       group.secretParams,
       logId
@@ -4540,6 +4721,7 @@ async function integrateGroupChange({
       current: newAttributes,
       sourceServiceId: isFirstFetch || isReJoin ? sourceServiceId : undefined,
       isReJoin,
+      p2pGroupChangeOptions,
     });
 
     const newProfileKeys = profileKeysToMap(newProfileKeysList);
@@ -4594,6 +4776,7 @@ function extractDiffs({
   old,
   promotedAciToPniMap,
   sourceServiceId,
+  p2pGroupChangeOptions,
 }: {
   current: ConversationAttributesType;
   dropInitialJoinMessage?: boolean;
@@ -4601,11 +4784,12 @@ function extractDiffs({
   old: ConversationAttributesType;
   promotedAciToPniMap?: ReadonlyMap<AciString, PniString>;
   sourceServiceId?: ServiceIdString;
+  p2pGroupChangeOptions?: P2PGroupChangeOptionsType;
 }): Array<GroupChangeMessageType> {
   const logId = idForLogging(old.groupId);
   const details: Array<GroupV2ChangeDetailType> = [];
   const ourAci = itemStorage.user.getCheckedAci();
-  const ourPni = itemStorage.user.getPni();
+  const ourPni = itemStorage.user.getOptionalPni();
   const ACCESS_ENUM = Proto.AccessControl.AccessRequired;
 
   let areWeInGroup = false;
@@ -4614,7 +4798,7 @@ function extractDiffs({
   let whoInvitedUsUserId = null;
 
   function isUs(serviceId: ServiceIdString): boolean {
-    return serviceId === ourAci || serviceId === ourPni;
+    return serviceId === ourAci || (ourPni != null && serviceId === ourPni);
   }
   function keepOnlyOurAdds(
     list: Array<GroupV2ChangeDetailType>
@@ -4747,7 +4931,7 @@ function extractDiffs({
   const oldMemberLookup = new Map<AciString, GroupV2MemberType>(
     (old.membersV2 || []).map(member => [member.aci, member])
   );
-  const didWeStartInGroup = Boolean(ourAci && oldMemberLookup.has(ourAci));
+  const didWeStartInGroup = oldMemberLookup.has(ourAci);
 
   const oldPendingMemberLookup = new Map<
     ServiceIdString,
@@ -4759,6 +4943,10 @@ function extractDiffs({
   >((old.pendingAdminApprovalV2 || []).map(member => [member.aci, member]));
   const currentPendingMemberSet = new Set<ServiceIdString>(
     (current.pendingMembersV2 || []).map(member => member.serviceId)
+  );
+
+  const membersWithDeleteData = new Set<AciString>(
+    p2pGroupChangeOptions?.deleteData?.memberAcis
   );
 
   const aciToPniMap = new Map(promotedAciToPniMap?.entries());
@@ -4844,6 +5032,7 @@ function extractDiffs({
     details.push({
       type: 'member-remove',
       aci,
+      ...(membersWithDeleteData.has(aci) ? { deleteData: true } : {}),
     });
   });
 
@@ -4897,6 +5086,7 @@ function extractDiffs({
   const removedPendingMemberIds = Array.from(oldPendingMemberLookup.keys());
   if (removedPendingMemberIds.length > 1) {
     const firstUuid = removedPendingMemberIds[0];
+    strictAssert(firstUuid, 'Missing firstUuid');
     const firstRemovedMember = oldPendingMemberLookup.get(firstUuid);
     strictAssert(
       firstRemovedMember !== undefined,
@@ -4913,6 +5103,7 @@ function extractDiffs({
     });
   } else if (removedPendingMemberIds.length === 1) {
     const serviceId = removedPendingMemberIds[0];
+    strictAssert(serviceId, 'Missing serviceId');
     const removedMember = oldPendingMemberLookup.get(serviceId);
     strictAssert(removedMember !== undefined, 'Removed member not found');
 
@@ -4964,6 +5155,21 @@ function extractDiffs({
     details.push({
       type: 'announcements-only',
       announcementsOnly: Boolean(current.announcementsOnly),
+    });
+  }
+
+  // terminated
+
+  if (Boolean(old.terminated) !== Boolean(current.terminated)) {
+    strictAssert(
+      current.terminated,
+      'extractDiffs/terminated: terminated can only be set from false to true'
+    );
+
+    const { deleteData } = current;
+    details.push({
+      type: 'terminated',
+      ...(deleteData ? { deleteData: true } : {}),
     });
   }
 
@@ -5096,6 +5302,18 @@ function extractDiffs({
       seenStatus: isFromUs ? SeenStatus.Seen : SeenStatus.Unseen,
     };
   } else if (details.length > 0) {
+    let readStatus: ReadStatus;
+    let seenStatus: SeenStatus;
+    if (!isFromUs && details.find(detail => detail.type === 'terminated')) {
+      // When a group is terminated, we want the unread count for this conversation
+      // to go up, and we want the conversation list badged
+      readStatus = ReadStatus.Unread;
+      seenStatus = SeenStatus.Unseen;
+    } else {
+      readStatus = ReadStatus.Read;
+      seenStatus = isFromUs ? SeenStatus.Seen : SeenStatus.Unseen;
+    }
+
     message = {
       type: 'group-v2-change',
       sourceServiceId,
@@ -5103,8 +5321,8 @@ function extractDiffs({
         from,
         details,
       },
-      readStatus: ReadStatus.Read,
-      seenStatus: isFromUs ? SeenStatus.Seen : SeenStatus.Unseen,
+      readStatus,
+      seenStatus,
     };
   }
 
@@ -5130,6 +5348,8 @@ function extractDiffs({
         expireTimer,
         sourceServiceId: isReJoin ? undefined : sourceServiceId,
       },
+      readStatus: ReadStatus.Read,
+      seenStatus: isFromUs ? SeenStatus.Seen : SeenStatus.Unseen,
     };
   }
 
@@ -5151,7 +5371,7 @@ function profileKeysToMap(items: ReadonlyArray<GroupChangeMemberType>) {
 }
 
 type GroupChangeMemberType = {
-  profileKey: Uint8Array;
+  profileKey: Uint8Array<ArrayBuffer>;
   aci: AciString;
 };
 type GroupApplyResultType = {
@@ -5167,10 +5387,12 @@ type GroupApplyChangeResultType = GroupApplyResultType & {
 async function applyGroupChange({
   actions,
   group,
+  p2pGroupChangeOptions,
   sourceServiceId,
 }: {
   actions: DecryptedGroupChangeActions;
   group: ConversationAttributesType;
+  p2pGroupChangeOptions?: P2PGroupChangeOptionsType;
   sourceServiceId: ServiceIdString;
 }): Promise<GroupApplyChangeResultType> {
   const logId = idForLogging(group.groupId);
@@ -5252,10 +5474,21 @@ async function applyGroupChange({
     }
 
     if (added.profileKey) {
-      newProfileKeys.push({
-        profileKey: added.profileKey,
-        aci: added.userId,
-      });
+      if (canAcceptProfileKey({ userId: added.userId, sourceServiceId })) {
+        newProfileKeys.push({
+          profileKey: added.profileKey,
+          aci: added.userId,
+        });
+      } else if (profileKeyHasChanged(added.userId, added.profileKey)) {
+        log.warn(
+          `applyGroupChange/${logId}: Ignoring different profileKey for added member ${added.userId}`
+        );
+      }
+    }
+
+    // If readded to a group from which we were super removed, unset the flag
+    if (group.deleteData) {
+      result.deleteData = false;
     }
   });
 
@@ -5270,6 +5503,18 @@ async function applyGroupChange({
 
     if (members[deletedUserId]) {
       delete members[deletedUserId];
+
+      if (
+        deletedUserId === ourAci &&
+        p2pGroupChangeOptions?.deleteData?.memberAcis.find(
+          aci => aci === ourAci
+        )
+      ) {
+        log.info(
+          `applyGroupChange/${logId}: deleteMember with p2pGroupChangeOptions.deleteData, setting deleteData`
+        );
+        result.deleteData = true;
+      }
     } else {
       log.warn(
         `applyGroupChange/${logId}: Attempt to remove member failed; was not in members.`
@@ -5432,7 +5677,7 @@ async function applyGroupChange({
       members[aci] = {
         aci,
         joinedAtVersion: version,
-        role: previousRecord.role || MemberRole.DEFAULT,
+        role: previousRecord?.role || MemberRole.DEFAULT,
       };
 
       newProfileKeys.push({
@@ -5476,7 +5721,7 @@ async function applyGroupChange({
       members[aci] = {
         aci,
         joinedAtVersion: version,
-        role: previousRecord.role || MemberRole.DEFAULT,
+        role: previousRecord?.role || MemberRole.DEFAULT,
       };
 
       newProfileKeys.push({
@@ -5491,6 +5736,13 @@ async function applyGroupChange({
     const title = actions.modifyTitle.title?.content?.title;
     if (title != null) {
       result.name = title.trim();
+      if (ourAci === sourceServiceId) {
+        result.groupVerifiedNameHash = computeGroupNameHash(result.name);
+        // TODO (DESKTOP-10060)
+        window.ConversationController.get(group.id)?.captureChange(
+          'groupVerifiedNameHash'
+        );
+      }
     } else {
       log.warn(
         `applyGroupChange/${logId}: Clearing group title due to missing data.`
@@ -5562,7 +5814,7 @@ async function applyGroupChange({
   if (actions.modifyAddFromInviteLinkAccess) {
     const linkAccess =
       actions.modifyAddFromInviteLinkAccess?.addFromInviteLinkAccess;
-    accessControl.members = isValidLinkAccess(linkAccess)
+    accessControl.addFromInviteLink = isValidLinkAccess(linkAccess)
       ? linkAccess
       : AccessRequired.UNSATISFIABLE;
   }
@@ -5571,7 +5823,7 @@ async function applyGroupChange({
   //   GroupChange.Actions.ModifyMemberLabelAccessControlAction;
   if (actions.modifyMemberLabelAccess) {
     const access = actions.modifyMemberLabelAccess?.memberLabelAccess;
-    accessControl.members = isValidAccess(access)
+    accessControl.memberLabel = isValidAccess(access)
       ? access
       : AccessRequired.MEMBER;
   }
@@ -5586,7 +5838,7 @@ async function applyGroupChange({
       const { added } = addMemberPendingAdminApproval;
       if (!added) {
         throw new Error(
-          'applyGroupChange: modifyMemberProfileKey had a missing value'
+          'applyGroupChange: addMemberPendingAdminApproval had a missing value'
         );
       }
 
@@ -5615,10 +5867,16 @@ async function applyGroupChange({
       };
 
       if (added.profileKey) {
-        newProfileKeys.push({
-          profileKey: added.profileKey,
-          aci: added.userId,
-        });
+        if (canAcceptProfileKey({ userId: added.userId, sourceServiceId })) {
+          newProfileKeys.push({
+            profileKey: added.profileKey,
+            aci: added.userId,
+          });
+        } else if (profileKeyHasChanged(added.userId, added.profileKey)) {
+          log.warn(
+            `applyGroupChange/${logId}: Ignoring different profileKey for join request from ${added.userId}`
+          );
+        }
       }
     }
   );
@@ -5722,6 +5980,15 @@ async function applyGroupChange({
     result.announcementsOnly = announcementsOnly;
   }
 
+  if (actions.terminateGroup) {
+    result.terminated = true;
+
+    if (p2pGroupChangeOptions?.deleteData?.terminate) {
+      log.info(`applyGroupChange/${logId}: Setting deleteData`);
+      result.deleteData = true;
+    }
+  }
+
   if (actions.addMembersBanned && actions.addMembersBanned.length > 0) {
     actions.addMembersBanned.forEach(member => {
       if (bannedMembers.has(member.serviceId)) {
@@ -5772,7 +6039,7 @@ async function applyGroupChange({
 export async function decryptGroupAvatar(
   avatarKey: string,
   secretParamsBase64: string
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
   const ciphertext = await getGroupAvatar(avatarKey);
   const clientZkGroupCipher = getClientZkGroupCipher(secretParamsBase64);
   const plaintext = decryptGroupBlob(clientZkGroupCipher, ciphertext);
@@ -5780,6 +6047,7 @@ export async function decryptGroupAvatar(
 
   if (blob.content?.avatar == null) {
     throw new Error(
+      // oxlint-disable-next-line typescript/no-base-to-string, typescript/restrict-template-expressions
       `decryptGroupAvatar: Returned blob had incorrect content: ${blob.content}`
     );
   }
@@ -5804,8 +6072,9 @@ export async function applyNewAvatar(
       }
 ): Promise<Pick<ConversationAttributesType, 'avatar' | 'remoteAvatarUrl'>> {
   const { newAvatarUrl, attributes, logId, forceDownload } = options;
+  // Always track the current url so a deferred download can't restore an old avatar
   const result: Pick<ConversationAttributesType, 'avatar' | 'remoteAvatarUrl'> =
-    {};
+    { remoteAvatarUrl: newAvatarUrl || undefined };
   try {
     // Avatar has been dropped
     if (!newAvatarUrl && attributes.avatar) {
@@ -5815,16 +6084,10 @@ export async function applyNewAvatar(
       result.avatar = undefined;
     }
 
-    const avatarUrlToUse =
-      newAvatarUrl ||
-      ('remoteAvatarUrl' in attributes
-        ? attributes.remoteAvatarUrl
-        : undefined);
-
     // Group has avatar; has it changed?
     if (
-      avatarUrlToUse &&
-      (!attributes.avatar?.path || attributes.avatar.url !== avatarUrlToUse)
+      newAvatarUrl &&
+      (!attributes.avatar?.path || attributes.avatar.url !== newAvatarUrl)
     ) {
       if (!attributes.secretParams) {
         throw new Error('applyNewAvatar: group was missing secretParams!');
@@ -5834,12 +6097,11 @@ export async function applyNewAvatar(
         !forceDownload &&
         (areWePending(attributes) || !isConversationAccepted(attributes))
       ) {
-        result.remoteAvatarUrl = avatarUrlToUse;
         return result;
       }
 
-      const data: Uint8Array = await decryptGroupAvatar(
-        avatarUrlToUse,
+      const data: Uint8Array<ArrayBuffer> = await decryptGroupAvatar(
+        newAvatarUrl,
         attributes.secretParams
       );
 
@@ -5851,7 +6113,7 @@ export async function applyNewAvatar(
         );
         result.avatar = {
           ...attributes.avatar,
-          url: avatarUrlToUse,
+          url: newAvatarUrl,
         };
         return result;
       }
@@ -5861,7 +6123,7 @@ export async function applyNewAvatar(
       }
       const local = await writeNewAttachmentData(data);
       result.avatar = {
-        url: avatarUrlToUse,
+        url: newAvatarUrl,
         ...local,
         hash,
       };
@@ -5881,7 +6143,7 @@ export async function applyNewAvatar(
 
 function profileKeyHasChanged(
   userId: ServiceIdString,
-  newProfileKey: Uint8Array
+  newProfileKey: Uint8Array<ArrayBuffer>
 ) {
   const conversation = window.ConversationController.get(userId);
   if (!conversation) {
@@ -5896,6 +6158,19 @@ function profileKeyHasChanged(
   const newBase64 = Bytes.toBase64(newProfileKey);
 
   return newBase64 !== existingBase64;
+}
+
+export function canAcceptProfileKey({
+  userId,
+  sourceServiceId,
+}: {
+  userId: ServiceIdString;
+  sourceServiceId: ServiceIdString;
+}): boolean {
+  if (userId === sourceServiceId) {
+    return true;
+  }
+  return !hasProfileKey(userId);
 }
 
 function hasProfileKey(userId: ServiceIdString) {
@@ -5984,8 +6259,8 @@ async function applyGroupState({
   const ourAci = itemStorage.user.getCheckedAci();
 
   // members
-  const wasPreviouslyAMember = (result.membersV2 || []).some(
-    item => item.aci !== ourAci
+  const wasPreviouslyAMember = (group.membersV2 || []).some(
+    item => item.aci === ourAci
   );
   if (groupState.members) {
     result.membersV2 = groupState.members.map(member => {
@@ -6163,6 +6438,9 @@ async function applyGroupState({
   // announcementsOnly
   result.announcementsOnly = groupState.announcementsOnly;
 
+  // terminated
+  result.terminated = groupState.terminated;
+
   // membersBanned
   result.bannedMembersV2 = groupState.membersBanned?.map(member => {
     const previousMember = bannedMembers.get(member.serviceId);
@@ -6178,6 +6456,10 @@ async function applyGroupState({
 
     return member;
   });
+
+  if (groupState.version === 0 && sourceServiceId === ourAci && result.name) {
+    result.groupVerifiedNameHash = computeGroupNameHash(result.name);
+  }
 
   // avatar
   result = {
@@ -6238,7 +6520,7 @@ function isValidLinkAccess(
   );
 }
 
-function isValidProfileKey(buffer?: Uint8Array): boolean {
+function isValidProfileKey(buffer?: Uint8Array<ArrayBuffer>): boolean {
   return Boolean(buffer && buffer.length === 32);
 }
 
@@ -6259,7 +6541,7 @@ function normalizeTimestamp(timestamp: bigint | null | undefined): number {
 
 type DecryptedModifyMemberLabelAction = {
   userId: AciString;
-  labelEmoji?: string;
+  labelEmoji?: Emoji.Variant;
   labelString?: string;
 };
 
@@ -6279,7 +6561,7 @@ type DecryptedGroupChangeActions = {
   }>;
   modifyMemberLabels?: ReadonlyArray<DecryptedModifyMemberLabelAction>;
   modifyMemberProfileKeys?: ReadonlyArray<{
-    profileKey: Uint8Array;
+    profileKey: Uint8Array<ArrayBuffer>;
     aci: AciString;
   }>;
   addMembersPendingProfileKey?: ReadonlyArray<{
@@ -6290,11 +6572,11 @@ type DecryptedGroupChangeActions = {
     deletedUserId: ServiceIdString;
   }>;
   promoteMembersPendingProfileKey?: ReadonlyArray<{
-    profileKey: Uint8Array;
+    profileKey: Uint8Array<ArrayBuffer>;
     aci: AciString;
   }>;
   promoteMembersPendingPniAciProfileKey?: ReadonlyArray<{
-    profileKey: Uint8Array;
+    profileKey: Uint8Array<ArrayBuffer>;
     aci: AciString;
     pni: PniString;
   }>;
@@ -6341,9 +6623,10 @@ type DecryptedGroupChangeActions = {
   modifyAvatar?: {
     avatar: string;
   };
+  terminateGroup?: Record<string, never>;
 };
 
-function decryptGroupChange(
+export function _decryptGroupChange(
   actions: Readonly<Proto.GroupChange.Actions>,
   groupSecretParams: string,
   logId: string
@@ -6396,7 +6679,7 @@ function decryptGroupChange(
 
       return {
         added: decrypted,
-        joinFromInviteLink: Boolean(addMember.joinFromInviteLink),
+        joinFromInviteLink: addMember.joinFromInviteLink,
       };
     })
   );
@@ -6501,7 +6784,7 @@ function decryptGroupChange(
       );
 
       let aci: AciString;
-      let profileKey: Uint8Array;
+      let profileKey: Uint8Array<ArrayBuffer>;
       try {
         aci = decryptAci(clientZkGroupCipher, userId);
 
@@ -6626,7 +6909,7 @@ function decryptGroupChange(
         );
 
         let aci: AciString;
-        let profileKey: Uint8Array;
+        let profileKey: Uint8Array<ArrayBuffer>;
         try {
           aci = decryptAci(clientZkGroupCipher, userId);
 
@@ -6679,7 +6962,7 @@ function decryptGroupChange(
 
         let aci: AciString;
         let pni: PniString;
-        let profileKey: Uint8Array;
+        let profileKey: Uint8Array<ArrayBuffer>;
         try {
           aci = decryptAci(clientZkGroupCipher, promotePendingMember.userId);
           pni = decryptPni(clientZkGroupCipher, promotePendingMember.pni);
@@ -6949,8 +7232,13 @@ function decryptGroupChange(
   if (actions.modifyAnnouncementsOnly) {
     const { announcementsOnly } = actions.modifyAnnouncementsOnly;
     result.modifyAnnouncementsOnly = {
-      announcementsOnly: Boolean(announcementsOnly),
+      announcementsOnly,
     };
+  }
+
+  // modifyTerminated
+  if (actions.terminateGroup) {
+    result.terminateGroup = {};
   }
 
   // addMembersBanned
@@ -6963,10 +7251,16 @@ function decryptGroupChange(
           );
           return null;
         }
-        const serviceId = decryptServiceId(
-          clientZkGroupCipher,
-          item.added.userId
-        );
+        let serviceId: ServiceIdString;
+        try {
+          serviceId = decryptServiceId(clientZkGroupCipher, item.added.userId);
+        } catch (error) {
+          log.warn(
+            `decryptGroupChange/${logId}: Unable to decrypt addMembersBanned.added.userId. Dropping member.`,
+            Errors.toLogFormat(error)
+          );
+          return null;
+        }
         const timestamp = normalizeTimestamp(item.added.timestamp);
 
         return { serviceId, timestamp };
@@ -6984,7 +7278,15 @@ function decryptGroupChange(
           );
           return null;
         }
-        return decryptServiceId(clientZkGroupCipher, item.deletedUserId);
+        try {
+          return decryptServiceId(clientZkGroupCipher, item.deletedUserId);
+        } catch (error) {
+          log.warn(
+            `decryptGroupChange/${logId}: Unable to decrypt deleteMembersBanned.deletedUserId. Dropping member.`,
+            Errors.toLogFormat(error)
+          );
+          return null;
+        }
       })
       .filter(isNotNil);
   }
@@ -6993,7 +7295,7 @@ function decryptGroupChange(
 }
 
 export function decryptGroupTitle(
-  title: Uint8Array | undefined,
+  title: Uint8Array<ArrayBuffer> | undefined,
   secretParams: string
 ): string | undefined {
   const clientZkGroupCipher = getClientZkGroupCipher(secretParams);
@@ -7008,7 +7310,7 @@ export function decryptGroupTitle(
 }
 
 export function decryptGroupDescription(
-  description: Uint8Array | undefined,
+  description: Uint8Array<ArrayBuffer> | undefined,
   secretParams: string
 ): string | undefined {
   const clientZkGroupCipher = getClientZkGroupCipher(secretParams);
@@ -7048,11 +7350,11 @@ function decryptModifyMemberLabelAction(
   }
 
   // labelEmoji
-  let decryptedLabelEmoji: string | undefined;
+  let decryptedLabelEmoji: Emoji.Variant | undefined;
   if (Bytes.isNotEmpty(labelEmoji)) {
     try {
-      decryptedLabelEmoji = Bytes.toString(
-        decryptGroupBlob(clientZkGroupCipher, labelEmoji)
+      decryptedLabelEmoji = Emoji.unsafeCastMaybeInvalidStringToVariant(
+        Bytes.toString(decryptGroupBlob(clientZkGroupCipher, labelEmoji))
       );
     } catch (error) {
       log.warn(
@@ -7102,9 +7404,10 @@ type DecryptedGroupState = {
   avatarUrl?: string;
   announcementsOnly?: boolean;
   membersBanned?: Array<GroupV2BannedMemberType>;
+  terminated?: boolean;
 };
 
-function decryptGroupState(
+export function _decryptGroupState(
   groupState: Readonly<Proto.Group.Params>,
   groupSecretParams: string,
   logId: string
@@ -7249,6 +7552,10 @@ function decryptGroupState(
   const { announcementsOnly } = groupState;
   result.announcementsOnly = Boolean(announcementsOnly);
 
+  // terminated
+  const { terminated } = groupState;
+  result.terminated = Boolean(terminated);
+
   // membersBanned
   const { membersBanned } = groupState;
   if (membersBanned && membersBanned.length > 0) {
@@ -7260,7 +7567,16 @@ function decryptGroupState(
           );
           return null;
         }
-        const serviceId = decryptServiceId(clientZkGroupCipher, item.userId);
+        let serviceId: ServiceIdString;
+        try {
+          serviceId = decryptServiceId(clientZkGroupCipher, item.userId);
+        } catch (error) {
+          log.warn(
+            `decryptGroupState/${logId}: Unable to decrypt membersBanned.userId. Dropping member.`,
+            Errors.toLogFormat(error)
+          );
+          return null;
+        }
         const timestamp = toNumber(item.timestamp) ?? 0;
 
         return { serviceId, timestamp };
@@ -7277,10 +7593,10 @@ function decryptGroupState(
 
 type DecryptedMember = Readonly<{
   userId: AciString;
-  profileKey: Uint8Array;
+  profileKey: Uint8Array<ArrayBuffer>;
   role: MemberRole;
   joinedAtVersion: number;
-  labelEmoji?: string;
+  labelEmoji?: Emoji.Variant;
   labelString?: string;
 }>;
 
@@ -7329,11 +7645,11 @@ function decryptMember(
   }
 
   // labelEmoji
-  let decryptedLabelEmoji: string | undefined;
+  let decryptedLabelEmoji: Emoji.Variant | undefined;
   if (Bytes.isNotEmpty(member.labelEmoji)) {
     try {
-      decryptedLabelEmoji = Bytes.toString(
-        decryptGroupBlob(clientZkGroupCipher, member.labelEmoji)
+      decryptedLabelEmoji = Emoji.unsafeCastMaybeInvalidStringToVariant(
+        Bytes.toString(decryptGroupBlob(clientZkGroupCipher, member.labelEmoji))
       );
     } catch (error) {
       log.warn(
@@ -7453,7 +7769,7 @@ function decryptMemberPendingProfileKey(
 
 type DecryptedMemberPendingAdminApproval = {
   userId: AciString;
-  profileKey?: Uint8Array;
+  profileKey?: Uint8Array<ArrayBuffer>;
   timestamp: number;
 };
 
@@ -7485,7 +7801,7 @@ function decryptMemberPendingAdminApproval(
   }
 
   // profileKey
-  let decryptedProfileKey: Uint8Array | undefined;
+  let decryptedProfileKey: Uint8Array<ArrayBuffer> | undefined;
   if (Bytes.isNotEmpty(profileKey)) {
     try {
       decryptedProfileKey = decryptProfileKey(
@@ -7518,7 +7834,7 @@ function decryptMemberPendingAdminApproval(
 
 export function getMembershipList(
   conversationId: string
-): Array<{ aci: AciString; uuidCiphertext: Uint8Array }> {
+): Array<{ aci: AciString; uuidCiphertext: Uint8Array<ArrayBuffer> }> {
   const conversation = window.ConversationController.get(conversationId);
   if (!conversation) {
     throw new Error('getMembershipList: cannot find conversation');

@@ -23,15 +23,16 @@ import { dirname, join } from 'node:path';
 
 import {
   HISTORY_EVENTS_FILE,
+  type Blocked,
   type HistoryEvent,
   type HistoryEvents,
   type MergedHistory,
   type MergeHistoryOptions,
   type MergeHistoryResult,
-} from '../../types/HistoryMerge.std.js';
-import { ReadStatus } from '../../messages/MessageReadStatus.std.js';
-import { SeenStatus } from '../../MessageSeenStatus.std.js';
-import type { WritableDB } from '../Interface.std.js';
+} from '../../types/HistoryMerge.std.ts';
+import { ReadStatus } from '../../messages/MessageReadStatus.std.ts';
+import { SeenStatus } from '../../MessageSeenStatus.std.ts';
+import type { WritableDB } from '../Interface.std.ts';
 
 const MAX_EVENT_DISTANCE = 60 * 60 * 1000;
 
@@ -54,12 +55,14 @@ const NOT_ADDED = [
   'customColor',
   'customColorId',
   'dimWallpaperInDarkMode',
-  'dontNotifyForMentionsIfMuted',
   'expireTimer',
   'isPinned',
   'markedUnread',
   'muteExpiresAt',
   'needsStorageServiceSync',
+  'notifyForCallsIfMuted',
+  'notifyForMentionsIfMuted',
+  'notifyForRepliesIfMuted',
   'storageID',
   'storageUnknownFields',
   'storageVersion',
@@ -69,6 +72,9 @@ const NOT_ADDED = [
   'wallpaperPhotoPointerBase64',
   'wallpaperPreset',
 ];
+
+/** Names our claim on the files. */
+const REUSE_TOKEN = 'mergeHistory';
 
 const FILE_COLUMNS = [
   'path',
@@ -366,8 +372,8 @@ class HistoryMerge {
     for (const column of FILE_COLUMNS) {
       this.db.exec(
         `INSERT OR REPLACE INTO main.attachments_protected_from_deletion
-          (path, messageId)
-        SELECT ${column}, messageId FROM backup.message_attachments
+          (path, reuseToken)
+        SELECT ${column}, '${REUSE_TOKEN}' FROM backup.message_attachments
         WHERE ${column} IS NOT NULL`
       );
     }
@@ -376,7 +382,7 @@ class HistoryMerge {
   unprotectFiles(): void {
     this.db.exec(
       `DELETE FROM main.attachments_protected_from_deletion
-      WHERE messageId IN (SELECT id FROM backup.messages)`
+      WHERE reuseToken = '${REUSE_TOKEN}'`
     );
   }
 
@@ -670,7 +676,14 @@ class HistoryMerge {
     const addConversation = prepareCopy(
       db,
       'conversations',
-      { json: '$json', e164: '$e164', expireTimerVersion: '1' },
+      {
+        json: '$json',
+        e164: '$e164',
+        expireTimerVersion: '1',
+        // Settings again; the second one is a row of the other database.
+        bubbleColorPreset: 'NULL',
+        customChatColorId: 'NULL',
+      },
       'id = $id'
     );
     const addIdentityKey = db.prepare(
@@ -708,23 +721,27 @@ class HistoryMerge {
       }
       added.push(conversation);
     }
-    const block = (
+    const block = <Field extends string>(
       item: string,
+      field: Field,
       identifiers: ReadonlyArray<string | undefined>
-    ) => this.#addBlocked(item, new Set(identifiers));
+    ) => this.#addBlocked(item, field, new Set(identifiers));
     return {
       newConversationIds: added.map(it => it.id),
       blocked: {
         numbers: block(
           'blocked',
+          'e164',
           added.map(it => it.e164)
         ),
         serviceIds: block(
           'blocked-uuids',
+          'serviceId',
           added.map(it => it.serviceId)
         ),
         groupIds: block(
           'blocked-groups',
+          'groupId',
           added.map(it => it.groupId)
         ),
       },
@@ -732,7 +749,11 @@ class HistoryMerge {
   }
 
   /** Of the new ones. Otherwise a blocked person could write again. */
-  #addBlocked(id: string, added: ReadonlySet<unknown>): Array<string> {
+  #addBlocked<Field extends string>(
+    id: string,
+    field: Field,
+    added: ReadonlySet<unknown>
+  ): Array<Blocked<Field>> {
     const [here = [], ofBackup = []] = (['main', 'backup'] as const).map(
       schema => {
         const json = this.db
@@ -741,10 +762,13 @@ class HistoryMerge {
           })
           .get<string>({ id });
         const value = json == null ? [] : JSON.parse(json).value;
-        return (Array.isArray(value) ? value : []) as Array<string>;
+        return (Array.isArray(value) ? value : []) as Array<Blocked<Field>>;
       }
     );
-    const blocked = ofBackup.filter(it => added.has(it) && !here.includes(it));
+    const known = new Set(here.map(it => it[field]));
+    const blocked = ofBackup.filter(
+      it => added.has(it[field]) && !known.has(it[field])
+    );
     if (blocked.length > 0) {
       this.db
         .prepare(

@@ -1,22 +1,22 @@
 // Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import React, { memo, useState, useSyncExternalStore } from 'react';
+import { memo, useState, useSyncExternalStore } from 'react';
 import { useSelector } from 'react-redux';
 
-import { AxoButton } from '../../axo/AxoButton.dom.js';
-import { tw } from '../../axo/tw.dom.js';
-import { pluginCalls } from '../../services/pluginCalls.preload.js';
+import { AxoButton } from '@signalapp/axo/AxoButton';
+import { tw } from '@signalapp/axo/tw';
+import { pluginCalls } from '../../services/pluginCalls.preload.ts';
 import {
   PluginSlot,
   type PluginCallInfo,
-} from '../../types/PluginSurface.std.js';
-import { getActiveCallState } from '../selectors/calling.std.js';
-import { getIntl } from '../selectors/user.std.js';
+} from '../../types/PluginSurface.std.ts';
+import { getActiveCallState } from '../selectors/calling.std.ts';
+import { getIntl } from '../selectors/user.std.ts';
 import {
   SmartPluginPanels,
   usePluginSurfaces,
-} from './PluginSurfaces.preload.js';
+} from './PluginSurfaces.preload.tsx';
 
 function usePluginCall(
   conversationId: string | undefined
@@ -49,7 +49,7 @@ export const SmartPluginCallInfo = memo(function SmartPluginCallInfo({
     <div
       dir="auto"
       data-testid="PluginCallInfo"
-      className={tw('truncate type-body-medium text-label-primary-on-color')}
+      className={tw('truncate type-body-medium text-primary-oncolor')}
     >
       {i18n('icu:PluginCall__from', { plugin: info.pluginName, details })}
     </div>
@@ -74,13 +74,13 @@ export const SmartPluginCallPanel = memo(function SmartPluginCallPanel() {
     <div
       data-testid="PluginCallPanel"
       // Above the call screen.
-      className={`dark-theme ${tw('fixed start-4 top-14 z-[105] flex max-h-3/4 max-w-90 flex-col items-start gap-2')}`}
+      className={`dark-theme ${tw('fixed inset-s-4 top-14 z-105 flex max-h-3/4 max-w-90 flex-col items-start gap-2')}`}
     >
       <SmartPluginCallInfo conversationId={conversationId} />
       {own.length > 0 && (
         <>
           <AxoButton.Root
-            variant="secondary"
+            variant="strong-secondary"
             size="md"
             aria-expanded={isOpen}
             onClick={() => setIsOpen(value => !value)}
@@ -90,7 +90,7 @@ export const SmartPluginCallPanel = memo(function SmartPluginCallPanel() {
           {isOpen && (
             <div
               className={tw(
-                'overflow-y-auto rounded-2xl border border-border-primary bg-background-primary'
+                'overflow-y-auto rounded-2xl border border-primary bg-surface-primary'
               )}
             >
               <SmartPluginPanels surfaces={own} />

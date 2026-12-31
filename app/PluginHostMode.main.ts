@@ -21,8 +21,8 @@ import { dirname, join, normalize, resolve, sep } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { app, systemPreferences } from 'electron';
 
-import { createFrameDecoder, encodeFrame } from './PluginFrames.std.js';
-import { readPluginPackage } from './PluginPackage.node.js';
+import { createFrameDecoder, encodeFrame } from './PluginFrames.std.ts';
+import { readPluginPackage } from './PluginPackage.node.ts';
 
 const EXIT_REFUSED = 78;
 
@@ -137,11 +137,14 @@ async function run(): Promise<void> {
     throw new Error('the module is not in the package');
   }
 
-  const worker = new Worker(join(__dirname, 'PluginHostWorker.node.js'), {
-    workerData: { entry: join(packageDir, module) },
-    stdout: true, // Our own stdout carries only messages.
-    execArgv: ['--no-addons'],
-  });
+  const worker = new Worker(
+    join(app.getAppPath(), 'bundles', 'plugin-host-worker.js'),
+    {
+      workerData: { entry: join(packageDir, module) },
+      stdout: true, // Our own stdout carries only messages.
+      execArgv: ['--no-addons'],
+    }
+  );
   worker.stdout.pipe(process.stderr);
   worker.on('message', message => process.stdout.write(encodeFrame(message)));
   worker.on('error', error => {

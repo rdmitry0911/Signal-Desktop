@@ -1,8 +1,8 @@
 // Copyright 2020 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { SECOND } from '../util/durations/constants.std.js';
-import { throttle } from '../util/throttle.std.js';
+import { SECOND } from '../util/durations/constants.std.ts';
+import { throttle } from '../util/throttle.std.ts';
 
 // Idle timer - you're active for ACTIVE_TIMEOUT after one of these events
 const ACTIVE_TIMEOUT = 15 * SECOND;
@@ -25,6 +25,13 @@ const ACTIVE_EVENTS = [
 // user-initiated scroll (e.g. to mark messages read)
 const NON_FOCUSING_ACTIVE_EVENTS = ['wheel'];
 
+export type WindowFocusListener = (event: unknown, isFocused: unknown) => void;
+
+/** The part of `ipcRenderer` that ActiveWindowService uses. */
+export type WindowFocusIpc = Readonly<{
+  on: (channel: 'set-window-focus', listener: WindowFocusListener) => unknown;
+}>;
+
 class ActiveWindowService {
   // This starting value might be wrong but we should get an update from the main process
   //  soon. We'd rather report that the window is inactive so we can show notifications.
@@ -36,7 +43,7 @@ class ActiveWindowService {
   #lastActiveEventAt = -Infinity;
   #lastActiveNonFocusingEventAt = -Infinity;
   #lastBlurredAt = -Infinity;
-  #callActiveCallbacks: () => void;
+  readonly #callActiveCallbacks: () => void;
 
   constructor() {
     this.#callActiveCallbacks = throttle(() => {
@@ -44,8 +51,7 @@ class ActiveWindowService {
     }, LISTENER_THROTTLE_TIME);
   }
 
-  // These types aren't perfectly accurate, but they make this class easier to test.
-  initialize(document: EventTarget, ipc: NodeJS.EventEmitter): void {
+  initialize(document: EventTarget, ipc: WindowFocusIpc): void {
     if (this.#isInitialized) {
       throw new Error(
         'Active window service should not be initialized multiple times'
@@ -139,16 +145,16 @@ class ActiveWindowService {
 }
 
 export type ActiveWindowServiceType = {
-  isActive(): boolean;
-  registerForActive(callback: () => void): void;
-  unregisterForActive(callback: () => void): void;
-  registerForChange(callback: (isActive: boolean) => void): void;
-  unregisterForChange(callback: (isActive: boolean) => void): void;
+  isActive: () => boolean;
+  registerForActive: (callback: () => void) => void;
+  unregisterForActive: (callback: () => void) => void;
+  registerForChange: (callback: (isActive: boolean) => void) => void;
+  unregisterForChange: (callback: (isActive: boolean) => void) => void;
 };
 
 export function getActiveWindowService(
   document: EventTarget,
-  ipc: NodeJS.EventEmitter
+  ipc: WindowFocusIpc
 ): ActiveWindowServiceType {
   const activeWindowService = new ActiveWindowService();
   activeWindowService.initialize(document, ipc);

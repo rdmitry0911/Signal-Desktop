@@ -9,27 +9,27 @@ import { relative } from 'node:path';
 
 import { z } from 'zod';
 
-import { LinkState } from '../ts/types/PluginSurface.std.js';
+import { LinkState } from '../ts/types/PluginSurface.std.ts';
 import type {
   PluginHostProgress,
   PluginWindowRequest,
   PluginWindowResult,
   ReportProgress,
-} from '../ts/types/PluginSurface.std.js';
-import type { PluginAccount } from './PluginAccount.main.js';
+} from '../ts/types/PluginSurface.std.ts';
+import type { PluginAccount } from './PluginAccount.main.ts';
 import {
   getDirectoryParam,
   getRealPath,
   type PluginExports,
-} from './pluginExports.main.js';
-import type { PluginDirectories } from './PluginState.node.js';
+} from './pluginExports.main.ts';
+import type { PluginDirectories } from './PluginState.node.ts';
 import {
   ERR_INTERNAL,
   ERR_INVALID_PARAMS,
   RpcError,
   type JsonValue,
   type SignalHandlerMap,
-} from './SPPDispatcher.main.js';
+} from './SPPDispatcher.main.ts';
 
 const importSchema = z.object({
   account: z.object({ aci: z.string().uuid() }).optional(),

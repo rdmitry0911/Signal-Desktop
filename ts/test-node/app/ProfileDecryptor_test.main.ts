@@ -36,12 +36,12 @@ import {
   GroupSecretParams,
 } from '@signalapp/libsignal-client/zkgroup.js';
 
-import { ProfileDecryptor } from '../../../app/ProfileDecryptor.main.js';
-import * as Bytes from '../../Bytes.std.js';
-import { SignalService as Proto } from '../../protobuf/index.std.js';
-import type { UnprocessedType } from '../../sql/Interface.std.js';
-import type { MainSQL } from '../../sql/main.main.js';
-import { generateAci } from '../../types/ServiceId.std.js';
+import { ProfileDecryptor } from '../../../app/ProfileDecryptor.main.ts';
+import * as Bytes from '../../Bytes.std.ts';
+import { SignalService as Proto } from '../../protobuf/index.std.ts';
+import type { UnprocessedType } from '../../sql/Interface.std.ts';
+import type { MainSQL } from '../../sql/main.main.ts';
+import { generateAci } from '../../test-helpers/serviceIdUtils.std.ts';
 
 class Sessions extends SessionStore {
   record: SessionRecord | null = null;
@@ -104,7 +104,7 @@ describe('ProfileDecryptor', () => {
   const preKey = PrivateKey.generate();
   const signedPreKey = PrivateKey.generate();
   const kyber = KEMKeyPair.generate();
-  const sign = (key: Uint8Array) => ourKeys.privateKey.sign(key);
+  const sign = (key: Uint8Array<ArrayBuffer>) => ourKeys.privateKey.sign(key);
   const kyberRecord = KyberPreKeyRecord.new(
     3,
     Date.now(),
@@ -120,6 +120,7 @@ describe('ProfileDecryptor', () => {
   );
 
   const address = ProtocolAddress.new(ourAci, 2);
+  const sender = ProtocolAddress.new(friend, DEVICE);
   let sessions: Sessions;
   let senderKeys: SenderKeys;
   let identity: Identity;
@@ -144,6 +145,7 @@ describe('ProfileDecryptor', () => {
         kyberRecord.signature()
       ),
       address,
+      sender,
       sessions,
       identity
     );
@@ -158,7 +160,7 @@ describe('ProfileDecryptor', () => {
     chat?: Record<string, unknown>;
     group?: Record<string, unknown>;
   } = {}): Promise<ProfileDecryptor> {
-    const base64 = (key: { serialize(): Uint8Array }) =>
+    const base64 = (key: { serialize(): Uint8Array<ArrayBuffer> }) =>
       Bytes.toBase64(key.serialize());
     const values: Record<string, unknown> = {
       identityKeyMap: {
@@ -206,12 +208,14 @@ describe('ProfileDecryptor', () => {
         return tables[method] ?? [];
       },
     } as unknown as MainSQL;
-    return ProfileDecryptor.load(sql, ourAci, [
+    return ProfileDecryptor.load(sql, { aci: ourAci, deviceId: 2 }, [
       base64(trustRoot.getPublicKey()),
     ]);
   }
 
-  function pad(content: Partial<Proto.Content.Params>): Uint8Array {
+  function pad(
+    content: Partial<Proto.Content.Params>
+  ): Uint8Array<ArrayBuffer> {
     return Bytes.concatenate([
       Proto.Content.encode({
         content: null,
@@ -245,6 +249,7 @@ describe('ProfileDecryptor', () => {
     const message = await signalEncrypt(
       pad(content),
       address,
+      sender,
       sessions,
       identity
     );
@@ -344,7 +349,9 @@ describe('ProfileDecryptor', () => {
 
   it('respects blocked and muted chats', async () => {
     const envelope = await send(data({ body: 'x' }));
-    const blocked = await load({ items: { 'blocked-uuids': [friend] } });
+    const blocked = await load({
+      items: { 'blocked-uuids': [{ serviceId: friend }] },
+    });
     assert.deepEqual(await blocked.classify(envelope), {});
     const muted = await load({ chat: { muteExpiresAt: Date.now() + 10000 } });
     assert.strictEqual((await muted.classify(envelope)).event?.notify, false);
@@ -370,7 +377,7 @@ describe('ProfileDecryptor', () => {
 
   it('reads a message of a group with a sealed sender', async () => {
     const serverKey = PrivateKey.generate();
-    const seal = async (root: PrivateKey, content: Uint8Array) => {
+    const seal = async (root: PrivateKey, content: Uint8Array<ArrayBuffer>) => {
       const certificate = SenderCertificate.new(
         friend,
         null,
@@ -411,6 +418,7 @@ describe('ProfileDecryptor', () => {
           masterKey: groupMasterKey.serialize(),
           revision: 1,
           groupChange: null,
+          deleteData: null,
         },
       })
     );

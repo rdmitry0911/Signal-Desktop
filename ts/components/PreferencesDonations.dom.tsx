@@ -1,63 +1,66 @@
 // Copyright 2025 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import lodash from 'lodash';
 
-import type { MutableRefObject, ReactNode } from 'react';
+import type { MutableRefObject, ReactNode, JSX } from 'react';
 import { ListBox, ListBoxItem } from 'react-aria-components';
 import type { ReadonlyDeep } from 'type-fest';
-import { getDateTimeFormatter } from '../util/formatTimestamp.dom.js';
+import { getDateTimeFormatter } from '../util/formatTimestamp.dom.ts';
 
-import type { LocalizerType, ThemeType } from '../types/Util.std.js';
-import { PreferencesContent } from './Preferences.dom.js';
-import type { SettingsLocation } from '../types/Nav.std.js';
-import { SettingsPage } from '../types/Nav.std.js';
-import { PreferencesDonateFlow } from './PreferencesDonateFlow.dom.js';
+import type { LocalizerType, ThemeType } from '../types/Util.std.ts';
+import { PreferencesContent } from './Preferences.dom.tsx';
+import type { SettingsLocation } from '../types/Nav.std.ts';
+import { SettingsPage } from '../types/Nav.std.ts';
+import { PreferencesDonateFlow } from './PreferencesDonateFlow.dom.tsx';
 import type {
   DonationWorkflow,
   DonationReceipt,
   OneTimeDonationHumanAmounts,
   DonationErrorType,
-} from '../types/Donations.std.js';
+} from '../types/Donations.std.ts';
 import {
   donationErrorTypeSchema,
   donationStateSchema,
-} from '../types/Donations.std.js';
-import type { AvatarColorType } from '../types/Colors.std.js';
-import { Button, ButtonSize, ButtonVariant } from './Button.dom.js';
-import { Modal } from './Modal.dom.js';
-import { Spinner } from './Spinner.dom.js';
-import type { AnyToast } from '../types/Toast.dom.js';
-import { ToastType } from '../types/Toast.dom.js';
-import { createLogger } from '../logging/log.std.js';
-import { toLogFormat } from '../types/errors.std.js';
-import { I18n } from './I18n.dom.js';
-import { openLinkInWebBrowser } from '../util/openLinkInWebBrowser.dom.js';
-import { DonationPrivacyInformationModal } from './DonationPrivacyInformationModal.dom.js';
-import type { SubmitDonationType } from '../state/ducks/donations.preload.js';
+} from '../types/Donations.std.ts';
+import type {
+  AvatarColorType,
+  AvatarUpdateOptionsType,
+} from '../types/Avatar.std.ts';
+import type { AnyToast } from '../types/Toast.std.ts';
+import { ToastType } from '../types/Toast.std.ts';
+import { createLogger } from '../logging/log.std.ts';
+import { toLogFormat } from '../types/errors.std.ts';
+import { I18n } from './I18n.dom.tsx';
+import { openLinkInWebBrowser } from '../util/openLinkInWebBrowser.dom.ts';
+import { DonationPrivacyInformationModal } from './DonationPrivacyInformationModal.dom.tsx';
+import type { SubmitDonationType } from '../state/ducks/donations.preload.ts';
 import {
   getHumanDonationAmount,
   toHumanCurrencyString,
-} from '../util/currency.dom.js';
-import { Avatar, AvatarSize } from './Avatar.dom.js';
-import type { BadgeType } from '../badges/types.std.js';
-import { DonationInterruptedModal } from './DonationInterruptedModal.dom.js';
-import { DonationErrorModal } from './DonationErrorModal.dom.js';
-import { DonationVerificationModal } from './DonationVerificationModal.dom.js';
-import { DonationProgressModal } from './DonationProgressModal.dom.js';
-import { DonationStillProcessingModal } from './DonationStillProcessingModal.dom.js';
-import { DonationThanksModal } from './DonationThanksModal.dom.js';
+} from '../util/currency.dom.ts';
+import { Avatar, AvatarSize } from './Avatar.dom.tsx';
+import type { BadgeType } from '../badges/types.std.ts';
+import { DonationInterruptedModal } from './DonationInterruptedModal.dom.tsx';
+import { DonationErrorModal } from './DonationErrorModal.dom.tsx';
+import { DonationVerificationModal } from './DonationVerificationModal.dom.tsx';
+import { DonationProgressModal } from './DonationProgressModal.dom.tsx';
+import { DonationStillProcessingModal } from './DonationStillProcessingModal.dom.tsx';
+import { DonationThanksModal } from './DonationThanksModal.dom.tsx';
+import type { ApplyDonationBadgeArgs } from './DonationThanksModal.dom.tsx';
 import type {
   ConversationType,
   ProfileDataType,
-} from '../state/ducks/conversations.preload.js';
-import type { AvatarUpdateOptionsType } from '../types/Avatar.std.js';
-import { drop } from '../util/drop.std.js';
-import { DonationsOfflineTooltip } from './conversation/DonationsOfflineTooltip.dom.js';
-import { getInProgressDonation } from '../util/donations.dom.js';
-import { AxoButton } from '../axo/AxoButton.dom.js';
-import { tw } from '../axo/tw.dom.js';
+} from '../state/ducks/conversations.preload.ts';
+import { drop } from '../util/drop.std.ts';
+import { DonationsOfflineTooltip } from './conversation/DonationsOfflineTooltip.dom.tsx';
+import { getInProgressDonation } from '../util/donations.dom.ts';
+import { AxoButton } from '@signalapp/axo/AxoButton';
+import { tw } from '@signalapp/axo/tw';
+import { BadgeImage } from './BadgeImage.dom.tsx';
+import { SpinnerV2 } from './SpinnerV2.dom.tsx';
+import { DonationsReceiptDetailsDialog } from './DonationsReceiptDetailsDialog.dom.tsx';
 
 const { groupBy, sortBy } = lodash;
 
@@ -70,13 +73,12 @@ type PropsExternalType = {
 export type PropsDataType = {
   i18n: LocalizerType;
   initialCurrency: string;
-  isDonationPaypalEnabled: boolean;
   isOnline: boolean;
   settingsLocation: SettingsLocation;
   didResumeWorkflowAtStartup: boolean;
   lastError: DonationErrorType | undefined;
   workflow: DonationWorkflow | undefined;
-  badge: BadgeType | undefined;
+  myBadge: BadgeType | undefined;
   color: AvatarColorType | undefined;
   firstName: string | undefined;
   profileAvatarUrl?: string;
@@ -85,7 +87,7 @@ export type PropsDataType = {
   donationReceipts: ReadonlyArray<DonationReceipt>;
   theme: ThemeType;
   saveAttachmentToDisk: (options: {
-    data: Uint8Array;
+    data: { type: 'bytes'; bytes: Iterable<Uint8Array<ArrayBuffer>> };
     name: string;
     baseDir?: string | undefined;
   }) => Promise<{ fullPath: string; name: string } | null>;
@@ -104,11 +106,7 @@ export type PropsDataType = {
 };
 
 type PropsActionType = {
-  applyDonationBadge: (args: {
-    badge: BadgeType | undefined;
-    applyBadge: boolean;
-    onComplete: (error?: Error) => void;
-  }) => void;
+  applyDonationBadge: (args: ApplyDonationBadgeArgs) => void;
   clearWorkflow: () => void;
   resumeWorkflow: () => void;
   setSettingsLocation: (settingsLocation: SettingsLocation) => void;
@@ -130,10 +128,11 @@ type PreferencesHomeProps = Pick<
   | 'i18n'
   | 'setSettingsLocation'
   | 'isOnline'
+  | 'donationBadge'
   | 'donationReceipts'
   | 'workflow'
 > & {
-  renderDonationHero: () => React.JSX.Element;
+  renderDonationHero: () => JSX.Element;
 };
 
 export function isDonationsPage(page: SettingsPage): page is DonationPage {
@@ -146,22 +145,22 @@ export function isDonationsPage(page: SettingsPage): page is DonationPage {
 
 type DonationHeroProps = Pick<
   PropsDataType,
-  'badge' | 'color' | 'firstName' | 'i18n' | 'profileAvatarUrl' | 'theme'
+  'myBadge' | 'color' | 'firstName' | 'i18n' | 'profileAvatarUrl' | 'theme'
 > & {
   showPrivacyModal: () => void;
 };
 
 function DonationHero({
-  badge,
+  myBadge,
   color,
   firstName,
   i18n,
   profileAvatarUrl,
   theme,
   showPrivacyModal,
-}: DonationHeroProps): React.JSX.Element {
+}: DonationHeroProps): JSX.Element {
   const privacyReadMoreLink = useCallback(
-    (parts: ReactNode): React.JSX.Element => {
+    (parts: ReactNode): JSX.Element => {
       return (
         <button
           type="button"
@@ -180,7 +179,7 @@ function DonationHero({
       <div className="PreferencesDonations__avatar">
         <Avatar
           avatarUrl={profileAvatarUrl}
-          badge={badge}
+          badge={myBadge}
           color={color}
           conversationType="direct"
           title={firstName ?? ''}
@@ -210,9 +209,10 @@ function DonationsHome({
   renderDonationHero,
   setSettingsLocation,
   isOnline,
+  donationBadge,
   donationReceipts,
   workflow,
-}: PreferencesHomeProps): React.JSX.Element {
+}: PreferencesHomeProps): JSX.Element {
   const [isInProgressModalVisible, setIsInProgressVisible] = useState(false);
 
   const inProgressDonationAmount = useMemo<string | undefined>(() => {
@@ -237,16 +237,14 @@ function DonationsHome({
   const hasReceipts = donationReceipts.length > 0;
 
   const donateButton = (
-    <span className={tw('mb-8')}>
-      <AxoButton.Root
-        variant={isOnline ? 'primary' : 'secondary'}
-        size="lg"
-        disabled={!isOnline}
-        onClick={handleDonateButtonClicked}
-      >
-        {i18n('icu:PreferencesDonations__donate-button')}
-      </AxoButton.Root>
-    </span>
+    <AxoButton.Root
+      variant={isOnline ? 'strong-primary' : 'strong-secondary'}
+      size="lg"
+      disabled={!isOnline}
+      onClick={handleDonateButtonClicked}
+    >
+      {i18n('icu:PreferencesDonations__donate-button')}
+    </AxoButton.Root>
   );
 
   return (
@@ -260,13 +258,15 @@ function DonationsHome({
 
       {renderDonationHero()}
 
-      {isOnline ? (
-        donateButton
-      ) : (
-        <DonationsOfflineTooltip i18n={i18n}>
-          {donateButton}
-        </DonationsOfflineTooltip>
-      )}
+      <span className={tw('mb-8')}>
+        {isOnline ? (
+          donateButton
+        ) : (
+          <DonationsOfflineTooltip i18n={i18n}>
+            {donateButton}
+          </DonationsOfflineTooltip>
+        )}
+      </span>
 
       <hr className="PreferencesDonations__separator" />
 
@@ -282,7 +282,13 @@ function DonationsHome({
             className="PreferencesDonations__badge"
             onAction={handleInProgressDonationClicked}
           >
-            <div className="PreferencesDonations__badge-icon PreferencesDonations__badge-icon--one-time" />
+            <div className="PreferencesDonations__badge-icon">
+              {donationBadge ? (
+                <BadgeImage badge={donationBadge} size={40} />
+              ) : (
+                <SpinnerV2 size={40} strokeWidth={3} variant="brand" />
+              )}
+            </div>
             <div className="PreferencesDonations__badge-info">
               <div className="PreferencesDonations__badge-label">
                 {i18n('icu:PreferencesDonations__badge-label-one-time', {
@@ -337,15 +343,17 @@ function DonationsHome({
 
 function PreferencesReceiptList({
   i18n,
+  donationBadge,
   donationReceipts,
   saveAttachmentToDisk,
   generateDonationReceiptBlob,
   showToast,
 }: {
   i18n: LocalizerType;
+  donationBadge: BadgeType | undefined;
   donationReceipts: ReadonlyArray<DonationReceipt>;
   saveAttachmentToDisk: (options: {
-    data: Uint8Array;
+    data: { type: 'bytes'; bytes: Iterable<Uint8Array<ArrayBuffer>> };
     name: string;
     baseDir?: string | undefined;
   }) => Promise<{ fullPath: string; name: string } | null>;
@@ -354,7 +362,7 @@ function PreferencesReceiptList({
     i18n: LocalizerType
   ) => Promise<Blob>;
   showToast: (toast: AnyToast) => void;
-}): React.JSX.Element {
+}): JSX.Element {
   const [selectedReceipt, setSelectedReceipt] =
     useState<DonationReceipt | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -390,7 +398,7 @@ function PreferencesReceiptList({
 
       const result = await saveAttachmentToDisk({
         name: `Signal_Receipt_${new Date(selectedReceipt.timestamp).toISOString().split('T')[0]}.png`,
-        data: new Uint8Array(buffer),
+        data: { type: 'bytes', bytes: [new Uint8Array(buffer)] },
       });
 
       if (result) {
@@ -405,6 +413,7 @@ function PreferencesReceiptList({
       showToast({
         toastType: ToastType.ReceiptSaveFailed,
       });
+      // oxlint-disable-next-line react/todo
     } finally {
       setIsDownloading(false);
     }
@@ -416,6 +425,10 @@ function PreferencesReceiptList({
     showToast,
   ]);
 
+  const handleCloseReceiptDetails = useCallback(() => {
+    setSelectedReceipt(null);
+  }, []);
+
   const dateFormatter = getDateTimeFormatter({
     month: 'short',
     day: 'numeric',
@@ -423,7 +436,7 @@ function PreferencesReceiptList({
   });
 
   return (
-    <div className="PreferencesDonations PreferencesDonations--receiptList">
+    <div className="PreferencesDonations">
       {hasReceipts ? (
         <>
           <div className="PreferencesDonations--receiptList__info">
@@ -451,7 +464,13 @@ function PreferencesReceiptList({
                     onClick={() => setSelectedReceipt(receipt)}
                     type="button"
                   >
-                    <div className="PreferencesDonations--receiptList__receipt-item__icon" />
+                    <div className="PreferencesDonations--receiptList__receipt-item__icon">
+                      {donationBadge ? (
+                        <BadgeImage badge={donationBadge} size={32} />
+                      ) : (
+                        <SpinnerV2 size={32} strokeWidth={3} variant="brand" />
+                      )}
+                    </div>
                     <div className="PreferencesDonations--receiptList__receipt-item__details">
                       <div className="PreferencesDonations--receiptList__receipt-item__date">
                         {dateFormatter.format(new Date(receipt.timestamp))}
@@ -484,61 +503,13 @@ function PreferencesReceiptList({
       )}
 
       {selectedReceipt && (
-        <Modal
+        <DonationsReceiptDetailsDialog
           i18n={i18n}
-          modalName="ReceiptDetailsModal"
-          moduleClassName="PreferencesDonations__ReceiptModal"
-          hasXButton
-          padded={false}
-          onClose={() => setSelectedReceipt(null)}
-          modalFooter={
-            <Button
-              variant={ButtonVariant.Primary}
-              size={ButtonSize.Small}
-              onClick={handleDownloadReceipt}
-              disabled={isDownloading}
-            >
-              {isDownloading ? (
-                <Spinner size="24px" svgSize="small" />
-              ) : (
-                i18n('icu:PreferencesDonations__ReceiptModal--download')
-              )}
-            </Button>
-          }
-        >
-          <div className="PreferencesDonations__ReceiptModal__content">
-            <div className="PreferencesDonations__ReceiptModal__logo-container">
-              <div className="PreferencesDonations__ReceiptModal__logo" />
-            </div>
-            <div className="PreferencesDonations__ReceiptModal__amount">
-              {toHumanCurrencyString({
-                amount: getHumanDonationAmount(selectedReceipt),
-                currency: selectedReceipt.currencyType,
-              })}
-            </div>
-            <hr className="PreferencesDonations__ReceiptModal__separator" />
-            <div className="PreferencesDonations__ReceiptModal__details">
-              <div className="PreferencesDonations__ReceiptModal__detail-item">
-                <div className="PreferencesDonations__ReceiptModal__detail-label">
-                  {i18n('icu:PreferencesDonations__ReceiptModal--type-label')}
-                </div>
-                <div className="PreferencesDonations__ReceiptModal__detail-value">
-                  {i18n('icu:DonationReceipt__type-value--one-time')}
-                </div>
-              </div>
-              <div className="PreferencesDonations__ReceiptModal__detail-item">
-                <div className="PreferencesDonations__ReceiptModal__detail-label">
-                  {i18n(
-                    'icu:PreferencesDonations__ReceiptModal--date-paid-label'
-                  )}
-                </div>
-                <div className="PreferencesDonations__ReceiptModal__detail-value">
-                  {dateFormatter.format(new Date(selectedReceipt.timestamp))}
-                </div>
-              </div>
-            </div>
-          </div>
-        </Modal>
+          receipt={selectedReceipt}
+          downloading={isDownloading}
+          onDownload={handleDownloadReceipt}
+          onClose={handleCloseReceiptDetails}
+        />
       )}
     </div>
   );
@@ -548,7 +519,6 @@ export function PreferencesDonations({
   contentsRef,
   i18n,
   initialCurrency,
-  isDonationPaypalEnabled,
   isOnline,
   settingsLocation,
   workflow,
@@ -559,7 +529,7 @@ export function PreferencesDonations({
   resumeWorkflow,
   setSettingsLocation,
   submitDonation,
-  badge,
+  myBadge,
   color,
   firstName,
   profileAvatarUrl,
@@ -573,7 +543,7 @@ export function PreferencesDonations({
   updateLastError,
   donationBadge,
   fetchBadgeData,
-}: PropsType): React.JSX.Element | null {
+}: PropsType): JSX.Element | null {
   const [hasProcessingExpired, setHasProcessingExpired] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
 
@@ -582,7 +552,7 @@ export function PreferencesDonations({
   // Fetch badge data when we're about to show the badge modal
   useEffect(() => {
     if (
-      workflow?.type === donationStateSchema.Enum.DONE &&
+      workflow?.type === donationStateSchema.enum.DONE &&
       settingsLocation.page === SettingsPage.Donations &&
       !donationBadge
     ) {
@@ -592,14 +562,15 @@ export function PreferencesDonations({
 
   useEffect(() => {
     if (lastError) {
+      // oxlint-disable-next-line react/set-state-in-effect
       setIsSubmitted(false);
     }
 
     if (
-      workflow?.type === donationStateSchema.Enum.INTENT_CONFIRMED ||
-      workflow?.type === donationStateSchema.Enum.PAYMENT_CONFIRMED ||
-      workflow?.type === donationStateSchema.Enum.RECEIPT ||
-      workflow?.type === donationStateSchema.Enum.DONE
+      workflow?.type === donationStateSchema.enum.INTENT_CONFIRMED ||
+      workflow?.type === donationStateSchema.enum.PAYMENT_CONFIRMED ||
+      workflow?.type === donationStateSchema.enum.RECEIPT ||
+      workflow?.type === donationStateSchema.enum.DONE
     ) {
       setIsSubmitted(false);
     }
@@ -608,7 +579,7 @@ export function PreferencesDonations({
   const renderDonationHero = useCallback(
     () => (
       <DonationHero
-        badge={badge}
+        myBadge={myBadge}
         color={color}
         firstName={firstName}
         i18n={i18n}
@@ -617,7 +588,7 @@ export function PreferencesDonations({
         showPrivacyModal={() => setIsPrivacyModalVisible(true)}
       />
     ),
-    [badge, color, firstName, i18n, profileAvatarUrl, theme]
+    [myBadge, color, firstName, i18n, profileAvatarUrl, theme]
   );
 
   if (!isDonationsPage(settingsLocation.page)) {
@@ -634,7 +605,7 @@ export function PreferencesDonations({
           setIsSubmitted(false);
           if (
             workflow?.type === 'DONE' &&
-            lastError === donationErrorTypeSchema.Enum.BadgeApplicationFailed
+            lastError === donationErrorTypeSchema.enum.BadgeApplicationFailed
           ) {
             clearWorkflow();
           }
@@ -644,7 +615,7 @@ export function PreferencesDonations({
     );
   } else if (
     didResumeWorkflowAtStartup &&
-    workflow?.type === donationStateSchema.Enum.INTENT_METHOD
+    workflow?.type === donationStateSchema.enum.INTENT_METHOD
   ) {
     dialog = (
       <DonationInterruptedModal
@@ -659,7 +630,7 @@ export function PreferencesDonations({
         }}
       />
     );
-  } else if (workflow?.type === donationStateSchema.Enum.INTENT_REDIRECT) {
+  } else if (workflow?.type === donationStateSchema.enum.INTENT_REDIRECT) {
     dialog = (
       <DonationVerificationModal
         i18n={i18n}
@@ -673,22 +644,22 @@ export function PreferencesDonations({
         }}
         onTimedOut={() => {
           clearWorkflow();
-          updateLastError(donationErrorTypeSchema.Enum.TimedOut);
+          updateLastError(donationErrorTypeSchema.enum.TimedOut);
           setSettingsLocation({ page: SettingsPage.Donations });
         }}
       />
     );
-  } else if (workflow?.type === donationStateSchema.Enum.DONE) {
+  } else if (workflow?.type === donationStateSchema.enum.DONE) {
     dialog = (
       <DonationThanksModal
         i18n={i18n}
-        badge={donationBadge}
+        badge={donationBadge ?? null}
         applyDonationBadge={applyDonationBadge}
-        onClose={(error?: Error) => {
-          if (error) {
+        onClose={(error: Error | null) => {
+          if (error != null) {
             log.error('Badge application failed:', error.message);
             updateLastError(
-              donationErrorTypeSchema.Enum.BadgeApplicationFailed
+              donationErrorTypeSchema.enum.BadgeApplicationFailed
             );
           } else {
             clearWorkflow();
@@ -699,17 +670,17 @@ export function PreferencesDonations({
   } else if (
     settingsLocation.page === SettingsPage.DonationsDonateFlow &&
     (isSubmitted ||
-      workflow?.type === donationStateSchema.Enum.INTENT_CONFIRMED ||
-      workflow?.type === donationStateSchema.Enum.PAYMENT_CONFIRMED ||
-      workflow?.type === donationStateSchema.Enum.RECEIPT)
+      workflow?.type === donationStateSchema.enum.INTENT_CONFIRMED ||
+      workflow?.type === donationStateSchema.enum.PAYMENT_CONFIRMED ||
+      workflow?.type === donationStateSchema.enum.RECEIPT)
   ) {
     // We can't transition away from the payment screen until that payment information
     // has been accepted. Even if it takes more than 30 seconds.
     if (
       hasProcessingExpired &&
-      (workflow?.type === donationStateSchema.Enum.INTENT_CONFIRMED ||
-        workflow?.type === donationStateSchema.Enum.PAYMENT_CONFIRMED ||
-        workflow?.type === donationStateSchema.Enum.RECEIPT)
+      (workflow?.type === donationStateSchema.enum.INTENT_CONFIRMED ||
+        workflow?.type === donationStateSchema.enum.PAYMENT_CONFIRMED ||
+        workflow?.type === donationStateSchema.enum.RECEIPT)
     ) {
       dialog = (
         <DonationStillProcessingModal
@@ -722,7 +693,7 @@ export function PreferencesDonations({
           }}
         />
       );
-    } else if (workflow?.type === donationStateSchema.Enum.PAYPAL_INTENT) {
+    } else if (workflow?.type === donationStateSchema.enum.PAYPAL_INTENT) {
       // No need to show the dialog here because PreferencesDonateFlow already
       // initiates a dialog when redirecting to PayPal.
     } else {
@@ -750,9 +721,9 @@ export function PreferencesDonations({
         {dialog}
         {privacyModal}
         <PreferencesDonateFlow
+          badge={donationBadge}
           contentsRef={contentsRef}
           i18n={i18n}
-          isDonationPaypalEnabled={isDonationPaypalEnabled}
           isOnline={isOnline}
           initialCurrency={initialCurrency}
           donationAmountsConfig={donationAmountsConfig}
@@ -780,6 +751,7 @@ export function PreferencesDonations({
         contentsRef={contentsRef}
         i18n={i18n}
         isOnline={isOnline}
+        donationBadge={donationBadge}
         donationReceipts={donationReceipts}
         renderDonationHero={renderDonationHero}
         setSettingsLocation={setSettingsLocation}
@@ -790,6 +762,7 @@ export function PreferencesDonations({
     content = (
       <PreferencesReceiptList
         i18n={i18n}
+        donationBadge={donationBadge}
         donationReceipts={donationReceipts}
         saveAttachmentToDisk={saveAttachmentToDisk}
         generateDonationReceiptBlob={generateDonationReceiptBlob}
@@ -799,7 +772,7 @@ export function PreferencesDonations({
   }
 
   let title: string | undefined;
-  let backButton: React.JSX.Element | undefined;
+  let backButton: JSX.Element | undefined;
   if (settingsLocation.page === SettingsPage.Donations) {
     title = i18n('icu:Preferences__DonateTitle');
   } else if (settingsLocation.page === SettingsPage.DonationsReceiptList) {

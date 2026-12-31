@@ -20,6 +20,8 @@ export const isolatedBackupJobSchema = z
   .object({
     /** Opens the database of the profile. */
     key: z.string(),
+    /** An older database needs it to be brought up to date. Nothing connects to it. */
+    cdn0Url: z.string(),
     /** Somebody listens on this port of the computer, and must not be reachable. */
     port: z.number(),
   })

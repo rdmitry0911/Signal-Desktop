@@ -3,8 +3,8 @@
 
 import { assert } from 'chai';
 
-import { PluginAccount } from '../../../app/PluginAccount.main.js';
-import { LinkState } from '../../types/PluginSurface.std.js';
+import { PluginAccount } from '../../../app/PluginAccount.main.ts';
+import { LinkState } from '../../types/PluginSurface.std.ts';
 
 const url = 'sgnl://linkdevice?uuid=1';
 

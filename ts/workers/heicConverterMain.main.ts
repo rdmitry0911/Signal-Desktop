@@ -3,29 +3,33 @@
 
 import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { app } from 'electron';
+import { getAppRootDir } from '../util/appRootDir.main.ts';
 
 export type WrappedWorkerRequest = {
   readonly uuid: string;
-  readonly data: Uint8Array;
+  readonly data: Uint8Array<ArrayBuffer>;
 };
 
-export type WrappedWorkerResponse = {
-  readonly uuid: string;
-  readonly error: string | undefined;
-  readonly response?: Buffer;
-};
+export type WrappedWorkerResponse = Readonly<
+  {
+    uuid: string;
+  } & (
+    | {
+        error: string;
+        response: undefined;
+      }
+    | {
+        error: undefined;
+        response: Buffer<ArrayBuffer>;
+      }
+  )
+>;
 
 export function getHeicConverter(): (
   uuid: string,
-  data: Uint8Array
-) => Promise<WrappedWorkerResponse> {
-  const scriptDir = join(
-    app.getAppPath(),
-    'ts',
-    'workers',
-    'heicConverterWorker.node.js'
-  );
+  data: Uint8Array<ArrayBuffer>
+) => Promise<Buffer<ArrayBuffer>> {
+  const scriptDir = join(getAppRootDir(), 'bundles', 'workers', 'heic.js');
   const worker = new Worker(scriptDir);
 
   const ResponseMap = new Map<
@@ -50,12 +54,16 @@ export function getHeicConverter(): (
       data,
     };
 
-    const result = new Promise<WrappedWorkerResponse>(resolve => {
+    const promise = new Promise<WrappedWorkerResponse>(resolve => {
       ResponseMap.set(uuid, resolve);
     });
 
     worker.postMessage(wrappedRequest);
 
-    return result;
+    const result = await promise;
+    if (result.error != null) {
+      throw new Error(result.error);
+    }
+    return result.response;
   };
 }

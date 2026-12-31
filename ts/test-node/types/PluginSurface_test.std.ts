@@ -3,7 +3,7 @@
 
 import { assert } from 'chai';
 
-import { parsePluginUi } from '../../types/PluginSurface.std.js';
+import { parsePluginUi } from '../../types/PluginSurface.std.ts';
 
 describe('parsePluginUi', () => {
   const text = { type: 'text', value: '<b>hi</b>' };

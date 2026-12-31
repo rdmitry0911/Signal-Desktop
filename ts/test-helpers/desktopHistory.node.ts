@@ -9,7 +9,8 @@ export const HISTORY_ACI = '5c1f0c1a-5a5e-4c52-9a3f-0b8f0d2f6c11';
 export const HISTORY_POOL = 'dtjs858a'.repeat(8);
 export const historyIdentity = PrivateKey.deserialize(Buffer.alloc(32, 0x41));
 
-const toBase64 = (data: Uint8Array) => Buffer.from(data).toString('base64');
+const toBase64 = (data: Uint8Array<ArrayBuffer>) =>
+  Buffer.from(data).toString('base64');
 
 /**
  * The part of a database of Signal Desktop that is read before the export. Stays open,

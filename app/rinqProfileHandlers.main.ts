@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { LinkState } from '../ts/types/PluginSurface.std.js';
+import { LinkState } from '../ts/types/PluginSurface.std.ts';
 import {
   PRIMARY_PROFILE_ID,
   createProfile,
@@ -22,14 +22,14 @@ import {
   updateProfileConfig,
   writePointer,
   writeRemount,
-} from '../ts/util/rinqProfileSelection.node.js';
-import type { PluginAccount } from './PluginAccount.main.js';
+} from '../ts/util/rinqProfileSelection.node.ts';
+import type { PluginAccount } from './PluginAccount.main.ts';
 import {
   ERR_INVALID_PARAMS,
   RpcError,
   type JsonValue,
   type SignalHandlerMap,
-} from './SPPDispatcher.main.js';
+} from './SPPDispatcher.main.ts';
 
 type JsonObject = { [key: string]: JsonValue };
 

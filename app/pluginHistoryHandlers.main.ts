@@ -36,34 +36,34 @@ import { basename, dirname, join, relative } from 'node:path';
 import { PrivateKey } from '@signalapp/libsignal-client';
 import { z } from 'zod';
 
-import { createLogger } from '../ts/logging/log.std.js';
+import { createLogger } from '../ts/logging/log.std.ts';
 import {
   STATEMENT_PREFIX,
   type PluginHostProgress,
   type PluginWindowRequest,
   type PluginWindowResult,
-} from '../ts/types/PluginSurface.std.js';
+} from '../ts/types/PluginSurface.std.ts';
 import {
   prepareHistoryDatabase,
   type HistoryDatabase,
-} from './historyDatabase.main.js';
-import { BACKUP, PROFILE } from './IsolatedBackup.main.js';
-import type { writeIsolatedBackup } from './IsolatedBackup.main.js';
-import type { PluginAccount } from './PluginAccount.main.js';
-import type { PluginDialogs } from './PluginDialogs.main.js';
-import { requireSpace, withoutPaths } from './pluginFileHandlers.main.js';
+} from './historyDatabase.main.ts';
+import { BACKUP, PROFILE } from './IsolatedBackup.main.ts';
+import type { writeIsolatedBackup } from './IsolatedBackup.main.ts';
+import type { PluginAccount } from './PluginAccount.main.ts';
+import type { PluginDialogs } from './PluginDialogs.main.ts';
+import { requireSpace, withoutPaths } from './pluginFileHandlers.main.ts';
 import {
   getDirectoryParam,
   type PluginExports,
   type WrittenBackup,
-} from './pluginExports.main.js';
-import type { PluginDirectories } from './PluginState.node.js';
+} from './pluginExports.main.ts';
+import type { PluginDirectories } from './PluginState.node.ts';
 import {
   ERR_INTERNAL,
   ERR_INVALID_PARAMS,
   RpcError,
   type SignalHandlerMap,
-} from './SPPDispatcher.main.js';
+} from './SPPDispatcher.main.ts';
 
 const log = createLogger('pluginHistoryHandlers');
 
@@ -235,13 +235,13 @@ function throwIfCanceled(signal: AbortSignal): void {
   }
 }
 
-const toBase64url = (data: Uint8Array) =>
+const toBase64url = (data: Uint8Array<ArrayBuffer>) =>
   Buffer.from(data).toString('base64url');
 
 function signFor({ identityKey }: HistoryDatabase, statement: string) {
-  const signature = PrivateKey.deserialize(identityKey.privateKey).sign(
-    Buffer.from(STATEMENT_PREFIX + statement)
-  );
+  const signature = PrivateKey.deserialize(
+    new Uint8Array(identityKey.privateKey)
+  ).sign(new Uint8Array(Buffer.from(STATEMENT_PREFIX + statement)));
   return { signature: toBase64url(signature) };
 }
 

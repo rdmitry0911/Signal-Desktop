@@ -14,9 +14,9 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { HistoryReader } from '../../../app/historyReader.main.js';
-import type { readIsolatedBackup } from '../../../app/IsolatedBackup.main.js';
-import type { BackupAccount } from '../../types/IsolatedBackup.std.js';
+import { HistoryReader } from '../../../app/historyReader.main.ts';
+import type { readIsolatedBackup } from '../../../app/IsolatedBackup.main.ts';
+import type { BackupAccount } from '../../types/IsolatedBackup.std.ts';
 
 const ACCOUNT = {} as BackupAccount;
 
@@ -72,7 +72,7 @@ describe('HistoryReader', () => {
     assert.isFalse(existsSync(join(userData, 'added-history')));
 
     mkdirSync(join(userData, 'added-history', 'profile'), { recursive: true });
-    await new HistoryReader(userData, async () => undefined as never).clean();
+    await new HistoryReader(userData, async () => undefined).clean();
     assert.deepEqual(readdirSync(userData), []);
     assert.isTrue(existsSync(join(snapshot, 'main')));
   });

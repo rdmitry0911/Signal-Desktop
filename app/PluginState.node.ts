@@ -16,12 +16,12 @@ import { cp, lstat, mkdir, readdir, rename, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { createLogger } from '../ts/logging/log.std.js';
+import { createLogger } from '../ts/logging/log.std.ts';
 import {
   getProfileDir,
   getProfilesRoot,
   isValidProfileId,
-} from '../ts/util/rinqProfileSelection.node.js';
+} from '../ts/util/rinqProfileSelection.node.ts';
 
 const log = createLogger('PluginState');
 

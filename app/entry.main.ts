@@ -9,11 +9,11 @@
 /* eslint-disable global-require */
 
 if (process.argv.includes('--plugin-host')) {
-  require('./PluginHostMode.main.js');
+  require('./PluginHostMode.main.ts');
 } else if (process.argv.includes('--history-key')) {
-  require('./HistoryKeyMode.main.js');
+  require('./HistoryKeyMode.main.ts');
 } else if (process.argv.includes('--isolated-backup')) {
-  require('./IsolatedBackupMode.main.js');
+  require('./IsolatedBackupMode.main.ts');
 } else {
-  require('./main.main.js');
+  require('./main.main.ts');
 }

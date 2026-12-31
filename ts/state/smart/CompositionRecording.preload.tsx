@@ -1,14 +1,15 @@
 // Copyright 2022 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import React, { memo, useCallback } from 'react';
+import { memo, useCallback } from 'react';
 import { useSelector } from 'react-redux';
-import { CompositionRecording } from '../../components/CompositionRecording.dom.js';
-import { useAudioRecorderActions } from '../ducks/audioRecorder.preload.js';
-import { useComposerActions } from '../ducks/composer.preload.js';
-import { useToastActions } from '../ducks/toast.preload.js';
-import { getSelectedConversationId } from '../selectors/nav.std.js';
-import { getIntl } from '../selectors/user.std.js';
+import { CompositionRecording } from '../../components/CompositionRecording.dom.tsx';
+import { useAudioRecorderActions } from '../ducks/audioRecorder.preload.ts';
+import { useComposerActions } from '../ducks/composer.preload.ts';
+import { useToastActions } from '../ducks/toast.dom.ts';
+import { getSelectedConversationId } from '../selectors/nav.std.ts';
+import { getIntl } from '../selectors/user.std.ts';
+import { getRecordingPeaks } from '../selectors/audioRecorder.std.ts';
 
 export const SmartCompositionRecording = memo(
   function SmartCompositionRecording() {
@@ -16,19 +17,20 @@ export const SmartCompositionRecording = memo(
     const selectedConversationId = useSelector(getSelectedConversationId);
     const { errorRecording, cancelRecording, completeRecording } =
       useAudioRecorderActions();
+    const peaks = useSelector(getRecordingPeaks);
 
     const { sendMultiMediaMessage, saveDraftRecordingIfNeeded: saveDraft } =
       useComposerActions();
     const { hideToast, showToast } = useToastActions();
 
     const handleCancel = useCallback(() => {
-      cancelRecording();
+      void cancelRecording();
     }, [cancelRecording]);
 
     const handleSend = useCallback(() => {
       if (selectedConversationId) {
-        completeRecording(selectedConversationId, voiceNoteAttachment => {
-          sendMultiMediaMessage(selectedConversationId, {
+        void completeRecording(selectedConversationId, voiceNoteAttachment => {
+          void sendMultiMediaMessage(selectedConversationId, {
             voiceNoteAttachment,
           });
         });
@@ -53,6 +55,7 @@ export const SmartCompositionRecording = memo(
         saveDraftRecordingIfNeeded={saveDraftRecordingIfNeeded}
         showToast={showToast}
         hideToast={hideToast}
+        peaks={peaks}
       />
     );
   }

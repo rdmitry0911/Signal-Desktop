@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { assert } from 'chai';
-import type { WritableDB } from '../../sql/Interface.std.js';
-import { sql } from '../../sql/util.std.js';
-import { createDB, updateToVersion, explain } from './helpers.node.js';
+import type { WritableDB } from '../../sql/Interface.std.ts';
+import { sql } from '../../sql/util.std.ts';
+import { createDB, updateToVersion, explain } from './helpers.node.ts';
 
 describe('SQL/updateToSchemaVersion1130', () => {
   let db: WritableDB;
@@ -48,7 +48,10 @@ describe('SQL/updateToSchemaVersion1130', () => {
         `
     );
 
-    assert.strictEqual(details, 'SCAN messages USING INDEX messages_isStory');
+    assert.strictEqual(
+      details,
+      'SEARCH messages USING INDEX messages_conversation_no_story_id (conversationId=? AND isStory=?)'
+    );
   });
 
   it('uses new index for getAllStories query and with sourceServiceId', () => {
@@ -65,7 +68,11 @@ describe('SQL/updateToSchemaVersion1130', () => {
         `
     );
 
-    assert.strictEqual(details, 'SCAN messages USING INDEX messages_isStory');
+    assert.strictEqual(
+      details,
+      'SEARCH messages USING INDEX messages_sourceServiceId (sourceServiceId=?)\n' +
+        'USE TEMP B-TREE FOR ORDER BY'
+    );
   });
 
   it('uses new index for getAllStories query and both params', () => {
@@ -82,7 +89,10 @@ describe('SQL/updateToSchemaVersion1130', () => {
         `
     );
 
-    assert.strictEqual(details, 'SCAN messages USING INDEX messages_isStory');
+    assert.strictEqual(
+      details,
+      'SEARCH messages USING INDEX messages_conversation_no_story_id (conversationId=? AND isStory=?)'
+    );
   });
 
   it('uses previous index for getAllStories get replies query', () => {

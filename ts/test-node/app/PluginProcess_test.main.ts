@@ -15,8 +15,8 @@ import { join } from 'node:path';
 import {
   createFrameDecoder,
   encodeFrame,
-} from '../../../app/PluginFrames.std.js';
-import { resolveCommand } from '../../../app/PluginProcess.main.js';
+} from '../../../app/PluginFrames.std.ts';
+import { resolveCommand } from '../../../app/PluginProcess.main.ts';
 
 describe('PluginProcess', () => {
   describe('createFrameDecoder', () => {

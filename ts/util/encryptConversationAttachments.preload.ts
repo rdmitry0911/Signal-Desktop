@@ -3,12 +3,12 @@
 
 import pMap from 'p-map';
 
-import { createLogger } from '../logging/log.std.js';
-import { DataReader, DataWriter } from '../sql/Client.preload.js';
-import type { ConversationAttributesType } from '../model-types.d.ts';
-import { encryptLegacyAttachment } from './encryptLegacyAttachment.preload.js';
-import { AttachmentDisposition } from './getLocalAttachmentUrl.std.js';
-import { isNotNil } from './isNotNil.std.js';
+import { createLogger } from '../logging/log.std.ts';
+import { DataReader, DataWriter } from '../sql/Client.dom.ts';
+import type { ConversationAttributesType } from '../model-types.std.ts';
+import { encryptLegacyAttachment } from './encryptLegacyAttachment.dom.ts';
+import { AttachmentDisposition } from './getLocalAttachmentUrl.std.ts';
+import { isNotNil } from './isNotNil.std.ts';
 import {
   maybeDeleteAttachmentFile,
   deleteAvatar,
@@ -19,10 +19,10 @@ import {
   writeNewAttachmentData,
   writeNewAvatarData,
   writeNewDraftData,
-} from './migrations.preload.js';
-import { isSignalConversation } from './isSignalConversation.dom.js';
-import { getConversationIdForLogging } from './idForLogging.preload.js';
-import { itemStorage } from '../textsecure/Storage.preload.js';
+} from './migrations.preload.ts';
+import { isReservedConversation } from './isReservedConversation.dom.ts';
+import { getConversationIdForLogging } from './idForLogging.dom.ts';
+import { itemStorage } from '../textsecure/Storage.dom.ts';
 
 const log = createLogger('encryptConversationAttachments');
 
@@ -79,7 +79,7 @@ async function encryptOne(attributes: ConversationAttributesType): Promise<
     }
   | undefined
 > {
-  if (isSignalConversation(attributes)) {
+  if (isReservedConversation(attributes)) {
     return undefined;
   }
 

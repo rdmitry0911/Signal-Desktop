@@ -15,15 +15,15 @@ import { realpathSync } from 'node:fs';
 import { sep, resolve } from 'node:path';
 import { MessageChannelMain } from 'electron';
 
-import { createLogger } from '../ts/logging/log.std.js';
+import { createLogger } from '../ts/logging/log.std.ts';
 import {
   createFrameDecoder,
   encodeFrame,
   type JsonObject,
-} from './PluginFrames.std.js';
-import type { PluginRuntime } from './PluginHost.main.js';
-import type { RunnablePlugin } from './PluginRegistry.node.js';
-import type { SandboxCommand } from './PluginSandbox.node.js';
+} from './PluginFrames.std.ts';
+import type { PluginRuntime } from './PluginHost.main.ts';
+import type { RunnablePlugin } from './PluginRegistry.node.ts';
+import type { SandboxCommand } from './PluginSandbox.node.ts';
 
 const log = createLogger('PluginProcess');
 
@@ -165,7 +165,7 @@ export function startPluginProcess(
         }
         const params = message.params as JsonObject | null | undefined;
         const grantToken = Object.hasOwn(tokens, method)
-          ? tokens[method]
+          ? (tokens[method] ?? null)
           : null;
         toHost({ ...message, params: { ...params, grantToken } });
       }
@@ -181,7 +181,7 @@ export function startPluginProcess(
   };
 
   const decode = createFrameDecoder();
-  child.stdout.on('data', (chunk: Buffer) => {
+  child.stdout.on('data', (chunk: Buffer<ArrayBuffer>) => {
     try {
       decode(chunk).forEach(onPluginMessage);
     } catch (error) {
@@ -190,7 +190,7 @@ export function startPluginProcess(
       dispose();
     }
   });
-  child.stderr.on('data', (chunk: Buffer) => {
+  child.stderr.on('data', (chunk: Buffer<ArrayBuffer>) => {
     log.info(`[plugin ${id}] ${chunk.toString().trimEnd()}`);
   });
   child.stdin.on('error', error => log.warn(`plugin ${id}: ${String(error)}`));

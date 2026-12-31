@@ -1,67 +1,72 @@
 // Copyright 2018 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-/* eslint-disable react/jsx-pascal-case */
-
 import type {
   DetailedHTMLProps,
   HTMLAttributes,
   ReactNode,
   RefObject,
+  JSX,
+  KeyboardEvent,
+  MouseEvent,
+  CSSProperties,
 } from 'react';
-import React, { forwardRef, useRef } from 'react';
-import { createPortal } from 'react-dom';
+import {
+  forwardRef,
+  useCallback,
+  useRef,
+  PureComponent,
+  createRef,
+} from 'react';
 import classNames from 'classnames';
-import getDirection from 'direction';
+import { direction as getDirection } from 'direction';
 import lodash from 'lodash';
-import { Manager, Popper, Reference } from 'react-popper';
-import type { PreventOverflowModifier } from '@popperjs/core/lib/modifiers/preventOverflow.js';
+import { Popover } from 'radix-ui';
 import type { ReadonlyDeep } from 'type-fest';
 import type {
   ConversationType,
   ConversationTypeType,
-  InteractionModeType,
   PushPanelForConversationActionType,
   SaveAttachmentActionCreatorType,
   SaveAttachmentsActionCreatorType,
   ShowConversationType,
-} from '../../state/ducks/conversations.preload.js';
-import type { ViewStoryActionCreatorType } from '../../state/ducks/stories.preload.js';
-import { ReadStatus } from '../../messages/MessageReadStatus.std.js';
-import { Avatar, AvatarSize } from '../Avatar.dom.js';
-import { AvatarSpacer } from '../AvatarSpacer.dom.js';
-import { MessageBodyReadMore } from './MessageBodyReadMore.dom.js';
-import { MessageMetadata } from './MessageMetadata.dom.js';
-import { MessageTextMetadataSpacer } from './MessageTextMetadataSpacer.dom.js';
-import { ImageGrid } from './ImageGrid.dom.js';
-import { GIF } from './GIF.dom.js';
-import { CurveType, Image } from './Image.dom.js';
-import { ContactName } from './ContactName.dom.js';
-import { I18n } from '../I18n.dom.js';
-import type { QuotedAttachmentForUIType } from './Quote.dom.js';
-import { Quote } from './Quote.dom.js';
-import { EmbeddedContact } from './EmbeddedContact.dom.js';
+} from '../../state/ducks/conversations.preload.ts';
+import type { ViewStoryActionCreatorType } from '../../state/ducks/stories.preload.ts';
+import { ReadStatus } from '../../messages/MessageReadStatus.std.ts';
+import { Avatar, AvatarSize } from '../Avatar.dom.tsx';
+import { AvatarSpacer } from '../AvatarSpacer.dom.tsx';
+import { MessageBodyReadMore } from './MessageBodyReadMore.dom.tsx';
+import { MessageMetadata } from './MessageMetadata.dom.tsx';
+import { MessageTextMetadataSpacer } from './MessageTextMetadataSpacer.dom.tsx';
+import { ImageGrid } from './ImageGrid.dom.tsx';
+import { GIF } from './GIF.dom.tsx';
+import { CurveType, Image } from './Image.dom.tsx';
+import { ContactName } from './ContactName.dom.tsx';
+import { I18n } from '../I18n.dom.tsx';
+import type { QuotedAttachmentForUIType } from './Quote.dom.tsx';
+import { Quote } from './Quote.dom.tsx';
+import { EmbeddedContact } from './EmbeddedContact.dom.tsx';
+import { canMessageSharedContact } from '../../util/sharedContact.std.ts';
 import type {
   OwnProps as ReactionViewerProps,
   Reaction,
-} from './ReactionViewer.dom.js';
-import { ReactionViewer } from './ReactionViewer.dom.js';
-import { LinkPreviewDate } from './LinkPreviewDate.dom.js';
+} from './ReactionViewer.dom.tsx';
+import { ReactionViewer } from './ReactionViewer.dom.tsx';
+import { LinkPreviewDate } from './LinkPreviewDate.dom.tsx';
 import type { RenderingContextType } from '../../types/RenderingContext.d.ts';
-import type { LinkPreviewForUIType } from '../../types/message/LinkPreviews.std.js';
-import type { MessageStatusType } from '../../types/message/MessageStatus.std.js';
-import { shouldUseFullSizeLinkPreviewImage } from '../../linkPreviews/shouldUseFullSizeLinkPreviewImage.std.js';
-import type { WidthBreakpoint } from '../_util.std.js';
-import { OutgoingGiftBadgeModal } from '../OutgoingGiftBadgeModal.dom.js';
-import { createLogger } from '../../logging/log.std.js';
-import { StoryViewModeType } from '../../types/Stories.std.js';
-import { GiftBadgeStates } from '../../types/GiftBadgeStates.std.js';
+import type { LinkPreviewForUIType } from '../../types/message/LinkPreviews.std.ts';
+import type { MessageStatusType } from '../../types/message/MessageStatus.std.ts';
+import { shouldUseFullSizeLinkPreviewImage } from '../../linkPreviews/shouldUseFullSizeLinkPreviewImage.std.ts';
+import type { WidthBreakpoint } from '../_util.std.ts';
+import { OutgoingGiftBadgeModal } from '../OutgoingGiftBadgeModal.dom.tsx';
+import { createLogger } from '../../logging/log.std.ts';
+import { StoryViewModeType } from '../../types/Stories.std.ts';
+import { GiftBadgeStates } from '../../types/GiftBadgeStates.std.ts';
 import type {
   AttachmentForUIType,
   AttachmentType,
-} from '../../types/Attachment.std.js';
+} from '../../types/Attachment.std.ts';
 import {
-  canDisplayImage,
   getGridDimensions,
   getImageDimensionsForTimeline,
   hasImage,
@@ -73,63 +78,52 @@ import {
   isImage,
   isImageAttachment,
   isVideo,
-} from '../../util/Attachment.std.js';
-import type { EmbeddedContactForUIType } from '../../types/EmbeddedContact.std.js';
+} from '../../util/Attachment.std.ts';
+import type { EmbeddedContactForUIType } from '../../types/EmbeddedContact.std.ts';
 
-import { getIncrement } from '../../util/timer.std.js';
-import { clearTimeoutIfNecessary } from '../../util/clearTimeoutIfNecessary.std.js';
-import { missingCaseError } from '../../util/missingCaseError.std.js';
-import type { HydratedBodyRangesType } from '../../types/BodyRange.std.js';
-import type { LocalizerType, ThemeType } from '../../types/Util.std.js';
+import { getIncrement } from '../../util/timer.std.ts';
+import { clearTimeoutIfNecessary } from '../../util/clearTimeoutIfNecessary.std.ts';
+import { missingCaseError } from '../../util/missingCaseError.std.ts';
+import type { HydratedBodyRangesType } from '../../types/BodyRange.std.ts';
+import type { LocalizerType, ThemeType } from '../../types/Util.std.ts';
 
-import type { PreferredBadgeSelectorType } from '../../state/selectors/badges.preload.js';
-import type {
-  ContactNameColorType,
-  ConversationColorType,
-  CustomColorType,
-} from '../../types/Colors.std.js';
-import { createRefMerger } from '../../util/refMerger.std.js';
-import { getCustomColorStyle } from '../../util/getCustomColorStyle.dom.js';
-import type { ServiceIdString } from '../../types/ServiceId.std.js';
-import { DAY, HOUR, MINUTE, SECOND } from '../../util/durations/index.std.js';
-import { BadgeImageTheme } from '../../badges/BadgeImageTheme.std.js';
-import { getBadgeImageFileLocalPath } from '../../badges/getBadgeImageFileLocalPath.std.js';
-import { handleOutsideClick } from '../../util/handleOutsideClick.dom.js';
-import { isPaymentNotificationEvent } from '../../types/Payment.std.js';
-import type { AnyPaymentEvent } from '../../types/Payment.std.js';
-import { getPaymentEventDescription } from '../../messages/payments.std.js';
-import { PanelType } from '../../types/Panels.std.js';
-import type { PollWithResolvedVotersType } from '../../state/selectors/message.preload.js';
-import { PollMessageContents } from './poll-message/PollMessageContents.dom.js';
-import { openLinkInWebBrowser } from '../../util/openLinkInWebBrowser.dom.js';
-import { RenderLocation } from './MessageTextRenderer.dom.js';
-import { UserText } from '../UserText.dom.js';
-import { getColorForCallLink } from '../../util/getColorForCallLink.std.js';
-import { getKeyFromCallLink } from '../../util/callLinks.std.js';
-import { InAnotherCallTooltip } from './InAnotherCallTooltip.dom.js';
-import { formatFileSize } from '../../util/formatFileSize.std.js';
-import { assertDev } from '../../util/assert.std.js';
-import { AttachmentStatusIcon } from './AttachmentStatusIcon.dom.js';
-import { TapToViewNotAvailableType } from '../TapToViewNotAvailableModal.dom.js';
-import type { DataPropsType as TapToViewNotAvailablePropsType } from '../TapToViewNotAvailableModal.dom.js';
-import { FileThumbnail } from '../FileThumbnail.dom.js';
-import { FunStaticEmoji } from '../fun/FunEmoji.dom.js';
-import {
-  type EmojifyData,
-  getEmojiDebugLabel,
-  getEmojifyData,
-  getEmojiParentByKey,
-  getEmojiParentKeyByVariantKey,
-  getEmojiVariantByKey,
-  getEmojiVariantKeyByValue,
-  isEmojiVariantValue,
-} from '../fun/data/emojis.std.js';
-import { useGroupedAndOrderedReactions } from '../../util/groupAndOrderReactions.dom.js';
-import type { AxoMenuBuilder } from '../../axo/AxoMenuBuilder.dom.js';
-import { AxoSymbol } from '../../axo/AxoSymbol.dom.js';
-import type { RenderAudioAttachmentProps } from '../../state/smart/renderAudioAttachment.preload.js';
-import type { MemberLabelType } from '../../types/GroupMemberLabels.std.js';
-import type { ContactModalStateType } from '../../types/globalModals.std.js';
+import type { PreferredBadgeSelectorType } from '../../state/selectors/badges.std.ts';
+import type { ContactNameColorType } from '../../types/ContactNameColor.std.ts';
+import type { BubbleColorRenderData } from '../../types/ChatStyle.std.ts';
+import { getBubbleColorRenderDataBackground } from '../../util/getCustomColorStyle.std.ts';
+import { DAY, HOUR, MINUTE, SECOND } from '../../util/durations/index.std.ts';
+import { BadgeImageTheme } from '../../badges/BadgeImageTheme.std.ts';
+import { getBadgeImageFileLocalPath } from '../../badges/getBadgeImageFileLocalPath.std.ts';
+import { isPaymentNotificationEvent } from '../../types/Payment.std.ts';
+import type { AnyPaymentEvent } from '../../types/Payment.std.ts';
+import { getPaymentEventDescription } from '../../messages/payments.std.ts';
+import { PanelType } from '../../types/Panels.std.ts';
+import type { PollWithResolvedVotersType } from '../../state/selectors/message.preload.ts';
+import { PollMessageContents } from './poll-message/PollMessageContents.dom.tsx';
+import { openLinkInWebBrowser } from '../../util/openLinkInWebBrowser.dom.ts';
+import { RenderLocation } from './MessageTextRenderer.dom.tsx';
+import { UserText } from '../UserText.dom.tsx';
+import { getColorForCallLink } from '../../util/getColorForCallLink.std.ts';
+import { getKeyFromCallLink } from '../../util/callLinks.std.ts';
+import { InAnotherCallTooltip } from './InAnotherCallTooltip.dom.tsx';
+import { formatFileSize } from '../../util/formatFileSize.std.ts';
+import { assertDev, strictAssert } from '../../util/assert.std.ts';
+import { AttachmentStatusIcon } from './AttachmentStatusIcon.dom.tsx';
+import { TapToViewNotAvailableType } from '../TapToViewNotAvailableModal.dom.tsx';
+import type { TapToViewNotAvailableModalData } from '../TapToViewNotAvailableModal.dom.tsx';
+import { FileThumbnail } from '../FileThumbnail.dom.tsx';
+import { FunStaticEmoji } from '../fun/FunEmoji.dom.tsx';
+import { useGroupedAndOrderedReactions } from '../../util/groupAndOrderReactions.std.ts';
+import type { AxoMenuBuilder } from '@signalapp/axo/AxoMenuBuilder';
+import { AxoSymbol } from '@signalapp/axo/AxoSymbol';
+import type { RenderAudioAttachmentProps } from '../../state/smart/renderAudioAttachment.preload.tsx';
+import type { MemberLabelType } from '../../types/GroupMemberLabels.std.ts';
+import type { ContactModalStateType } from '../../types/globalModals.std.ts';
+import { tw } from '@signalapp/axo/tw';
+import { Emoji } from '@signalapp/emoji';
+import { AxoButton } from '@signalapp/axo/AxoButton';
+import { TargetedMessageSource } from '../../state/ducks/conversationsEnums.std.ts';
+import { isReleaseNoteCtaId } from '../../types/releaseNotes.std.ts';
 
 const { drop, take, unescape } = lodash;
 
@@ -140,8 +134,6 @@ const EXPIRED_DELAY = 600;
 const GROUP_AVATAR_SIZE = AvatarSize.TWENTY_EIGHT;
 const STICKER_SIZE = 200;
 const GIF_SIZE = 300;
-// Note: this needs to match the animation time
-const TARGETED_TIMEOUT = 1200;
 const SENT_STATUSES = new Set<MessageStatusType>([
   'delivered',
   'read',
@@ -181,33 +173,9 @@ export enum MessageInteractivity {
   Static = 'Static',
   /** Enable some interactions for embedded messages (ex: PinnedMessagesPanel) */
   Embed = 'Embed',
+  /** Hidden, like in a collapsed CollapseSet */
+  Hidden = 'Hidden',
 }
-
-export type AudioAttachmentProps = {
-  renderingContext: RenderingContextType;
-  i18n: LocalizerType;
-  buttonRef: React.RefObject<HTMLButtonElement>;
-  theme: ThemeType | undefined;
-  attachment: AttachmentForUIType;
-  collapseMetadata: boolean;
-  withContentAbove: boolean;
-  withContentBelow: boolean;
-
-  direction: DirectionType;
-  expirationLength?: number;
-  expirationTimestamp?: number;
-  id: string;
-  conversationId: string;
-  played: boolean;
-  pushPanelForConversation: PushPanelForConversationActionType;
-  status?: MessageStatusType;
-  textPending?: boolean;
-  timestamp: number;
-
-  kickOffAttachmentDownload(): void;
-  cancelAttachmentDownload(): void;
-  onCorrupted(): void;
-};
 
 export type GiftBadgeType =
   | {
@@ -223,25 +191,18 @@ export type GiftBadgeType =
       state: GiftBadgeStates.Failed;
     };
 
-function ReactionEmoji(props: { emojiVariantValue: string }) {
-  if (!isEmojiVariantValue(props.emojiVariantValue)) {
-    log.error(
-      `Expected a valid emoji variant value, got ${getEmojiDebugLabel(props.emojiVariantValue)}`
-    );
-    return null;
-  }
+type EmojifyData = Readonly<{
+  text: string;
+  count: Emoji.JumboEmojiCount;
+}>;
 
-  const emojiVariantKey = getEmojiVariantKeyByValue(props.emojiVariantValue);
-  const emojiVariant = getEmojiVariantByKey(emojiVariantKey);
-  const emojiParentKey = getEmojiParentKeyByVariantKey(emojiVariantKey);
-  const emojiParent = getEmojiParentByKey(emojiParentKey);
-
+function ReactionEmoji(props: { emoji: Emoji.Variant }) {
   return (
     <FunStaticEmoji
       role="img"
-      aria-label={emojiParent.englishShortNameDefault}
+      aria-label={Emoji.getDisplayLabel(props.emoji)}
       size={16}
-      emoji={emojiVariant}
+      emoji={props.emoji}
     />
   );
 }
@@ -251,9 +212,8 @@ export type PropsData = {
   renderingContext: RenderingContextType;
   contactNameColor?: ContactNameColorType;
   contactLabel?: MemberLabelType;
-  conversationColor: ConversationColorType;
+  bubbleColor: BubbleColorRenderData;
   conversationTitle: string;
-  customColor?: CustomColorType;
   conversationId: string;
   displayLimit?: number;
   activeCallConversationId?: string;
@@ -262,19 +222,24 @@ export type PropsData = {
   textAttachment?: AttachmentForUIType;
   isEditedMessage?: boolean;
   isSticker?: boolean;
-  isTargeted?: boolean;
-  isTargetedCounter?: number;
+  isTargeted: boolean;
+  isTargetedCounter: number | null;
+  isTargetedSource: TargetedMessageSource | null;
   isSelected: boolean;
   isSelectMode: boolean;
+  isSignalConversation: boolean;
   isSMS: boolean;
   isSpoilerExpanded?: Record<number, boolean>;
   isVoiceMessagePlayed: boolean;
   canEndPoll?: boolean;
+  canSendPollVote: boolean;
   direction: DirectionType;
   timestamp: number;
   receivedAtMS?: number;
   status?: MessageStatusType;
   contact?: ReadonlyDeep<EmbeddedContactForUIType>;
+  callToActionId?: string;
+  callToActionText?: string;
   author: Pick<
     ConversationType,
     | 'avatarPlaceholderGradient'
@@ -296,9 +261,8 @@ export type PropsData = {
   payment?: AnyPaymentEvent;
   poll?: PollWithResolvedVotersType;
   quote?: {
-    conversationColor: ConversationColorType;
+    bubbleColor: BubbleColorRenderData;
     conversationTitle: string;
-    customColor?: CustomColorType;
     text: string;
     rawAttachment?: QuotedAttachmentForUIType;
     payment?: AnyPaymentEvent;
@@ -314,12 +278,14 @@ export type PropsData = {
     referencedMessageNotFound: boolean;
     isViewOnce: boolean;
     isGiftBadge: boolean;
+    quotedGroupTitle?: string;
+    quotedConversationId?: string;
+    isQuotedGroupMissing?: boolean;
   };
   storyReplyContext?: {
     authorTitle: string;
-    conversationColor: ConversationColorType;
-    customColor?: CustomColorType;
-    emoji?: string;
+    bubbleColor: BubbleColorRenderData;
+    emoji?: Emoji.Variant;
     isFromMe: boolean;
     rawAttachment?: QuotedAttachmentForUIType;
     storyId?: string;
@@ -355,11 +321,11 @@ export type PropsData = {
   isMessageRequestAccepted: boolean;
   bodyRanges?: HydratedBodyRangesType;
 
-  renderMenu?: () => React.JSX.Element | undefined;
+  renderMenu?: () => ReactNode;
   renderMessageContextMenu?: (
     renderer: AxoMenuBuilder.Renderer,
     children: ReactNode
-  ) => React.JSX.Element;
+  ) => ReactNode;
 
   item?: never;
   // test-only, to force GIF's reduced motion experience
@@ -367,21 +333,18 @@ export type PropsData = {
 };
 
 export type PropsHousekeeping = {
-  containerElementRef: RefObject<HTMLElement>;
+  containerElementRef: RefObject<HTMLElement | null>;
   containerWidthBreakpoint: WidthBreakpoint;
   disableScroll?: boolean;
   getPreferredBadge: PreferredBadgeSelectorType;
   i18n: LocalizerType;
   interactivity: MessageInteractivity;
-  interactionMode: InteractionModeType;
   platform: string;
-  renderAudioAttachment: (
-    props: RenderAudioAttachmentProps
-  ) => React.JSX.Element;
+  renderAudioAttachment: (props: RenderAudioAttachmentProps) => ReactNode;
   shouldCollapseAbove: boolean;
   shouldCollapseBelow: boolean;
   shouldHideMetadata: boolean;
-  onWrapperKeyDown?: (event: React.KeyboardEvent) => void;
+  onWrapperKeyDown?: (event: KeyboardEvent) => void;
   theme: ThemeType;
 };
 
@@ -389,9 +352,10 @@ export type PropsActions = {
   clearTargetedMessage: () => unknown;
   doubleCheckMissingQuoteReference: (messageId: string) => unknown;
   messageExpanded: (id: string, displayLimit: number) => unknown;
-  checkForAccount: (phoneNumber: string) => unknown;
 
-  startConversation: (e164: string, serviceId: ServiceIdString) => void;
+  startConversationWithSharedContact: (
+    contact: ReadonlyDeep<EmbeddedContactForUIType>
+  ) => void;
   showConversation: ShowConversationType;
   openGiftBadge: (messageId: string) => void;
   pushPanelForConversation: PushPanelForConversationActionType;
@@ -404,6 +368,7 @@ export type PropsActions = {
   endPoll: (messageId: string) => void;
   showContactModal: (payload: ContactModalStateType) => void;
   showSpoiler: (messageId: string, data: Record<number, boolean>) => void;
+  handleClickCtaButton: (ctaId: string) => void;
 
   cancelAttachmentDownload: (options: { messageId: string }) => void;
   kickOffAttachmentDownload: (options: { messageId: string }) => void;
@@ -423,8 +388,13 @@ export type PropsActions = {
     authorId: string;
     conversationId: string;
     sentAt: number;
+    isQuotedGroupMissing?: boolean;
   }) => void;
-  targetMessage?: (messageId: string, conversationId: string) => unknown;
+  targetMessage?: (
+    messageId: string,
+    conversationId: string,
+    targetedMessageSource: TargetedMessageSource
+  ) => unknown;
 
   showEditHistoryModal?: (id: string) => unknown;
   showAttachmentDownloadStillInProgressToast: (count: number) => unknown;
@@ -432,7 +402,7 @@ export type PropsActions = {
   showExpiredOutgoingTapToViewToast: () => unknown;
   showMediaNoLongerAvailableToast: () => unknown;
   showTapToViewNotAvailableModal: (
-    props: TapToViewNotAvailablePropsType
+    props: TapToViewNotAvailableModalData
   ) => void;
   viewStory: ViewStoryActionCreatorType;
 
@@ -447,13 +417,11 @@ type State = {
 
   expiring: boolean;
   expired: boolean;
-  imageBroken: boolean;
 
-  isTargeted?: boolean;
-  prevTargetedCounter?: number;
+  flashing: boolean;
+  lastFlashedTargetedMessageCounter: number | null;
 
-  reactionViewerRoot: HTMLDivElement | null;
-  reactionViewerOutsideClickDestructor?: () => void;
+  reactionViewerOpen: boolean;
 
   giftBadgeCounter: number | null;
   showOutgoingGiftBadgeModal: boolean;
@@ -469,75 +437,103 @@ type MessageReactionsProps = {
   theme: ThemeType;
   outgoing: boolean;
   toggleReactionViewer: (onlyRemove?: boolean) => void;
-  reactionViewerRoot: HTMLDivElement | null;
-  popperPreventOverflowModifier: () => Partial<PreventOverflowModifier>;
+  reactionViewerOpen: boolean;
+  collisionBoundary: Element | null;
 };
 
-const MessageReactions = forwardRef(function MessageReactions(
-  {
-    reactions,
-    getPreferredBadge,
-    i18n,
-    theme,
-    outgoing,
-    toggleReactionViewer,
-    reactionViewerRoot,
-    popperPreventOverflowModifier,
-  }: MessageReactionsProps,
-  parentRef
-): React.JSX.Element {
-  const ordered = useGroupedAndOrderedReactions(reactions, 'parentKey');
+const MessageReactions = forwardRef<HTMLDivElement, MessageReactionsProps>(
+  function MessageReactions(
+    {
+      reactions,
+      getPreferredBadge,
+      i18n,
+      theme,
+      outgoing,
+      toggleReactionViewer,
+      reactionViewerOpen,
+      collisionBoundary,
+    }: MessageReactionsProps,
+    parentRef
+  ): JSX.Element {
+    const ordered = useGroupedAndOrderedReactions(reactions, 'parent');
 
-  const reactionsContainerRefMerger = useRef(createRefMerger());
+    const reactionsContainerRef = useRef<HTMLDivElement>(null);
 
-  // Take the first three groups for rendering
-  const toRender = take(ordered, 3).map(res => {
-    const isMe = res.some(re => Boolean(re.from.isMe));
-    const count = res.length;
-    const { emoji } = res[0];
+    const handleOpenChange = useCallback(
+      (open: boolean) => {
+        if (!open) {
+          toggleReactionViewer(true);
+        }
+      },
+      [toggleReactionViewer]
+    );
 
-    let label: string;
-    if (isMe) {
-      label = i18n('icu:Message__reaction-emoji-label--you', { emoji });
-    } else if (count === 1) {
-      label = i18n('icu:Message__reaction-emoji-label--single', {
-        title: res[0].from.title,
-        emoji,
-      });
-    } else {
-      label = i18n('icu:Message__reaction-emoji-label--many', {
+    const handleClose = useCallback(() => {
+      toggleReactionViewer(true);
+    }, [toggleReactionViewer]);
+
+    // Let the reaction buttons toggle the viewer instead of Radix closing it first
+    const handlePointerDownOutside = useCallback((event: Event) => {
+      const { target } = event;
+      if (
+        target instanceof Node &&
+        reactionsContainerRef.current?.contains(target)
+      ) {
+        event.preventDefault();
+      }
+    }, []);
+
+    // Take the first three groups for rendering
+    const toRender = take(ordered, 3).map(group => {
+      const isMe = group.some(re => re.from.isMe);
+      const count = group.length;
+      const firstReaction = group[0];
+      strictAssert(firstReaction, 'Missing firstReaction');
+      const { emoji } = firstReaction;
+
+      let label: string;
+      if (isMe) {
+        label = i18n('icu:Message__reaction-emoji-label--you', { emoji });
+      } else if (count === 1) {
+        label = i18n('icu:Message__reaction-emoji-label--single', {
+          title: firstReaction.from.title,
+          emoji,
+        });
+      } else {
+        label = i18n('icu:Message__reaction-emoji-label--many', {
+          count,
+          emoji,
+        });
+      }
+
+      return {
         count,
         emoji,
-      });
-    }
+        isMe,
+        label,
+      };
+    });
+    const someNotRendered = ordered.length > 3;
+    // We only drop two here because the third emoji would be replaced by the
+    // more button
+    const maybeNotRendered = drop(ordered, 2);
+    const maybeNotRenderedTotal = maybeNotRendered.reduce(
+      (sum, res) => sum + res.length,
+      0
+    );
+    const notRenderedIsMe =
+      someNotRendered &&
+      maybeNotRendered.some(res => res.some(re => re.from.isMe));
 
-    return {
-      count,
-      emoji,
-      isMe,
-      label,
-    };
-  });
-  const someNotRendered = ordered.length > 3;
-  // We only drop two here because the third emoji would be replaced by the
-  // more button
-  const maybeNotRendered = drop(ordered, 2);
-  const maybeNotRenderedTotal = maybeNotRendered.reduce(
-    (sum, res) => sum + res.length,
-    0
-  );
-  const notRenderedIsMe =
-    someNotRendered &&
-    maybeNotRendered.some(res => res.some(re => Boolean(re.from.isMe)));
-
-  const popperPlacement = outgoing ? 'bottom-end' : 'bottom-start';
-
-  return (
-    <Manager>
-      <Reference>
-        {({ ref: popperRef }) => (
+    return (
+      <Popover.Root
+        open={reactionViewerOpen}
+        onOpenChange={handleOpenChange}
+        modal={false}
+      >
+        <Popover.Anchor ref={reactionsContainerRef} asChild>
           <div
-            ref={reactionsContainerRefMerger.current(parentRef, popperRef)}
+            ref={parentRef}
             className={classNames(
               'module-message__reactions',
               outgoing
@@ -557,16 +553,13 @@ const MessageReactions = forwardRef(function MessageReactions(
                 <button
                   aria-label={re.label}
                   type="button"
-                  // eslint-disable-next-line react/no-array-index-key
+                  // oxlint-disable-next-line react/no-array-index-key
                   key={`${re.emoji}-${i}`}
                   className={classNames(
                     'module-message__reactions__reaction',
                     re.count > 1
                       ? 'module-message__reactions__reaction--with-count'
                       : null,
-                    outgoing
-                      ? 'module-message__reactions__reaction--outgoing'
-                      : 'module-message__reactions__reaction--incoming',
                     isMoreWithMe || (re.isMe && !isMoreWithMe)
                       ? 'module-message__reactions__reaction--is-me'
                       : null
@@ -597,7 +590,7 @@ const MessageReactions = forwardRef(function MessageReactions(
                     </span>
                   ) : (
                     <>
-                      <ReactionEmoji emojiVariantValue={re.emoji} />
+                      <ReactionEmoji emoji={re.emoji} />
                       {re.count > 1 ? (
                         <span
                           className={classNames(
@@ -616,61 +609,49 @@ const MessageReactions = forwardRef(function MessageReactions(
               );
             })}
           </div>
-        )}
-      </Reference>
-      {reactionViewerRoot &&
-        createPortal(
-          <Popper
-            placement={popperPlacement}
-            strategy="fixed"
-            modifiers={[popperPreventOverflowModifier()]}
+        </Popover.Anchor>
+        <Popover.Portal>
+          <Popover.Content
+            aria-label={i18n('icu:ReactionViewer__Label')}
+            side="bottom"
+            align={outgoing ? 'end' : 'start'}
+            collisionBoundary={collisionBoundary}
+            collisionPadding={{ top: 16, bottom: 16, left: 8, right: 8 }}
+            style={{ zIndex: 2 }}
+            // ReactionViewer manages its own focus
+            onOpenAutoFocus={event => event.preventDefault()}
+            onCloseAutoFocus={event => event.preventDefault()}
+            onFocusOutside={event => event.preventDefault()}
+            onPointerDownOutside={handlePointerDownOutside}
           >
-            {({ ref, style }) => (
-              <ReactionViewer
-                ref={ref}
-                style={{
-                  ...style,
-                  zIndex: 2,
-                }}
-                getPreferredBadge={getPreferredBadge}
-                reactions={reactions}
-                i18n={i18n}
-                onClose={toggleReactionViewer}
-                theme={theme}
-              />
-            )}
-          </Popper>,
-          reactionViewerRoot
-        )}
-    </Manager>
-  );
-});
+            <ReactionViewer
+              getPreferredBadge={getPreferredBadge}
+              reactions={reactions}
+              i18n={i18n}
+              onClose={handleClose}
+              theme={theme}
+            />
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+    );
+  }
+);
 
-export class Message extends React.PureComponent<Props, State> {
-  public focusRef: React.RefObject<HTMLDivElement> = React.createRef();
+// oxlint-disable-next-line react/prefer-function-component
+export class Message extends PureComponent<Props, State> {
+  readonly #focusRef = createRef<HTMLDivElement>();
+  readonly #audioButtonRef = createRef<HTMLButtonElement>();
+  readonly #reactionsContainerRef = createRef<HTMLDivElement>();
+  readonly #metadataRef = createRef<HTMLDivElement>();
 
-  public audioButtonRef: React.RefObject<HTMLButtonElement> = React.createRef();
+  #hasSelectedText = false;
+  #expirationCheckInterval: ReturnType<typeof setInterval> | null = null;
+  #giftBadgeInterval: ReturnType<typeof setInterval> | null = null;
+  #expiredTimeout: ReturnType<typeof setTimeout> | null = null;
+  #deleteForEveryoneTimeout: ReturnType<typeof setTimeout> | null = null;
 
-  public reactionsContainerRef: React.RefObject<HTMLDivElement> =
-    React.createRef();
-
-  #hasSelectedTextRef: React.MutableRefObject<boolean> = {
-    current: false,
-  };
-
-  #metadataRef: React.RefObject<HTMLDivElement> = React.createRef();
-
-  public expirationCheckInterval: NodeJS.Timeout | undefined;
-
-  public giftBadgeInterval: NodeJS.Timeout | undefined;
-
-  public expiredTimeout: NodeJS.Timeout | undefined;
-
-  public targetedTimeout: NodeJS.Timeout | undefined;
-
-  public deleteForEveryoneTimeout: NodeJS.Timeout | undefined;
-
-  public constructor(props: Props) {
+  constructor(props: Props) {
     super(props);
 
     this.state = {
@@ -678,12 +659,11 @@ export class Message extends React.PureComponent<Props, State> {
 
       expiring: false,
       expired: false,
-      imageBroken: false,
 
-      isTargeted: props.isTargeted,
-      prevTargetedCounter: props.isTargetedCounter,
+      flashing: false,
+      lastFlashedTargetedMessageCounter: null,
 
-      reactionViewerRoot: null,
+      reactionViewerOpen: false,
 
       giftBadgeCounter: null,
       showOutgoingGiftBadgeModal: false,
@@ -693,73 +673,76 @@ export class Message extends React.PureComponent<Props, State> {
     };
   }
 
-  public static getDerivedStateFromProps(props: Props, state: State): State {
-    if (!props.isTargeted) {
-      return {
-        ...state,
-        isTargeted: false,
-        prevTargetedCounter: 0,
-      };
-    }
-
-    if (
-      props.isTargeted &&
-      props.isTargetedCounter !== state.prevTargetedCounter
-    ) {
-      return {
-        ...state,
-        isTargeted: props.isTargeted,
-        prevTargetedCounter: props.isTargetedCounter,
-      };
-    }
-
-    return state;
-  }
-
   #hasReactions(): boolean {
     const { reactions } = this.props;
     return Boolean(reactions && reactions.length);
   }
 
-  public handleFocus = (): void => {
-    const { interactionMode, isTargeted } = this.props;
+  readonly #handleFocus = (): void => {
+    const { isTargeted } = this.props;
 
-    if (interactionMode === 'keyboard' && !isTargeted) {
-      this.setTargeted();
+    if (!isTargeted) {
+      this.#setTargeted();
     }
   };
 
-  public handleImageError = (): void => {
-    const { id } = this.props;
-    log.info(`${id}: Image failed to load; failing over to placeholder`);
-    this.setState({
-      imageBroken: true,
-    });
+  readonly #handleAnimationEnd = (): void => {
+    this.setState({ flashing: false });
   };
 
-  public setTargeted = (): void => {
+  #setTargeted() {
     const { id, conversationId, targetMessage } = this.props;
 
     if (targetMessage) {
-      targetMessage(id, conversationId);
+      targetMessage(id, conversationId, TargetedMessageSource.Focus);
     }
-  };
+  }
 
-  public setFocus = (): void => {
-    const container = this.focusRef.current;
+  #setFocus() {
+    const container = this.#focusRef.current;
+    const { activeElement } = document;
 
-    if (container && !container.contains(document.activeElement)) {
-      container.focus();
+    if (container && !container.contains(activeElement)) {
+      const isFocusVisible =
+        activeElement instanceof HTMLElement &&
+        !activeElement.isContentEditable &&
+        !activeElement.matches('input, textarea') &&
+        activeElement.matches(':focus-visible');
+      container.focus({
+        focusVisible: isFocusVisible,
+      });
     }
-  };
 
-  public override componentDidMount(): void {
+    this.#maybeFlash();
+  }
+
+  #maybeFlash() {
+    const { isTargetedCounter, isTargetedSource } = this.props;
+    const { lastFlashedTargetedMessageCounter } = this.state;
+
+    if (
+      isTargetedCounter == null ||
+      isTargetedCounter === lastFlashedTargetedMessageCounter
+    ) {
+      return;
+    }
+
+    if (isTargetedSource !== TargetedMessageSource.NavigateToMessage) {
+      return;
+    }
+
+    this.setState({
+      flashing: true,
+      lastFlashedTargetedMessageCounter: isTargetedCounter,
+    });
+  }
+
+  override componentDidMount(): void {
     const { conversationId } = this.props;
     window.ConversationController?.onConvoMessageMount(conversationId);
 
-    this.startTargetedTimer();
     this.#startDeleteForEveryoneTimerIfApplicable();
-    this.startGiftBadgeInterval();
+    this.#startGiftBadgeInterval();
 
     if (this.#metadataRef.current) {
       this.#updateMetadataWidth(this.#metadataRef.current.offsetWidth);
@@ -767,7 +750,7 @@ export class Message extends React.PureComponent<Props, State> {
 
     const { isTargeted } = this.props;
     if (isTargeted) {
-      this.setFocus();
+      this.#setFocus();
     }
 
     const { expirationLength } = this.props;
@@ -775,45 +758,41 @@ export class Message extends React.PureComponent<Props, State> {
       const increment = getIncrement(expirationLength);
       const checkFrequency = Math.max(EXPIRATION_CHECK_MINIMUM, increment);
 
-      this.checkExpired();
+      this.#checkExpired();
 
-      this.expirationCheckInterval = setInterval(() => {
-        this.checkExpired();
+      this.#expirationCheckInterval = setInterval(() => {
+        this.#checkExpired();
       }, checkFrequency);
-    }
-
-    const { contact, checkForAccount } = this.props;
-    if (contact && contact.firstNumber && !contact.serviceId) {
-      checkForAccount(contact.firstNumber);
     }
 
     document.addEventListener('selectionchange', this.#handleSelectionChange);
   }
 
-  public override componentWillUnmount(): void {
-    clearTimeoutIfNecessary(this.targetedTimeout);
-    clearTimeoutIfNecessary(this.expirationCheckInterval);
-    clearTimeoutIfNecessary(this.expiredTimeout);
-    clearTimeoutIfNecessary(this.deleteForEveryoneTimeout);
-    clearTimeoutIfNecessary(this.giftBadgeInterval);
-    this.toggleReactionViewer(true);
+  override componentWillUnmount(): void {
+    clearTimeoutIfNecessary(this.#expirationCheckInterval);
+    clearTimeoutIfNecessary(this.#expiredTimeout);
+    clearTimeoutIfNecessary(this.#deleteForEveryoneTimeout);
+    clearTimeoutIfNecessary(this.#giftBadgeInterval);
     document.removeEventListener(
       'selectionchange',
       this.#handleSelectionChange
     );
   }
 
-  public override componentDidUpdate(prevProps: Readonly<Props>): void {
+  override componentDidUpdate(prevProps: Readonly<Props>): void {
     const { isTargeted, status, timestamp } = this.props;
 
-    this.startTargetedTimer();
     this.#startDeleteForEveryoneTimerIfApplicable();
 
-    if (!prevProps.isTargeted && isTargeted) {
-      this.setFocus();
+    if (isTargeted) {
+      if (prevProps.isTargeted) {
+        this.#maybeFlash();
+      } else {
+        this.#setFocus();
+      }
     }
 
-    this.checkExpired();
+    this.#checkExpired();
 
     if (
       prevProps.status === 'sending' &&
@@ -853,8 +832,6 @@ export class Message extends React.PureComponent<Props, State> {
       text,
     }: Readonly<Props> = this.props
   ): MetadataPlacement {
-    const { imageBroken } = this.state;
-
     if (
       !expirationLength &&
       !expirationTimestamp &&
@@ -896,7 +873,7 @@ export class Message extends React.PureComponent<Props, State> {
       const isAttachmentNotAvailable =
         firstAttachment?.isPermanentlyUndownloadable;
 
-      if (this.isGenericAttachment(attachments, imageBroken)) {
+      if (this.#isGenericAttachment(attachments)) {
         return MetadataPlacement.RenderedElsewhere;
       }
 
@@ -915,43 +892,26 @@ export class Message extends React.PureComponent<Props, State> {
       return MetadataPlacement.Bottom;
     }
 
-    if (this.#shouldShowJoinButton()) {
+    if (this.#shouldShowActionButton()) {
       return MetadataPlacement.Bottom;
     }
 
     return MetadataPlacement.InlineWithText;
   }
 
-  public startTargetedTimer(): void {
-    const { clearTargetedMessage, interactionMode } = this.props;
-    const { isTargeted } = this.state;
-
-    if (interactionMode === 'keyboard' || !isTargeted) {
-      return;
-    }
-
-    if (!this.targetedTimeout) {
-      this.targetedTimeout = setTimeout(() => {
-        this.targetedTimeout = undefined;
-        this.setState({ isTargeted: false });
-        clearTargetedMessage();
-      }, TARGETED_TIMEOUT);
-    }
-  }
-
-  public startGiftBadgeInterval(): void {
+  #startGiftBadgeInterval() {
     const { giftBadge } = this.props;
 
     if (!giftBadge) {
       return;
     }
 
-    this.giftBadgeInterval = setInterval(() => {
-      this.updateGiftBadgeCounter();
+    this.#giftBadgeInterval = setInterval(() => {
+      this.#updateGiftBadgeCounter();
     }, GIFT_BADGE_UPDATE_INTERVAL);
   }
 
-  public updateGiftBadgeCounter(): void {
+  #updateGiftBadgeCounter() {
     this.setState((state: State) => ({
       giftBadgeCounter: (state.giftBadgeCounter || 0) + 1,
     }));
@@ -962,31 +922,31 @@ export class Message extends React.PureComponent<Props, State> {
     return Math.max(timestamp - Date.now() + DAY, 0);
   }
 
-  #startDeleteForEveryoneTimerIfApplicable(): void {
+  #startDeleteForEveryoneTimerIfApplicable() {
     const { canDeleteForEveryone } = this.props;
     const { hasDeleteForEveryoneTimerExpired } = this.state;
     if (
       !canDeleteForEveryone ||
       hasDeleteForEveryoneTimerExpired ||
-      this.deleteForEveryoneTimeout
+      this.#deleteForEveryoneTimeout
     ) {
       return;
     }
 
-    this.deleteForEveryoneTimeout = setTimeout(() => {
+    this.#deleteForEveryoneTimeout = setTimeout(() => {
       this.setState({ hasDeleteForEveryoneTimerExpired: true });
-      delete this.deleteForEveryoneTimeout;
+      this.#deleteForEveryoneTimeout = null;
     }, this.#getTimeRemainingForDeleteForEveryone());
   }
 
-  public checkExpired(): void {
+  #checkExpired() {
     const now = Date.now();
     const { expirationTimestamp, expirationLength } = this.props;
 
     if (!expirationTimestamp || !expirationLength) {
       return;
     }
-    if (this.expiredTimeout) {
+    if (this.#expiredTimeout) {
       return;
     }
 
@@ -1000,7 +960,7 @@ export class Message extends React.PureComponent<Props, State> {
           expired: true,
         });
       };
-      this.expiredTimeout = setTimeout(setExpired, EXPIRED_DELAY);
+      this.#expiredTimeout = setTimeout(setExpired, EXPIRED_DELAY);
     }
   }
 
@@ -1047,22 +1007,21 @@ export class Message extends React.PureComponent<Props, State> {
       this.#cachedEmojifyData == null ||
       this.#cachedEmojifyData.text !== text
     ) {
-      this.#cachedEmojifyData = getEmojifyData(text);
+      this.#cachedEmojifyData = {
+        text,
+        count: Emoji.getJumboEmojiCount(text),
+      };
     }
     const emojifyData = this.#cachedEmojifyData;
 
-    if (
-      !emojifyData.isEmojiOnlyText ||
-      emojifyData.emojiCount === 0 ||
-      emojifyData.emojiCount >= 6
-    ) {
+    if (emojifyData.count == null) {
       return false;
     }
 
     return true;
   }
 
-  #updateMetadataWidth = (newMetadataWidth: number): void => {
+  readonly #updateMetadataWidth = (newMetadataWidth: number): void => {
     this.setState(({ metadataWidth }) => ({
       // We don't want text to jump around if the metadata shrinks, but we want to make
       //   sure we have enough room.
@@ -1070,10 +1029,10 @@ export class Message extends React.PureComponent<Props, State> {
     }));
   };
 
-  #handleSelectionChange = () => {
+  readonly #handleSelectionChange = () => {
     const selection = document.getSelection();
     if (selection != null && !selection.isCollapsed) {
-      this.#hasSelectedTextRef.current = true;
+      this.#hasSelectedText = true;
     }
   };
 
@@ -1107,6 +1066,7 @@ export class Message extends React.PureComponent<Props, State> {
       isPinned,
       isSMS,
       isSticker,
+      quote,
       retryDeleteForEveryone,
       retryMessageSend,
       pushPanelForConversation,
@@ -1136,8 +1096,9 @@ export class Message extends React.PureComponent<Props, State> {
         isOutlineOnlyBubble={
           deletedForEveryone || (attachmentDroppedDueToSize && !text)
         }
-        isShowingImage={this.isShowingImage()}
+        isShowingImage={this.#isShowingImage()}
         isSticker={isStickerLike}
+        isStickerReply={isStickerLike && Boolean(quote)}
         onWidthMeasured={isInline ? this.#updateMetadataWidth : undefined}
         pushPanelForConversation={pushPanelForConversation}
         ref={this.#metadataRef}
@@ -1159,13 +1120,14 @@ export class Message extends React.PureComponent<Props, State> {
       return null;
     }
 
-    const stickerSuffix = isSticker ? '_with_sticker' : '';
-    const moduleName = `module-message__author${stickerSuffix}`;
+    const className = isSticker
+      ? 'module-message__author_with_sticker'
+      : 'module-message__author';
 
     return (
       <div
         className={classNames(
-          moduleName,
+          className,
           quote ? 'module-message__author--with-quote' : undefined
         )}
       >
@@ -1173,13 +1135,12 @@ export class Message extends React.PureComponent<Props, State> {
           contactNameColor={contactNameColor}
           contactLabel={contactLabel}
           title={author.isMe ? i18n('icu:you') : author.title}
-          module={moduleName}
         />
       </div>
     );
   }
 
-  public renderAttachment(): React.JSX.Element | null {
+  #renderAttachment(): ReactNode {
     const {
       _forceTapToPlay,
       attachmentDroppedDueToSize,
@@ -1214,7 +1175,6 @@ export class Message extends React.PureComponent<Props, State> {
       theme,
       timestamp,
     } = this.props;
-    const { imageBroken } = this.state;
 
     const collapseMetadata =
       this.#getMetadataPlacement() === MetadataPlacement.NotRendered;
@@ -1225,45 +1185,46 @@ export class Message extends React.PureComponent<Props, State> {
     const firstAttachment = attachments[0];
 
     // For attachments which aren't full-frame
+    const isStickerReply = Boolean(isSticker && quote);
     const withContentBelow = Boolean(text || attachmentDroppedDueToSize);
-    const withContentAbove = Boolean(quote) || this.#shouldRenderAuthor();
-    const displayImage = canDisplayImage(attachments);
+    const withContentAbove =
+      !isStickerReply && (Boolean(quote) || this.#shouldRenderAuthor());
 
     // attachmentDroppedDueToSize is handled in renderAttachmentTooBig
     const isAttachmentNotAvailable =
       firstAttachment.isPermanentlyUndownloadable &&
       !attachmentDroppedDueToSize;
 
-    if (
-      displayImage &&
-      !imageBroken &&
-      !(isSticker && isAttachmentNotAvailable)
-    ) {
-      const prefix = isSticker ? 'sticker' : 'attachment';
+    if (!(isSticker && isAttachmentNotAvailable)) {
+      const baseClassName = isSticker
+        ? 'module-message__sticker-container'
+        : 'module-message__attachment-container';
+
+      const contentAboveClassName = isSticker
+        ? 'module-message__sticker-container--with-content-above'
+        : 'module-message__attachment-container--with-content-above';
+
+      const contentBelowClassName = isSticker
+        ? 'module-message__sticker-container--with-content-below'
+        : 'module-message__attachment-container--with-content-below';
+
       const containerClassName = classNames(
-        `module-message__${prefix}-container`,
-        withContentAbove
-          ? `module-message__${prefix}-container--with-content-above`
-          : null,
-        withContentBelow
-          ? 'module-message__attachment-container--with-content-below'
-          : null,
-        isSticker && !collapseMetadata
-          ? 'module-message__sticker-container--with-content-below'
-          : null
+        baseClassName,
+        withContentAbove ? contentAboveClassName : null,
+        withContentBelow ? contentBelowClassName : null,
+        isSticker && !collapseMetadata ? contentBelowClassName : null
       );
 
-      if (isGIF(attachments)) {
+      if (attachments.length === 1 && isGIF(firstAttachment)) {
         return (
           <div className={containerClassName}>
+            {/* oxlint-disable-next-line react/jsx-pascal-case */}
             <GIF
               attachment={firstAttachment}
               size={GIF_SIZE}
-              tabIndex={0}
               _forceTapToPlay={_forceTapToPlay}
               theme={theme}
               i18n={i18n}
-              onError={this.handleImageError}
               showVisualAttachment={() => {
                 showLightbox({
                   attachment: firstAttachment,
@@ -1286,10 +1247,8 @@ export class Message extends React.PureComponent<Props, State> {
         );
       }
 
-      if (isSticker || isImage(attachments) || isVideo(attachments)) {
+      if (isSticker || isImage(attachments) || this.#isVideo(attachments)) {
         const bottomOverlay = !isSticker && !collapseMetadata;
-        // We only want users to tab into this if there's more than one
-        const tabIndex = attachments.length > 1 ? 0 : -1;
 
         return (
           <div className={containerClassName}>
@@ -1302,11 +1261,9 @@ export class Message extends React.PureComponent<Props, State> {
               stickerSize={STICKER_SIZE}
               bottomOverlay={bottomOverlay}
               i18n={i18n}
-              onError={this.handleImageError}
               theme={theme}
               shouldCollapseAbove={shouldCollapseAbove}
               shouldCollapseBelow={shouldCollapseBelow}
-              tabIndex={tabIndex}
               showVisualAttachment={attachment => {
                 showLightbox({ attachment, messageId: id });
               }}
@@ -1326,13 +1283,13 @@ export class Message extends React.PureComponent<Props, State> {
     const isAttachmentAudio = isAudio(attachments);
 
     if (isAttachmentNotAvailable && (isAttachmentAudio || isSticker)) {
-      return this.renderSimpleAttachmentNotAvailable();
+      return this.#renderSimpleAttachmentNotAvailable();
     }
 
     if (isAttachmentAudio) {
       return renderAudioAttachment({
         i18n,
-        buttonRef: this.audioButtonRef,
+        buttonRef: this.#audioButtonRef,
         renderingContext,
         attachment: firstAttachment,
         collapseMetadata,
@@ -1387,13 +1344,13 @@ export class Message extends React.PureComponent<Props, State> {
             : null
         )}
         type="button"
-        onClick={(event: React.MouseEvent) => {
+        onClick={(event: MouseEvent) => {
           event.stopPropagation();
           event.preventDefault();
 
-          this.openGenericAttachment();
+          this.#openGenericAttachment();
         }}
-        onKeyDown={(event: React.KeyboardEvent) => {
+        onKeyDown={(event: KeyboardEvent) => {
           if (event.key !== 'Enter' && event.key !== ' ') {
             return;
           }
@@ -1401,7 +1358,7 @@ export class Message extends React.PureComponent<Props, State> {
           event.stopPropagation();
           event.preventDefault();
 
-          this.openGenericAttachment();
+          this.#openGenericAttachment();
         }}
         tabIndex={tabIndex}
         aria-label={
@@ -1421,7 +1378,8 @@ export class Message extends React.PureComponent<Props, State> {
           <div
             className={classNames(
               'module-message__simple-attachment__file-name',
-              `module-message__simple-attachment__file-name--${direction}`,
+              direction === 'incoming' &&
+                'module-message__simple-attachment__file-name--incoming',
               isAttachmentNotAvailable
                 ? 'module-message__simple-attachment__file-name--undownloadable'
                 : null
@@ -1443,7 +1401,8 @@ export class Message extends React.PureComponent<Props, State> {
               <div
                 className={classNames(
                   'module-message__simple-attachment__file-size',
-                  `module-message__simple-attachment__file-size--${direction}`
+                  direction === 'incoming' &&
+                    'module-message__simple-attachment__file-size--incoming'
                 )}
               >
                 {formatFileSize(size)}
@@ -1485,7 +1444,7 @@ export class Message extends React.PureComponent<Props, State> {
     );
   }
 
-  public renderSimpleAttachmentNotAvailable(): React.JSX.Element | null {
+  #renderSimpleAttachmentNotAvailable(): ReactNode {
     const {
       attachmentDroppedDueToSize,
       attachments,
@@ -1506,21 +1465,25 @@ export class Message extends React.PureComponent<Props, State> {
     const withContentAbove = Boolean(quote) || this.#shouldRenderAuthor();
     const isViewed = readStatus === ReadStatus.Viewed;
 
-    let attachmentType: string;
+    let attachmentClassName: string;
     let info: string;
     let tapToViewModalType: TapToViewNotAvailableType | undefined;
     if (isAttachmentAudio) {
-      attachmentType = 'audio';
+      attachmentClassName =
+        'module-message__undownloadable-attachment__icon--audio';
       info = i18n('icu:attachmentNotAvailable__voice');
     } else if (isSticker) {
-      attachmentType = 'sticker';
+      attachmentClassName =
+        'module-message__undownloadable-attachment__icon--sticker';
       info = i18n('icu:attachmentNotAvailable__sticker');
     } else if (isTapToView && !isViewed && isTapToViewExpired) {
-      attachmentType = 'tap-to-view';
+      attachmentClassName =
+        'module-message__undownloadable-attachment__icon--tap-to-view';
       info = i18n('icu:attachmentNotAvailable__tapToView');
       tapToViewModalType = TapToViewNotAvailableType.Expired;
     } else if (isTapToView && !isViewed && isTapToViewError) {
-      attachmentType = 'tap-to-view';
+      attachmentClassName =
+        'module-message__undownloadable-attachment__icon--tap-to-view';
       info = i18n('icu:attachmentNotAvailable__tapToViewCannotDownload');
       tapToViewModalType = TapToViewNotAvailableType.Error;
     } else {
@@ -1528,7 +1491,6 @@ export class Message extends React.PureComponent<Props, State> {
         false,
         'renderAttachment(): Invalid case for permanently undownloadable attachment'
       );
-      return null;
     }
 
     const containerClassName = classNames(
@@ -1538,12 +1500,11 @@ export class Message extends React.PureComponent<Props, State> {
         : null,
       withContentBelow
         ? 'module-message__undownloadable-attachment--with-content-below'
-        : null,
-      text ? null : 'module-message__undownloadable-attachment--no-text'
+        : null
     );
     const iconClassName = classNames(
       'module-message__undownloadable-attachment__icon',
-      `module-message__undownloadable-attachment__icon--${attachmentType}`
+      attachmentClassName
     );
 
     return (
@@ -1552,11 +1513,9 @@ export class Message extends React.PureComponent<Props, State> {
           <div className={iconClassName} />
         </div>
         <div>
-          <div className="module-message__undownloadable-attachment-info">
-            {info}
-          </div>
+          <div>{info}</div>
           {tapToViewModalType ? (
-            <div className="module-message__undownloadable-attachment-learn-more-container">
+            <div>
               <button
                 className="module-message__undownloadable-attachment-learn-more"
                 onClick={e => {
@@ -1580,7 +1539,7 @@ export class Message extends React.PureComponent<Props, State> {
     );
   }
 
-  public renderUndownloadableTextAttachment(): React.JSX.Element | null {
+  #renderUndownloadableTextAttachment(): ReactNode {
     const { i18n, textAttachment } = this.props;
     if (!textAttachment || !textAttachment.isPermanentlyUndownloadable) {
       return null;
@@ -1591,15 +1550,13 @@ export class Message extends React.PureComponent<Props, State> {
           <div className="module-message__undownloadable-attachment__icon module-message__undownloadable-attachment__icon--file" />
         </div>
         <div>
-          <div className="module-message__undownloadable-attachment-info">
-            {i18n('icu:attachmentNotAvailable__longMessage')}
-          </div>
+          <div>{i18n('icu:attachmentNotAvailable__longMessage')}</div>
         </div>
       </div>
     );
   }
 
-  public renderPreview(): React.JSX.Element | null {
+  #renderPreview(): ReactNode {
     const {
       attachments,
       conversationType,
@@ -1652,14 +1609,10 @@ export class Message extends React.PureComponent<Props, State> {
 
     const isClickable = this.#areLinksEnabled();
 
-    const className = classNames(
-      'module-message__link-preview',
-      `module-message__link-preview--${direction}`,
-      {
-        'module-message__link-preview--with-content-above': withContentAbove,
-        'module-message__link-preview--nonclickable': !isClickable,
-      }
-    );
+    const className = classNames('module-message__link-preview', {
+      'module-message__link-preview--with-content-above': withContentAbove,
+      'module-message__link-preview--nonclickable': !isClickable,
+    });
     const contents = (
       <>
         {first.image && previewHasImage && isFullSizeImage ? (
@@ -1669,7 +1622,6 @@ export class Message extends React.PureComponent<Props, State> {
             direction={direction}
             shouldCollapseAbove={shouldCollapseAbove}
             withContentBelow
-            onError={this.handleImageError}
             i18n={i18n}
             theme={theme}
             showVisualAttachment={() => {
@@ -1689,7 +1641,12 @@ export class Message extends React.PureComponent<Props, State> {
           first.domain &&
           previewHasImage &&
           !isFullSizeImage ? (
-            <div className="module-message__link-preview__icon_container">
+            <div
+              className={tw(
+                'me-2 inline-block',
+                first.isStickerPack ? '' : '-m-0.5'
+              )}
+            >
               <Image
                 noBorder
                 noBackground
@@ -1702,12 +1659,11 @@ export class Message extends React.PureComponent<Props, State> {
                 alt={i18n('icu:previewThumbnail', {
                   domain: first.domain,
                 })}
-                height={72}
-                width={72}
+                height={first.isStickerPack ? 64 : 72}
+                width={first.isStickerPack ? 64 : 72}
                 url={first.image.url}
                 attachment={first.image}
                 blurHash={first.image.blurHash}
-                onError={this.handleImageError}
                 i18n={i18n}
                 showMediaNoLongerAvailableToast={
                   showMediaNoLongerAvailableToast
@@ -1736,30 +1692,47 @@ export class Message extends React.PureComponent<Props, State> {
               />
             </div>
           )}
-          <div
-            className={classNames(
-              'module-message__link-preview__text',
-              previewHasImage && !isFullSizeImage
-                ? 'module-message__link-preview__text--with-icon'
-                : null
-            )}
-          >
-            <div className="module-message__link-preview__title">{title}</div>
-            {description && (
-              <div className="module-message__link-preview__description">
-                {unescape(description)}
+          {first.isStickerPack ? (
+            <div>
+              <div
+                className={tw(
+                  'mbs-1 mbe-0.5 type-body-medium font-semibold text-primary'
+                )}
+              >
+                {title}
               </div>
-            )}
-            <div className="module-message__link-preview__footer">
-              <div className="module-message__link-preview__location">
+              {description && (
+                <div className={tw('mbe-0.5 type-body-medium text-primary')}>
+                  {unescape(description)}
+                </div>
+              )}
+              <div className={tw('type-body-small text-secondary')}>
                 {first.domain}
               </div>
-              <LinkPreviewDate
-                date={linkPreviewDate}
-                className="module-message__link-preview__date"
-              />
             </div>
-          </div>
+          ) : (
+            <div
+              className={classNames(
+                'module-message__link-preview__text',
+                previewHasImage && !isFullSizeImage
+                  ? 'module-message__link-preview__text--with-icon'
+                  : null
+              )}
+            >
+              <div className="module-message__link-preview__title">{title}</div>
+              {description && (
+                <div className="module-message__link-preview__description">
+                  {unescape(description)}
+                </div>
+              )}
+              <div className="module-message__link-preview__footer">
+                <div className="module-message__link-preview__location">
+                  {first.domain}
+                </div>
+                <LinkPreviewDate date={linkPreviewDate} />
+              </div>
+            </div>
+          )}
         </div>
       </>
     );
@@ -1769,7 +1742,7 @@ export class Message extends React.PureComponent<Props, State> {
         role="link"
         tabIndex={0}
         className={className}
-        onKeyDown={(event: React.KeyboardEvent) => {
+        onKeyDown={(event: KeyboardEvent) => {
           if (event.key === 'Enter' || event.key === 'Space') {
             event.stopPropagation();
             event.preventDefault();
@@ -1777,7 +1750,7 @@ export class Message extends React.PureComponent<Props, State> {
             openLinkInWebBrowser(first.url);
           }
         }}
-        onClick={(event: React.MouseEvent) => {
+        onClick={(event: MouseEvent) => {
           event.stopPropagation();
           event.preventDefault();
 
@@ -1791,7 +1764,7 @@ export class Message extends React.PureComponent<Props, State> {
     );
   }
 
-  public renderAttachmentTooBig(): React.JSX.Element | null {
+  #renderAttachmentTooBig(): ReactNode {
     const {
       attachments,
       attachmentDroppedDueToSize,
@@ -1823,6 +1796,16 @@ export class Message extends React.PureComponent<Props, State> {
           <MessageTextMetadataSpacer metadataWidth={metadataWidth} />
         );
 
+    const collapseAboveClassName =
+      direction === 'incoming'
+        ? 'module-message__attachment-too-big--collapse-above--incoming'
+        : 'module-message__attachment-too-big--collapse-above--outgoing';
+
+    const collapseBelowClassName =
+      direction === 'incoming'
+        ? 'module-message__attachment-too-big--collapse-below--incoming'
+        : 'module-message__attachment-too-big--collapse-below--outgoing';
+
     return (
       <div
         className={classNames(
@@ -1833,12 +1816,8 @@ export class Message extends React.PureComponent<Props, State> {
           isContentBelow
             ? 'module-message__attachment-too-big--content-below'
             : null,
-          willCollapseAbove
-            ? `module-message__attachment-too-big--collapse-above--${direction}`
-            : null,
-          willCollapseBelow
-            ? `module-message__attachment-too-big--collapse-below--${direction}`
-            : null
+          willCollapseAbove ? collapseAboveClassName : null,
+          willCollapseBelow ? collapseBelowClassName : null
         )}
       >
         {labelText}
@@ -1847,7 +1826,7 @@ export class Message extends React.PureComponent<Props, State> {
     );
   }
 
-  public renderGiftBadge(): React.JSX.Element | null {
+  #renderGiftBadge(): ReactNode {
     const { conversationTitle, direction, getPreferredBadge, giftBadge, i18n } =
       this.props;
     const { showOutgoingGiftBadgeModal } = this.state;
@@ -1870,7 +1849,8 @@ export class Message extends React.PureComponent<Props, State> {
           <div
             className={classNames(
               'module-message__unopened-gift-badge',
-              `module-message__unopened-gift-badge--${direction}`
+              direction === 'outgoing' &&
+                'module-message__unopened-gift-badge--outgoing'
             )}
             aria-label={i18n('icu:message--donation--unopened--label', {
               sender: conversationTitle,
@@ -1894,13 +1874,15 @@ export class Message extends React.PureComponent<Props, State> {
           <div
             className={classNames(
               'module-message__unopened-gift-badge__text',
-              `module-message__unopened-gift-badge__text--${direction}`
+              direction === 'incoming' &&
+                'module-message__unopened-gift-badge__text--incoming'
             )}
           >
             <div
               className={classNames(
                 'module-message__text',
-                `module-message__text--${direction}`
+                direction === 'incoming' && 'module-message__text--incoming',
+                direction === 'outgoing' && 'module-message__text--outgoing'
               )}
             >
               {description}
@@ -1959,7 +1941,7 @@ export class Message extends React.PureComponent<Props, State> {
           <span
             className={classNames(
               'module-message__redeemed-gift-badge__icon-check',
-              `module-message__redeemed-gift-badge__icon-check--${direction}`
+              'module-message__redeemed-gift-badge__icon-check--incoming' // cannot be outgoing
             )}
           />{' '}
           {i18n('icu:message--donation--redeemed')}
@@ -1976,14 +1958,17 @@ export class Message extends React.PureComponent<Props, State> {
         <div
           className={classNames(
             'module-message__redeemed-gift-badge__badge',
-            `module-message__redeemed-gift-badge__badge--missing-${direction}`
+            direction === 'incoming' &&
+              'module-message__redeemed-gift-badge__badge--missing-incoming',
+            direction === 'outgoing' &&
+              'module-message__redeemed-gift-badge__badge--missing-outgoing'
           )}
           aria-label={i18n('icu:donation--missing')}
         />
       );
 
       return (
-        <div className="module-message__redeemed-gift-badge__container">
+        <div>
           <div className="module-message__redeemed-gift-badge">
             {badgeElement}
             <div className="module-message__redeemed-gift-badge__text">
@@ -1993,7 +1978,10 @@ export class Message extends React.PureComponent<Props, State> {
               <div
                 className={classNames(
                   'module-message__redeemed-gift-badge__remaining',
-                  `module-message__redeemed-gift-badge__remaining--${direction}`
+                  direction === 'incoming' &&
+                    'module-message__redeemed-gift-badge__remaining--incoming',
+                  direction === 'outgoing' &&
+                    'module-message__redeemed-gift-badge__remaining--outgoing'
                 )}
               >
                 {remaining}
@@ -2003,7 +1991,10 @@ export class Message extends React.PureComponent<Props, State> {
           <button
             className={classNames(
               'module-message__redeemed-gift-badge__button',
-              `module-message__redeemed-gift-badge__button--${direction}`
+              direction === 'incoming' &&
+                'module-message__redeemed-gift-badge__button--incoming',
+              direction === 'outgoing' &&
+                'module-message__redeemed-gift-badge__button--outgoing'
             )}
             disabled={!wasSent}
             onClick={
@@ -2024,7 +2015,7 @@ export class Message extends React.PureComponent<Props, State> {
               recipientTitle={conversationTitle}
               badgeId={badgeId}
               getPreferredBadge={getPreferredBadge}
-              hideOutgoingGiftBadgeModal={() =>
+              onClose={() =>
                 this.setState({ showOutgoingGiftBadgeModal: false })
               }
             />
@@ -2036,26 +2027,18 @@ export class Message extends React.PureComponent<Props, State> {
     throw missingCaseError(giftBadge.state);
   }
 
-  public renderPayment(): React.JSX.Element | null {
-    const {
-      payment,
-      direction,
-      author,
-      conversationTitle,
-      conversationColor,
-      i18n,
-    } = this.props;
+  #renderPayment(): ReactNode {
+    const { payment, direction, author, conversationTitle, i18n } = this.props;
     if (payment == null || !isPaymentNotificationEvent(payment)) {
       return null;
     }
 
     return (
       <div
-        className={`module-payment-notification__container ${
-          direction === 'outgoing'
-            ? `module-payment-notification--outgoing module-payment-notification--outgoing-${conversationColor}`
-            : ''
-        }`}
+        className={classNames(
+          'module-payment-notification__container',
+          direction === 'outgoing' && 'module-payment-notification--outgoing'
+        )}
       >
         <p className="module-payment-notification__label">
           {getPaymentEventDescription(
@@ -2078,8 +2061,9 @@ export class Message extends React.PureComponent<Props, State> {
     );
   }
 
-  public renderPoll(): React.JSX.Element | null {
-    const { poll, direction, i18n, id, endPoll, canEndPoll } = this.props;
+  #renderPoll(): ReactNode {
+    const { poll, direction, i18n, id, endPoll, canEndPoll, canSendPollVote } =
+      this.props;
     if (!poll) {
       return null;
     }
@@ -2092,20 +2076,20 @@ export class Message extends React.PureComponent<Props, State> {
         sendPollVote={this.props.sendPollVote}
         endPoll={endPoll}
         canEndPoll={canEndPoll}
+        canSendPollVote={canSendPollVote}
       />
     );
   }
 
-  #doubleCheckMissingQuoteReference = () => {
+  readonly #doubleCheckMissingQuoteReference = () => {
     return this.props.doubleCheckMissingQuoteReference(this.props.id);
   };
 
-  public renderQuote(): React.JSX.Element | null {
+  #renderQuote(): ReactNode {
     const {
-      conversationColor,
+      bubbleColor,
       conversationId,
       conversationTitle,
-      customColor,
       direction,
       disableScroll,
       i18n,
@@ -2124,8 +2108,9 @@ export class Message extends React.PureComponent<Props, State> {
       : () => {
           scrollToQuotedMessage({
             authorId: quote.authorId,
-            conversationId,
+            conversationId: quote.quotedConversationId ?? conversationId,
             sentAt: quote.sentAt,
+            isQuotedGroupMissing: quote.isQuotedGroupMissing,
           });
         };
 
@@ -2142,12 +2127,13 @@ export class Message extends React.PureComponent<Props, State> {
         authorTitle={quote.authorTitle}
         authorLabel={quote.authorLabel}
         bodyRanges={quote.bodyRanges}
-        conversationColor={conversationColor}
+        bubbleColor={bubbleColor}
         conversationTitle={conversationTitle}
-        customColor={customColor}
         isViewOnce={isViewOnce}
         isGiftBadge={isGiftBadge}
         referencedMessageNotFound={referencedMessageNotFound}
+        quotedGroupTitle={quote.quotedGroupTitle}
+        isQuotedGroupMissing={quote.isQuotedGroupMissing}
         isFromMe={quote.isFromMe}
         doubleCheckMissingQuoteReference={
           this.#doubleCheckMissingQuoteReference
@@ -2156,11 +2142,10 @@ export class Message extends React.PureComponent<Props, State> {
     );
   }
 
-  public renderStoryReplyContext(): React.JSX.Element | null {
+  #renderStoryReplyContext(): ReactNode {
     const {
       conversationTitle,
-      conversationColor,
-      customColor,
+      bubbleColor,
       direction,
       i18n,
       storyReplyContext,
@@ -2186,16 +2171,15 @@ export class Message extends React.PureComponent<Props, State> {
         )}
         <Quote
           authorTitle={storyReplyContext.authorTitle}
-          conversationColor={conversationColor}
+          bubbleColor={bubbleColor}
           conversationTitle={conversationTitle}
-          customColor={customColor}
           i18n={i18n}
           isFromMe={storyReplyContext.isFromMe}
           isGiftBadge={false}
           isIncoming={isIncoming}
           isStoryReply
           isViewOnce={false}
-          moduleClassName="StoryReplyQuote"
+          className="StoryReplyQuote"
           onClick={() => {
             if (!storyReplyContext.storyId) {
               return;
@@ -2214,38 +2198,26 @@ export class Message extends React.PureComponent<Props, State> {
     );
   }
 
-  public renderEmbeddedContact(): React.JSX.Element | null {
+  #renderEmbeddedContact(): ReactNode {
     const {
       cancelAttachmentDownload,
       contact,
-      conversationType,
       direction,
       i18n,
       id,
       kickOffAttachmentDownload,
       pushPanelForConversation,
-      text,
+      startConversationWithSharedContact,
     } = this.props;
     if (!contact) {
       return null;
     }
-
-    const withCaption = Boolean(text);
-    const withContentAbove =
-      conversationType === 'group' && direction === 'incoming';
-    const withContentBelow =
-      withCaption ||
-      this.#getMetadataPlacement() !== MetadataPlacement.NotRendered;
-
-    const otherContent =
-      (contact && contact.firstNumber && contact.serviceId) || withCaption;
 
     const attachment = contact.avatar?.avatar;
     const avatarNeedsAction =
       attachment &&
       !isDownloaded(attachment) &&
       !attachment.isPermanentlyUndownloadable;
-    const tabIndex = otherContent || avatarNeedsAction ? 0 : -1;
 
     return (
       <EmbeddedContact
@@ -2270,45 +2242,12 @@ export class Message extends React.PureComponent<Props, State> {
             },
           });
         }}
-        withContentAbove={withContentAbove}
-        withContentBelow={withContentBelow}
-        tabIndex={tabIndex}
+        onSendMessage={
+          canMessageSharedContact(contact)
+            ? () => startConversationWithSharedContact(contact)
+            : undefined
+        }
       />
-    );
-  }
-
-  public renderSendMessageButton(): React.JSX.Element | null {
-    const { contact, direction, shouldCollapseBelow, startConversation, i18n } =
-      this.props;
-    const noBottomLeftCurve = direction === 'incoming' && shouldCollapseBelow;
-    const noBottomRightCurve = direction === 'outgoing' && shouldCollapseBelow;
-
-    if (!contact) {
-      return null;
-    }
-    const { firstNumber, serviceId } = contact;
-    if (!firstNumber || !serviceId) {
-      return null;
-    }
-
-    return (
-      <button
-        type="button"
-        onClick={e => {
-          e.preventDefault();
-          e.stopPropagation();
-          startConversation(firstNumber, serviceId);
-        }}
-        className={classNames(
-          'module-message__send-message-button',
-          noBottomLeftCurve &&
-            'module-message__send-message-button--no-bottom-left-curve',
-          noBottomRightCurve &&
-            'module-message__send-message-button--no-bottom-right-curve'
-        )}
-      >
-        {i18n('icu:sendMessageToContact')}
-      </button>
     );
   }
 
@@ -2320,6 +2259,7 @@ export class Message extends React.PureComponent<Props, State> {
       direction,
       getPreferredBadge,
       i18n,
+      isSelectMode,
       shouldCollapseBelow,
       showContactModal,
       theme,
@@ -2335,6 +2275,7 @@ export class Message extends React.PureComponent<Props, State> {
           'module-message__author-avatar-container--with-reactions':
             this.#hasReactions(),
         })}
+        inert={isSelectMode ? true : undefined}
       >
         {shouldCollapseBelow ? (
           <AvatarSpacer size={GROUP_AVATAR_SIZE} />
@@ -2362,7 +2303,7 @@ export class Message extends React.PureComponent<Props, State> {
     );
   }
 
-  #getMessageStatusContents(): React.JSX.Element | string | null {
+  #getMessageStatusContents(): ReactNode {
     const {
       author,
       conversationId,
@@ -2375,7 +2316,7 @@ export class Message extends React.PureComponent<Props, State> {
     } = this.props;
 
     if (deletedForEveryone) {
-      let text: React.JSX.Element | string;
+      let text: JSX.Element | string;
       if (deletedForEveryoneByAdmin != null) {
         if (deletedForEveryoneByAdmin.isMe) {
           text = i18n('icu:message--deletedForEveryone--outgoing');
@@ -2413,21 +2354,19 @@ export class Message extends React.PureComponent<Props, State> {
             id="icu:message--deletedForEveryone--incoming"
             i18n={i18n}
             components={{
-              name: (
-                <ContactName
-                  preferFirstName
-                  title={author.title}
-                  firstName={author.firstName}
-                />
-              ),
+              name: <ContactName title={author.title} />,
             }}
           />
         );
       }
       return (
-        <>
-          <AxoSymbol.InlineGlyph symbol="x-circle" label={null} /> {text}
-        </>
+        <span dir="auto">
+          <span dir="auto">
+            <AxoSymbol.InlineGlyph symbol="x-circle" label={null} />
+          </span>
+          &nbsp;
+          {text}
+        </span>
       );
     }
     if (direction === 'incoming' && status === 'error') {
@@ -2437,7 +2376,7 @@ export class Message extends React.PureComponent<Props, State> {
     return null;
   }
 
-  public renderText(): React.JSX.Element | null {
+  #renderText(): ReactNode {
     const {
       text,
       bodyRanges,
@@ -2470,10 +2409,11 @@ export class Message extends React.PureComponent<Props, State> {
     }
 
     return (
-      <div // eslint-disable-line jsx-a11y/click-events-have-key-events,jsx-a11y/no-static-element-interactions
+      <div // oxlint-disable-line jsx-a11y/click-events-have-key-events,jsx-a11y/no-static-element-interactions
         className={classNames(
           'module-message__text',
-          `module-message__text--${direction}`,
+          direction === 'incoming' && 'module-message__text--incoming',
+          direction === 'outgoing' && 'module-message__text--outgoing',
           status === 'error' && direction === 'incoming' && !deletedForEveryone
             ? 'module-message__text--error'
             : null,
@@ -2493,7 +2433,7 @@ export class Message extends React.PureComponent<Props, State> {
             range.setEndBefore(this.#metadataRef.current);
           }
         }}
-        onDoubleClick={(event: React.MouseEvent) => {
+        onDoubleClick={(event: MouseEvent) => {
           // Prevent double-click interefering with interactions _inside_
           // the bubble.
           event.stopPropagation();
@@ -2535,22 +2475,59 @@ export class Message extends React.PureComponent<Props, State> {
     );
   }
 
-  #shouldShowJoinButton(): boolean {
-    const { previews } = this.props;
+  #shouldShowActionButton(): boolean {
+    const { callToActionId, isSignalConversation, previews } = this.props;
+
+    if (isReleaseNoteCtaId(callToActionId) && isSignalConversation) {
+      return true;
+    }
 
     if (previews?.length !== 1) {
       return false;
     }
 
     const onlyPreview = previews[0];
-    return Boolean(onlyPreview.isCallLink);
+    strictAssert(onlyPreview, 'Missing onlyPreview');
+    return (
+      Boolean(onlyPreview.isCallLink) || Boolean(onlyPreview.isStickerPack)
+    );
   }
 
-  #renderAction(): React.JSX.Element | null {
-    const { direction, activeCallConversationId, i18n, previews } = this.props;
+  #renderAction(): ReactNode {
+    const {
+      direction,
+      activeCallConversationId,
+      i18n,
+      previews,
+      callToActionId,
+      callToActionText,
+      isSignalConversation,
+      handleClickCtaButton,
+    } = this.props;
 
-    if (this.#shouldShowJoinButton()) {
-      const firstPreview = previews[0];
+    if (!this.#shouldShowActionButton()) {
+      return null;
+    }
+
+    if (isReleaseNoteCtaId(callToActionId) && isSignalConversation) {
+      return (
+        <div className={tw('mt-2 mb-1.5')}>
+          <AxoButton.Root
+            variant="message-outgoing-primary"
+            size="lg"
+            width="full"
+            onClick={() => handleClickCtaButton(callToActionId)}
+          >
+            {callToActionText ?? i18n('icu:MessageCta__Donate')}
+          </AxoButton.Root>
+        </div>
+      );
+    }
+
+    const firstPreview = previews[0];
+    strictAssert(firstPreview, 'Missing firstPreview');
+
+    if (firstPreview.isCallLink) {
       const inAnotherCall = Boolean(
         activeCallConversationId &&
         (!firstPreview.callLinkRoomId ||
@@ -2574,10 +2551,29 @@ export class Message extends React.PureComponent<Props, State> {
         </button>
       );
 
-      return inAnotherCall ? (
-        <InAnotherCallTooltip i18n={i18n}>{joinButton}</InAnotherCallTooltip>
-      ) : (
-        joinButton
+      return (
+        <InAnotherCallTooltip inAnotherCall={inAnotherCall} i18n={i18n}>
+          {joinButton}
+        </InAnotherCallTooltip>
+      );
+    }
+
+    if (firstPreview.isStickerPack) {
+      return (
+        <div className={tw('mbs-2 mbe-1.5')}>
+          <AxoButton.Root
+            variant={
+              direction === 'outgoing'
+                ? 'message-outgoing-primary'
+                : 'message-incoming-primary'
+            }
+            size="lg"
+            width="full"
+            onClick={() => openLinkInWebBrowser(firstPreview?.url)}
+          >
+            {i18n('icu:stickers--ViewPack')}
+          </AxoButton.Root>
+        </div>
       );
     }
 
@@ -2592,7 +2588,7 @@ export class Message extends React.PureComponent<Props, State> {
       status !== 'error' &&
       status !== 'partial-sent'
     ) {
-      return null;
+      return;
     }
 
     return (
@@ -2600,17 +2596,24 @@ export class Message extends React.PureComponent<Props, State> {
         <div
           className={classNames(
             'module-message__error',
-            `module-message__error--${direction}`,
-            `module-message__error--${status}`
+            direction === 'incoming' && 'module-message__error--incoming',
+            direction === 'outgoing' && 'module-message__error--outgoing',
+            status === 'paused' && 'module-message__error--paused'
           )}
         />
       </div>
     );
   }
 
-  public getWidth(): number | undefined {
-    const { attachments, giftBadge, isSticker, isTapToView, previews } =
-      this.props;
+  #getWidth(): number | undefined {
+    const {
+      attachments,
+      contact,
+      giftBadge,
+      isSticker,
+      isTapToView,
+      previews,
+    } = this.props;
 
     if (isTapToView) {
       return undefined;
@@ -2620,8 +2623,12 @@ export class Message extends React.PureComponent<Props, State> {
       return 240;
     }
 
+    if (contact) {
+      return 280;
+    }
+
     if (attachments && attachments.length) {
-      if (isGIF(attachments)) {
+      if (attachments.length === 1 && isGIF(attachments[0])) {
         // Message container border
         return GIF_SIZE + 2;
       }
@@ -2656,22 +2663,20 @@ export class Message extends React.PureComponent<Props, State> {
     return undefined;
   }
 
-  public isShowingImage(): boolean {
+  #isShowingImage(): boolean {
     const { isTapToView, attachments, previews } = this.props;
-    const { imageBroken } = this.state;
 
-    if (imageBroken || isTapToView) {
+    if (isTapToView) {
       return false;
     }
 
     if (attachments && attachments.length) {
-      const displayImage = canDisplayImage(attachments);
-
-      return displayImage && (isImage(attachments) || isVideo(attachments));
+      return isImage(attachments) || this.#isVideo(attachments);
     }
 
     if (previews && previews.length) {
       const first = previews[0];
+      strictAssert(first, 'Missing first');
       const { image } = first;
 
       return isImageAttachment(image);
@@ -2680,7 +2685,7 @@ export class Message extends React.PureComponent<Props, State> {
     return false;
   }
 
-  public isAttachmentPending(): boolean {
+  #isAttachmentPending(): boolean {
     const { attachments } = this.props;
 
     if (!attachments || attachments.length < 1) {
@@ -2688,11 +2693,12 @@ export class Message extends React.PureComponent<Props, State> {
     }
 
     const first = attachments[0];
+    strictAssert(first, 'Missing first');
 
     return Boolean(first.pending);
   }
 
-  public renderTapToViewIcon(): React.JSX.Element {
+  #renderTapToViewIcon(): ReactNode {
     const { direction, isTapToViewError, isTapToViewExpired, readStatus } =
       this.props;
     const isIncoming = direction === 'incoming';
@@ -2744,7 +2750,7 @@ export class Message extends React.PureComponent<Props, State> {
     );
   }
 
-  public renderTapToViewText(): { title: string; detail: string | undefined } {
+  #renderTapToViewText(): { title: string; detail: string | undefined } {
     const {
       attachments,
       direction,
@@ -2778,7 +2784,7 @@ export class Message extends React.PureComponent<Props, State> {
       detail = formatFileSize(firstAttachment.size);
     }
 
-    if (isVideo(attachments) || isGIF(attachments)) {
+    if (this.#isVideo(attachments) || isGIF(firstAttachment)) {
       return {
         title: i18n('icu:Message--tap-to-view--video'),
         detail,
@@ -2790,7 +2796,7 @@ export class Message extends React.PureComponent<Props, State> {
     };
   }
 
-  public renderTapToView(): React.JSX.Element | null {
+  #renderTapToView(): ReactNode {
     const {
       attachments,
       attachmentDroppedDueToSize,
@@ -2831,18 +2837,19 @@ export class Message extends React.PureComponent<Props, State> {
       direction === 'incoming';
 
     if (isIncoming && !isViewed && (isError || isExpired)) {
-      return this.renderSimpleAttachmentNotAvailable();
+      return this.#renderSimpleAttachmentNotAvailable();
     }
 
-    const text = this.renderTapToViewText();
-    let content: React.JSX.Element;
+    const text = this.#renderTapToViewText();
+    let content: JSX.Element;
     if (text.title && text.detail) {
       content = (
         <div className="module-message__simple-attachment__text">
           <div
             className={classNames(
               'module-message__simple-attachment__file-name',
-              `module-message__simple-attachment__file-name--${direction}`
+              direction === 'incoming' &&
+                'module-message__simple-attachment__file-name--incoming'
             )}
           >
             {text.title}
@@ -2851,7 +2858,8 @@ export class Message extends React.PureComponent<Props, State> {
             <div
               className={classNames(
                 'module-message__simple-attachment__file-size',
-                `module-message__simple-attachment__file-size--${direction}`
+                direction === 'incoming' &&
+                  'module-message__simple-attachment__file-size--incoming'
               )}
             >
               {text.detail}
@@ -2895,7 +2903,8 @@ export class Message extends React.PureComponent<Props, State> {
           <div
             className={classNames(
               'module-message__simple-attachment__file-name',
-              `module-message__simple-attachment__file-name--${direction}`
+              direction === 'incoming' &&
+                'module-message__simple-attachment__file-name--incoming'
             )}
           >
             {text.title}
@@ -2944,14 +2953,14 @@ export class Message extends React.PureComponent<Props, State> {
         )}
       >
         {isExpired || firstAttachment == null ? (
-          this.renderTapToViewIcon()
+          this.#renderTapToViewIcon()
         ) : (
           <AttachmentStatusIcon
             key={id}
             attachment={firstAttachment}
             isIncoming={isIncoming}
           >
-            {this.renderTapToViewIcon()}
+            {this.#renderTapToViewIcon()}
           </AttachmentStatusIcon>
         )}
         {content}
@@ -2959,70 +2968,26 @@ export class Message extends React.PureComponent<Props, State> {
     );
   }
 
-  #popperPreventOverflowModifier = (): Partial<PreventOverflowModifier> => {
-    const { containerElementRef } = this.props;
-    return {
-      name: 'preventOverflow',
-      options: {
-        altAxis: true,
-        boundary: containerElementRef.current || undefined,
-        padding: {
-          bottom: 16,
-          left: 8,
-          right: 8,
-          top: 16,
-        },
-      },
-    };
-  };
+  #toggleReactionViewer(onlyRemove = false) {
+    this.setState(oldState => ({
+      reactionViewerOpen: onlyRemove ? false : !oldState.reactionViewerOpen,
+    }));
+  }
 
-  public toggleReactionViewer = (onlyRemove = false): void => {
-    this.setState(oldState => {
-      const { reactionViewerRoot } = oldState;
-      if (reactionViewerRoot) {
-        document.body.removeChild(reactionViewerRoot);
-
-        oldState.reactionViewerOutsideClickDestructor?.();
-
-        return {
-          reactionViewerRoot: null,
-          reactionViewerOutsideClickDestructor: undefined,
-        };
-      }
-
-      if (!onlyRemove) {
-        const root = document.createElement('div');
-        document.body.appendChild(root);
-
-        const reactionViewerOutsideClickDestructor = handleOutsideClick(
-          () => {
-            this.toggleReactionViewer(true);
-            return true;
-          },
-          {
-            containerElements: [root, this.reactionsContainerRef],
-            name: 'Message.reactionViewer',
-          }
-        );
-
-        return {
-          reactionViewerRoot: root,
-          reactionViewerOutsideClickDestructor,
-        };
-      }
-
-      return null;
-    });
-  };
-
-  public renderReactions(outgoing: boolean): React.JSX.Element | null {
-    const { getPreferredBadge, reactions = [], i18n, theme } = this.props;
+  #renderReactions(outgoing: boolean): ReactNode {
+    const {
+      containerElementRef,
+      getPreferredBadge,
+      reactions = [],
+      i18n,
+      theme,
+    } = this.props;
 
     if (!this.#hasReactions()) {
       return null;
     }
 
-    const { reactionViewerRoot } = this.state;
+    const { reactionViewerOpen } = this.state;
 
     return (
       <MessageReactions
@@ -3031,36 +2996,36 @@ export class Message extends React.PureComponent<Props, State> {
         i18n={i18n}
         theme={theme}
         outgoing={outgoing}
-        toggleReactionViewer={() => {
-          this.toggleReactionViewer();
+        toggleReactionViewer={onlyRemove => {
+          this.#toggleReactionViewer(onlyRemove);
         }}
-        reactionViewerRoot={reactionViewerRoot}
-        popperPreventOverflowModifier={this.#popperPreventOverflowModifier}
-        ref={this.reactionsContainerRef}
+        reactionViewerOpen={reactionViewerOpen}
+        collisionBoundary={containerElementRef.current}
+        ref={this.#reactionsContainerRef}
       />
     );
   }
 
-  public renderContents(): React.JSX.Element | null {
+  #renderContents(): ReactNode {
     const { deletedForEveryone, giftBadge, isTapToView } = this.props;
 
     if (deletedForEveryone) {
       return (
         <>
-          {this.renderText()}
+          {this.#renderText()}
           {this.#renderMetadata()}
         </>
       );
     }
 
     if (giftBadge) {
-      return this.renderGiftBadge();
+      return this.#renderGiftBadge();
     }
 
     if (isTapToView) {
       return (
         <>
-          {this.renderTapToView()}
+          {this.#renderTapToView()}
           {this.#renderMetadata()}
         </>
       );
@@ -3068,24 +3033,23 @@ export class Message extends React.PureComponent<Props, State> {
 
     return (
       <>
-        {this.renderQuote()}
-        {this.renderStoryReplyContext()}
-        {this.renderAttachment()}
-        {this.renderPreview()}
-        {this.renderAttachmentTooBig()}
-        {this.renderPayment()}
-        {this.renderPoll()}
-        {this.renderEmbeddedContact()}
-        {this.renderText()}
-        {this.renderUndownloadableTextAttachment()}
+        {this.#renderQuote()}
+        {this.#renderStoryReplyContext()}
+        {this.#renderAttachment()}
+        {this.#renderPreview()}
+        {this.#renderAttachmentTooBig()}
+        {this.#renderPayment()}
+        {this.#renderPoll()}
+        {this.#renderEmbeddedContact()}
+        {this.#renderText()}
+        {this.#renderUndownloadableTextAttachment()}
         {this.#renderAction()}
         {this.#renderMetadata()}
-        {this.renderSendMessageButton()}
       </>
     );
   }
 
-  public handleOpen = (event: React.KeyboardEvent | React.MouseEvent): void => {
+  #handleOpen(event: KeyboardEvent | MouseEvent) {
     const {
       attachments,
       cancelAttachmentDownload,
@@ -3104,11 +3068,9 @@ export class Message extends React.PureComponent<Props, State> {
       showExpiredOutgoingTapToViewToast,
       showLightbox,
       showLightboxForViewOnceMedia,
-      startConversation,
     } = this.props;
-    const { imageBroken } = this.state;
 
-    const isAttachmentPending = this.isAttachmentPending();
+    const isAttachmentPending = this.#isAttachmentPending();
 
     if (giftBadge && giftBadge.state === GiftBadgeStates.Unopened) {
       openGiftBadge(id);
@@ -3151,13 +3113,6 @@ export class Message extends React.PureComponent<Props, State> {
       return;
     }
 
-    if (contact && contact.firstNumber && contact.serviceId) {
-      startConversation(contact.firstNumber, contact.serviceId);
-
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
     if (contact) {
       pushPanelForConversation({
         type: PanelType.ContactDetails,
@@ -3171,25 +3126,24 @@ export class Message extends React.PureComponent<Props, State> {
       return;
     }
 
-    if (this.isGenericAttachment(attachments, imageBroken)) {
-      this.openGenericAttachment();
+    if (this.#isGenericAttachment(attachments)) {
+      this.#openGenericAttachment();
       return;
     }
 
     if (
       isAudio(attachments) &&
-      this.audioButtonRef &&
-      this.audioButtonRef.current
+      this.#audioButtonRef &&
+      this.#audioButtonRef.current
     ) {
       event.preventDefault();
       event.stopPropagation();
 
-      this.audioButtonRef.current.click();
+      this.#audioButtonRef.current.click();
       return;
     }
 
     if (
-      !imageBroken &&
       attachments &&
       attachments.length > 0 &&
       !isAttachmentPending &&
@@ -3204,24 +3158,23 @@ export class Message extends React.PureComponent<Props, State> {
     }
 
     if (
-      !imageBroken &&
       attachments &&
       attachments.length > 0 &&
       !isAttachmentPending &&
-      canDisplayImage(attachments) &&
       ((isImage(attachments) && hasImage(attachments)) ||
-        (isVideo(attachments) && hasVideoScreenshot(attachments)))
+        (this.#isVideo(attachments) && hasVideoScreenshot(attachments)))
     ) {
       event.preventDefault();
       event.stopPropagation();
 
       const attachment = attachments[0];
+      strictAssert(attachment, 'Missing attachment');
 
       showLightbox({ attachment, messageId: id });
     }
-  };
+  }
 
-  public openGenericAttachment = (event?: React.MouseEvent): void => {
+  #openGenericAttachment() {
     const {
       id,
       attachments,
@@ -3231,11 +3184,6 @@ export class Message extends React.PureComponent<Props, State> {
       attachmentDroppedDueToSize,
       cancelAttachmentDownload,
     } = this.props;
-
-    if (event) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
 
     const firstAttachment = attachments?.[0];
     if (!firstAttachment) {
@@ -3260,111 +3208,128 @@ export class Message extends React.PureComponent<Props, State> {
     } else {
       saveAttachment(firstAttachment, timestamp);
     }
-  };
+  }
 
-  public handleClick = (event: React.MouseEvent): void => {
+  readonly #handleClick = (event: MouseEvent): void => {
     // We don't want clicks on body text to result in the 'default action' for the message
     const { text } = this.props;
     if (text && text.length > 0) {
       return;
     }
 
-    this.handleOpen(event);
+    this.#handleOpen(event);
   };
 
-  public handleKeyDown = (event: React.KeyboardEvent): void => {
+  readonly #handleKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'Enter' && event.key !== ' ') {
       return;
     }
 
-    this.handleOpen(event);
+    if (
+      event.target instanceof Element &&
+      !event.currentTarget.contains(event.target)
+    ) {
+      return;
+    }
+
+    this.#handleOpen(event);
   };
 
-  private isGenericAttachment(
-    attachments: ReadonlyArray<AttachmentForUIType> | undefined,
-    imageBroken: boolean
+  #isGenericAttachment(
+    attachments: ReadonlyArray<AttachmentForUIType> | undefined
   ) {
     return (
       attachments?.length &&
-      (!isImage(attachments) || !canDisplayImage(attachments) || imageBroken) &&
-      (!isVideo(attachments) || !canDisplayImage(attachments) || imageBroken) &&
+      !isImage(attachments) &&
+      !this.#isVideo(attachments) &&
       !isAudio(attachments)
     );
   }
 
-  public renderContainer(): React.JSX.Element {
+  #renderContainer(): ReactNode {
     const {
       attachments,
       attachmentDroppedDueToSize,
       contact,
-      conversationColor,
-      customColor,
+      bubbleColor,
       deletedForEveryone,
       direction,
       id,
+      isSelectMode,
       isSticker,
+      isTargeted,
       isTapToView,
+      quote,
       renderMessageContextMenu,
       text,
       textDirection,
     } = this.props;
-    const { isTargeted, imageBroken } = this.state;
 
-    const width = this.getWidth();
+    const width = this.#getWidth();
     const isEmojiOnly = this.#canRenderStickerLikeEmoji();
     const isStickerLike =
       isEmojiOnly ||
       (isSticker &&
         attachments &&
         attachments[0] &&
-        !attachments[0].isPermanentlyUndownloadable);
+        !attachments[0].isPermanentlyUndownloadable &&
+        !quote);
 
     // If it's a mostly-normal gray incoming text box, we don't want to darken it as much
     const lighterSelect =
       isTargeted &&
       direction === 'incoming' &&
       !isStickerLike &&
-      (text || (!isVideo(attachments) && !isImage(attachments)));
+      (text || (!this.#isVideo(attachments) && !isImage(attachments)));
     const isClickable =
       isTapToView ||
-      (this.isGenericAttachment(attachments, imageBroken) &&
+      (this.#isGenericAttachment(attachments) &&
         !text &&
         !attachments?.[0]?.isPermanentlyUndownloadable) ||
       contact;
 
     const containerClassnames = classNames(
       'module-message__container',
-      isGIF(attachments) && !isTapToView
-        ? 'module-message__container--gif'
-        : null,
       isTargeted ? 'module-message__container--targeted' : null,
       lighterSelect ? 'module-message__container--targeted-lighter' : null,
       isStickerLike ? 'module-message__container--sticker-like' : null,
-      !isStickerLike ? `module-message__container--${direction}` : null,
-      isEmojiOnly ? 'module-message__container--emoji' : null,
       !isStickerLike && direction === 'outgoing'
-        ? `module-message__container--outgoing-${conversationColor}`
+        ? 'module-message__container--outgoing'
         : null,
+      !isStickerLike && direction === 'incoming'
+        ? 'module-message__container--incoming'
+        : null,
+      isEmojiOnly ? 'module-message__container--emoji' : null,
       isClickable ? 'module-message__container--is-clickable' : null,
       this.#hasReactions() ? 'module-message__container--with-reactions' : null,
       deletedForEveryone
         ? 'module-message__container--deleted-for-everyone'
+        : null,
+      this.props.isSignalConversation
+        ? tw(
+            // oxlint-disable-next-line better-tailwindcss/no-restricted-classes
+            'bg-(--axo-color-legacy-signal-chat-message-bg)! **:text-primary-oncolor!'
+          )
         : null
     );
-    const containerStyles = {
+    const containerStyles: CSSProperties = {
       width,
     };
+
     if (
       !isStickerLike &&
       !deletedForEveryone &&
       !(attachmentDroppedDueToSize && !text) &&
       direction === 'outgoing'
     ) {
-      Object.assign(containerStyles, getCustomColorStyle(customColor));
+      Object.assign(containerStyles, {
+        '--module-message__container-bg':
+          getBubbleColorRenderDataBackground(bubbleColor),
+      });
     }
 
     function maybeWrapWithContextMenu(children: ReactNode): ReactNode {
-      if (renderMessageContextMenu) {
+      if (renderMessageContextMenu && !isSelectMode) {
         return renderMessageContextMenu('AxoContextMenu', children);
       }
       return children;
@@ -3374,31 +3339,33 @@ export class Message extends React.PureComponent<Props, State> {
       <div className="module-message__container-outer">
         {maybeWrapWithContextMenu(
           // the keyboard handler is a level higher in hierarchy due to selection
-          //  eslint-disable-next-line jsx-a11y/click-events-have-key-events
+          //  oxlint-disable-next-line jsx-a11y/click-events-have-key-events
           <div
             className={containerClassnames}
             id={`message-accessibility-contents:${id}`}
             style={containerStyles}
             role="row"
-            onClick={this.handleClick}
+            onClick={this.#handleClick}
             onDoubleClick={ev => {
               // Prevent double click from triggering the replyToMessage action
               ev.stopPropagation();
             }}
+            onAnimationEnd={this.#handleAnimationEnd}
             tabIndex={-1}
+            inert={isSelectMode ? true : undefined}
           >
             {this.#renderAuthor()}
             <div dir={TextDirectionToDirAttribute[textDirection]}>
-              {this.renderContents()}
+              {this.#renderContents()}
             </div>
           </div>
         )}
-        {this.renderReactions(direction === 'outgoing')}
+        {this.#renderReactions(direction === 'outgoing')}
       </div>
     );
   }
 
-  renderAltAccessibilityTree(): React.JSX.Element {
+  #renderAltAccessibilityTree(): ReactNode {
     const { id, i18n, author } = this.props;
     return (
       <span className="module-message__alt-accessibility-tree">
@@ -3411,13 +3378,22 @@ export class Message extends React.PureComponent<Props, State> {
         </span>
 
         <span id={`message-accessibility-description:${id}`}>
-          {this.renderText()}
+          {this.#renderText()}
         </span>
       </span>
     );
   }
 
-  public override render(): React.JSX.Element | null {
+  #isVideo(
+    attachments: ReadonlyArray<AttachmentForUIType> | undefined
+  ): boolean {
+    return isVideo(
+      attachments,
+      this.props.direction === 'outgoing' ? 'transcodable' : 'playable'
+    );
+  }
+
+  override render(): ReactNode {
     const {
       id,
       attachments,
@@ -3427,6 +3403,8 @@ export class Message extends React.PureComponent<Props, State> {
       isSticker,
       isSelected,
       isSelectMode,
+      isSignalConversation,
+      isTargeted,
       platform,
       renderMenu,
       shouldCollapseAbove,
@@ -3437,13 +3415,13 @@ export class Message extends React.PureComponent<Props, State> {
       onWrapperKeyDown,
     } = this.props;
     const isMacOS = platform === 'darwin';
-    const { expired, expiring, isTargeted, imageBroken } = this.state;
+    const { expired, expiring, flashing } = this.state;
 
     if (expired) {
       return null;
     }
 
-    if (isSticker && (imageBroken || !attachments || !attachments.length)) {
+    if (isSticker && (!attachments || !attachments.length)) {
       return null;
     }
 
@@ -3458,7 +3436,7 @@ export class Message extends React.PureComponent<Props, State> {
         'aria-checked': isSelected,
         'aria-labelledby': `message-accessibility-label:${id}`,
         'aria-describedby': `message-accessibility-description:${id}`,
-        tabIndex: 0,
+        tabIndex: interactivity !== MessageInteractivity.Hidden ? 0 : undefined,
         onClick: event => {
           event.preventDefault();
           onToggleSelect(!isSelected, event.shiftKey);
@@ -3473,7 +3451,7 @@ export class Message extends React.PureComponent<Props, State> {
     } else {
       wrapperProps = {
         onMouseDown: () => {
-          this.#hasSelectedTextRef.current = false;
+          this.#hasSelectedText = false;
         },
         // We use `onClickCapture` here and prevent default/stop propagation to
         // prevent other click handlers from firing.
@@ -3483,7 +3461,7 @@ export class Message extends React.PureComponent<Props, State> {
               return;
             }
 
-            if (this.#hasSelectedTextRef.current) {
+            if (this.#hasSelectedText) {
               return;
             }
 
@@ -3500,6 +3478,11 @@ export class Message extends React.PureComponent<Props, State> {
           }
         },
         onDoubleClick: event => {
+          // Double-clicks that happen in a portal should not be considered
+          // double-clicking the message
+          if (!event.currentTarget.contains(event.target as Node)) {
+            return;
+          }
           event.stopPropagation();
           event.preventDefault();
           if (!isSelectMode) {
@@ -3507,7 +3490,7 @@ export class Message extends React.PureComponent<Props, State> {
           }
         },
         onKeyDown: event => {
-          this.handleKeyDown(event);
+          this.#handleKeyDown(event);
           onWrapperKeyDown?.(event);
         },
       };
@@ -3531,32 +3514,32 @@ export class Message extends React.PureComponent<Props, State> {
               role="presentation"
               className="module-message__select-checkbox"
             />
-            {this.renderAltAccessibilityTree()}
+            {this.#renderAltAccessibilityTree()}
           </>
         )}
         <div
           className={classNames(
             'module-message',
-            `module-message--${direction}`,
+            direction === 'incoming' && 'module-message--incoming',
+            direction === 'outgoing' && 'module-message--outgoing',
+            isSignalConversation ? tw('justify-center') : null,
             shouldCollapseAbove && 'module-message--collapsed-above',
             shouldCollapseBelow && 'module-message--collapsed-below',
             isTargeted ? 'module-message--targeted' : null,
-            expiring ? 'module-message--expired' : null
+            expiring ? 'module-message--expired' : null,
+            flashing ? 'module-message--flashing' : null
           )}
           data-testid={timestamp}
           tabIndex={0}
           // We need to have a role because screenreaders need to be able to focus here to
           //   read the message, but we can't be a button; that would break inner buttons.
           role="row"
-          onFocus={this.handleFocus}
-          ref={this.focusRef}
-          // @ts-expect-error -- React/TS doesn't know about inert
-          // eslint-disable-next-line react/no-unknown-property
-          inert={isSelectMode ? '' : undefined}
+          onFocus={this.#handleFocus}
+          ref={this.#focusRef}
         >
           {this.#renderError()}
           {this.#renderAvatar()}
-          {this.renderContainer()}
+          {this.#renderContainer()}
           {renderMenu?.()}
         </div>
       </div>

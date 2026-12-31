@@ -10,14 +10,14 @@
 import { BrowserWindow, app, dialog, ipcMain, powerMonitor } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import config from './config.main.js';
+import config from './config.main.ts';
 
-import { Environment, getEnvironment } from '../ts/environment.std.js';
-import { createLogger } from '../ts/logging/log.std.js';
-import type { MainSQL } from '../ts/sql/main.main.js';
-import type { LocalizerType } from '../ts/types/I18N.std.js';
-import * as Errors from '../ts/types/errors.std.js';
-import { backupAccountSchema } from '../ts/types/IsolatedBackup.std.js';
+import { Environment, getEnvironment } from '../ts/environment.std.ts';
+import { createLogger } from '../ts/logging/log.std.ts';
+import type { MainSQL } from '../ts/sql/main.main.ts';
+import type { LocalizerType } from '../ts/types/I18N.std.ts';
+import * as Errors from '../ts/types/errors.std.ts';
+import { backupAccountSchema } from '../ts/types/IsolatedBackup.std.ts';
 import {
   pluginHostProgressSchema,
   LinkState,
@@ -33,9 +33,9 @@ import {
   type PluginWindowResult,
   type PluginHostProgress,
   type ReportProgress,
-} from '../ts/types/PluginSurface.std.js';
-import { drop } from '../ts/util/drop.std.js';
-import { appRelaunch } from '../ts/util/relaunch.main.js';
+} from '../ts/types/PluginSurface.std.ts';
+import { drop } from '../ts/util/drop.std.ts';
+import { appRelaunch } from '../ts/util/relaunch.main.ts';
 import {
   clearRemount,
   getBaseUserDataPath,
@@ -47,41 +47,41 @@ import {
   selectProfile,
   updateProfileConfig,
   writeRemount,
-} from '../ts/util/rinqProfileSelection.node.js';
-import { isStaging } from '../ts/util/version.std.js';
-import { decryptHistoryKey } from './HistoryKey.main.js';
-import { PluginAccount } from './PluginAccount.main.js';
-import { PluginAuditLog } from './PluginAuditLog.main.js';
-import { PluginConsentStore } from './PluginConsentStore.node.js';
-import { PluginDialogs } from './PluginDialogs.main.js';
-import { findPluginDirectories } from './PluginDiscovery.main.js';
-import { PluginLifecycle } from './PluginLifecycle.main.js';
-import { PluginRegistry } from './PluginRegistry.node.js';
-import { ProfileTransportHost } from './ProfileTransportHost.main.js';
-import type { TransportSettings } from './ProfileTransportProcess.main.js';
-import type { JsonValue } from './SPPDispatcher.main.js';
-import { HistoryReader } from './historyReader.main.js';
+} from '../ts/util/rinqProfileSelection.node.ts';
+import { isStaging } from '../ts/util/version.std.ts';
+import { decryptHistoryKey } from './HistoryKey.main.ts';
+import { PluginAccount } from './PluginAccount.main.ts';
+import { PluginAuditLog } from './PluginAuditLog.main.ts';
+import { PluginConsentStore } from './PluginConsentStore.node.ts';
+import { PluginDialogs } from './PluginDialogs.main.ts';
+import { findPluginDirectories } from './PluginDiscovery.main.ts';
+import { PluginLifecycle } from './PluginLifecycle.main.ts';
+import { PluginRegistry } from './PluginRegistry.node.ts';
+import { ProfileTransportHost } from './ProfileTransportHost.main.ts';
+import type { TransportSettings } from './ProfileTransportProcess.main.ts';
+import type { JsonValue } from './SPPDispatcher.main.ts';
+import { HistoryReader } from './historyReader.main.ts';
 import {
   readIsolatedBackup,
   writeIsolatedBackup,
-} from './IsolatedBackup.main.js';
-import { createBackupHandlers } from './pluginBackupHandlers.main.js';
-import { PluginExports } from './pluginExports.main.js';
-import { PluginCalls } from './pluginCallHandlers.main.js';
+} from './IsolatedBackup.main.ts';
+import { createBackupHandlers } from './pluginBackupHandlers.main.ts';
+import { PluginExports } from './pluginExports.main.ts';
+import { PluginCalls } from './pluginCallHandlers.main.ts';
 import {
   createFileHandlers,
   type FileDialogs,
-} from './pluginFileHandlers.main.js';
+} from './pluginFileHandlers.main.ts';
 import {
   createHistoryHandlers,
   findSignalDesktop,
-} from './pluginHistoryHandlers.main.js';
-import { createNetworkHandlers } from './pluginNetworkHandlers.main.js';
-import { createProfileHandlers } from './rinqProfileHandlers.main.js';
+} from './pluginHistoryHandlers.main.ts';
+import { createNetworkHandlers } from './pluginNetworkHandlers.main.ts';
+import { createProfileHandlers } from './rinqProfileHandlers.main.ts';
 import {
   MAX_DRAIN_BUDGET_MS,
   createTransportHandlers,
-} from './rinqTransportHandlers.main.js';
+} from './rinqTransportHandlers.main.ts';
 
 const log = createLogger('setupRinqPluginHost');
 
@@ -134,6 +134,7 @@ function getTransportSettings(): TransportSettings {
   return {
     appPath: app.getAppPath(),
     appVersion,
+    cdn0Url: config.get<string>('cdn.0'),
     certificateAuthority: config.get<string>('certificateAuthority'),
     environment: getEnvironment(),
     isIpv6Disabled: process.argv.includes('--disable-ipv6'),

@@ -27,9 +27,9 @@
 
 import type { MessagePortMain } from 'electron';
 
-import { createLogger } from '../ts/logging/log.std.js';
-import type { GrantStore } from './GrantStore.main.js';
-import type { PluginAuditLog } from './PluginAuditLog.main.js';
+import { createLogger } from '../ts/logging/log.std.ts';
+import type { GrantStore } from './GrantStore.main.ts';
+import type { PluginAuditLog } from './PluginAuditLog.main.ts';
 
 const log = createLogger('SPPDispatcher');
 
@@ -105,23 +105,23 @@ function isResponse(m: unknown): m is RpcResponse {
   return (
     !!m &&
     typeof m === 'object' &&
-    'id' in (m as object) &&
-    ('result' in (m as object) || 'error' in (m as object)) &&
-    !('method' in (m as object))
+    'id' in m &&
+    ('result' in m || 'error' in m) &&
+    !('method' in m)
   );
 }
 
 export class SPPDispatcher {
-  #pluginId: string;
-  #port: MessagePortMain;
-  #grants: GrantStore;
-  #audit: PluginAuditLog;
-  #signalHandlers: SignalHandlerMap;
-  #isolationMode: string;
-  #onUiUpdated: () => void;
+  readonly #pluginId: string;
+  readonly #port: MessagePortMain;
+  readonly #grants: GrantStore;
+  readonly #audit: PluginAuditLog;
+  readonly #signalHandlers: SignalHandlerMap;
+  readonly #isolationMode: string;
+  readonly #onUiUpdated: () => void;
   #nextHostRequestId = 1;
-  #refusedWithoutClick = new Set<string>();
-  #pendingHostRequests = new Map<
+  readonly #refusedWithoutClick = new Set<string>();
+  readonly #pendingHostRequests = new Map<
     number | string,
     {
       resolve: (v: JsonValue) => void;

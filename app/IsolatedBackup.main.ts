@@ -10,19 +10,20 @@ import { once } from 'node:events';
 import { createServer, connect, type AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
+import config from 'config';
 import { app } from 'electron';
 
-import { createLogger } from '../ts/logging/log.std.js';
+import { createLogger } from '../ts/logging/log.std.ts';
 import {
   isolatedBackupMessageSchema,
   type BackupAccount,
   type IsolatedBackupJob,
   type IsolatedBackupMessage,
-} from '../ts/types/IsolatedBackup.std.js';
-import { redactAll } from '../ts/util/privacy.node.js';
-import { getAppPaths } from './PluginHost.main.js';
-import { getIsolatedAppCommand } from './PluginSandbox.node.js';
-import { ERR_INTERNAL, RpcError } from './SPPDispatcher.main.js';
+} from '../ts/types/IsolatedBackup.std.ts';
+import { redactAll } from '../ts/util/privacy.node.ts';
+import { getAppPaths } from './PluginHost.main.ts';
+import { getIsolatedAppCommand } from './PluginSandbox.node.ts';
+import { ERR_INTERNAL, RpcError } from './SPPDispatcher.main.ts';
 
 const log = createLogger('IsolatedBackup');
 
@@ -178,6 +179,7 @@ export async function writeIsolatedBackup(
   const result = await runWithListener(options, port => ({
     type: 'export',
     key,
+    cdn0Url: config.get<string>('cdn.0'),
     port,
     directory: join(directory, BACKUP),
   }));
@@ -195,7 +197,14 @@ export async function readIsolatedBackup(
   const { key, snapshotDir, account } = options;
   await runWithListener(
     options,
-    port => ({ type: 'import', key, port, snapshotDir, account }),
+    port => ({
+      type: 'import',
+      key,
+      cdn0Url: config.get<string>('cdn.0'),
+      port,
+      snapshotDir,
+      account,
+    }),
     // Its files are beside it.
     [dirname(snapshotDir)]
   );

@@ -2,38 +2,50 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { v4 as generateGuid } from 'uuid';
+import { BackupLevel } from '@signalapp/libsignal-client/zkgroup.js';
+import { GroupId } from '@signalapp/types';
 
-import { SendStatus } from '../../messages/MessageSendState.std.js';
-import type { ConversationModel } from '../../models/conversations.preload.js';
-import { GiftBadgeStates } from '../../types/GiftBadgeStates.std.js';
+import { SendStatus } from '../../messages/MessageSendState.std.ts';
+import type { ConversationModel } from '../../models/conversations.preload.ts';
+import { GiftBadgeStates } from '../../types/GiftBadgeStates.std.ts';
 
-import { DataWriter } from '../../sql/Client.preload.js';
-import { getRandomBytes } from '../../Crypto.node.js';
-import * as Bytes from '../../Bytes.std.js';
-import { generateAci } from '../../types/ServiceId.std.js';
-import { ReadStatus } from '../../messages/MessageReadStatus.std.js';
-import { SeenStatus } from '../../MessageSeenStatus.std.js';
-import { ID_V1_LENGTH } from '../../types/groups.std.js';
-import { DurationInSeconds, WEEK } from '../../util/durations/index.std.js';
+import { DataWriter } from '../../sql/Client.dom.ts';
+import { getRandomBytes } from '../../Crypto.node.ts';
+import {
+  deriveGroupID,
+  deriveGroupSecretParams,
+} from '../../util/zkgroup.node.ts';
+import * as Bytes from '../../Bytes.std.ts';
+import { ReadStatus } from '../../messages/MessageReadStatus.std.ts';
+import { SeenStatus } from '../../MessageSeenStatus.std.ts';
+import { ID_V1_LENGTH } from '../../types/groups.std.ts';
+import { DurationInSeconds, WEEK } from '../../util/durations/index.std.ts';
 import {
   setupBasics,
   asymmetricRoundtripHarness,
   symmetricRoundtripHarness,
   OUR_ACI,
-} from './helpers.preload.js';
-import { loadAllAndReinitializeRedux } from '../../services/allLoaders.preload.js';
-import { strictAssert } from '../../util/assert.std.js';
-import type { MessageAttributesType } from '../../model-types.d.ts';
-import { IMAGE_PNG, TEXT_ATTACHMENT } from '../../types/MIME.std.js';
-import { MY_STORY_ID } from '../../types/Stories.std.js';
-import { generateAttachmentKeys } from '../../AttachmentCrypto.node.js';
-import { itemStorage } from '../../textsecure/Storage.preload.js';
-import { BodyRange } from '../../types/BodyRange.std.js';
+} from './helpers.preload.ts';
+import { loadAllAndReinitializeRedux } from '../../services/allLoaders.preload.ts';
+import { strictAssert } from '../../util/assert.std.ts';
+import type { MessageAttributesType } from '../../model-types.std.ts';
+import { IMAGE_PNG, TEXT_ATTACHMENT } from '../../types/MIME.std.ts';
+import { MY_STORY_ID } from '../../types/Stories.std.ts';
+import { generateAttachmentKeys } from '../../AttachmentCrypto.node.ts';
+import { itemStorage } from '../../textsecure/Storage.dom.ts';
+import { BodyRange } from '../../types/BodyRange.std.ts';
+import { generateAci } from '../../test-helpers/serviceIdUtils.std.ts';
+import { Emoji } from '@signalapp/emoji';
+import { FakeEmoji } from '../../test-helpers/fakeEmoji.std.ts';
 
 const CONTACT_A = generateAci();
 const CONTACT_B = generateAci();
 const CONTACT_B_E164 = '+12135550123';
 const GV1_ID = Bytes.toBinary(getRandomBytes(ID_V1_LENGTH));
+const GV2_MASTER_KEY = getRandomBytes(32);
+const GV2_ID = Bytes.toBase64(
+  deriveGroupID(deriveGroupSecretParams(GV2_MASTER_KEY))
+);
 
 const BADGE_RECEIPT =
   'AEpyZxbRBT+T5PQw9Wcx1QE2aFvL7LoLir9V4UF09Kk9qiP4SpIlHdlWHrAICy6F' +
@@ -48,6 +60,7 @@ describe('backup/bubble messages', () => {
   let contactA: ConversationModel;
   let contactB: ConversationModel;
   let gv1: ConversationModel;
+  let gv2: ConversationModel;
 
   beforeEach(async () => {
     await DataWriter._removeAllMessages();
@@ -72,6 +85,17 @@ describe('backup/bubble messages', () => {
       'group',
       {
         groupVersion: 1,
+        active_at: 1,
+      }
+    );
+
+    gv2 = await window.ConversationController.getOrCreateAndWait(
+      GV2_ID,
+      'group',
+      {
+        groupVersion: 2,
+        masterKey: Bytes.toBase64(GV2_MASTER_KEY),
+        name: 'Rock Enthusiasts',
         active_at: 1,
       }
     );
@@ -187,6 +211,105 @@ describe('backup/bubble messages', () => {
     ]);
   });
 
+  it('drops messages with neither text nor attachments', async () => {
+    await asymmetricRoundtripHarness(
+      [
+        {
+          conversationId: contactA.id,
+          id: generateGuid(),
+          type: 'incoming',
+          received_at: 3,
+          received_at_ms: 3,
+          sent_at: 3,
+          timestamp: 3,
+          sourceServiceId: CONTACT_A,
+          readStatus: ReadStatus.Unread,
+          seenStatus: SeenStatus.Unseen,
+          unidentifiedDeliveryReceived: true,
+        },
+      ],
+      []
+    );
+  });
+
+  it('is resilient to ACIs not from known conversations', async () => {
+    const unknownAci = generateAci();
+    await symmetricRoundtripHarness([
+      {
+        conversationId: gv2.id,
+        id: generateGuid(),
+        body: 'body',
+        type: 'incoming',
+        received_at: 3,
+        received_at_ms: 3,
+        sent_at: 3,
+        timestamp: 3,
+        sourceServiceId: unknownAci,
+        readStatus: ReadStatus.Unread,
+        seenStatus: SeenStatus.Unseen,
+        unidentifiedDeliveryReceived: true,
+      },
+    ]);
+  });
+
+  it('drops edited revisions with neither text nor attachments', async () => {
+    const message: MessageAttributesType = {
+      conversationId: contactA.id,
+      id: generateGuid(),
+      type: 'incoming',
+      received_at: 3,
+      received_at_ms: 3,
+      sent_at: 3,
+      timestamp: 3,
+      sourceServiceId: CONTACT_A,
+      body: 'd',
+      readStatus: ReadStatus.Unread,
+      seenStatus: SeenStatus.Unseen,
+      unidentifiedDeliveryReceived: true,
+      editMessageTimestamp: 5,
+      editMessageReceivedAtMs: 5,
+      editHistory: [
+        {
+          body: 'd',
+          timestamp: 5,
+          received_at: 5,
+          received_at_ms: 5,
+          readStatus: ReadStatus.Unread,
+          unidentifiedDeliveryReceived: true,
+        },
+        {
+          timestamp: 4,
+          received_at: 4,
+          received_at_ms: 4,
+          readStatus: ReadStatus.Unread,
+          unidentifiedDeliveryReceived: false,
+        },
+        {
+          body: 'b',
+          timestamp: 3,
+          received_at: 3,
+          received_at_ms: 3,
+          readStatus: ReadStatus.Read,
+          unidentifiedDeliveryReceived: false,
+        },
+      ],
+    };
+    strictAssert(message.editHistory, 'edit history exists');
+    const [currentRevision, , oldestRevision] = message.editHistory;
+    strictAssert(currentRevision, 'current revision exists');
+    strictAssert(oldestRevision, 'oldest revision exists');
+
+    await asymmetricRoundtripHarness(
+      [message],
+      [
+        {
+          ...message,
+          editHistory: [currentRevision, oldestRevision],
+        },
+      ]
+    );
+  });
+
   it('roundtrips unopened gift badge', async () => {
     await symmetricRoundtripHarness([
       {
@@ -275,6 +398,168 @@ describe('backup/bubble messages', () => {
     );
   });
 
+  it('fixes source-missing incoming 1:1 messages', async () => {
+    await asymmetricRoundtripHarness(
+      [
+        {
+          conversationId: contactA.id,
+          id: generateGuid(),
+          type: 'incoming',
+          received_at: 3,
+          received_at_ms: 3,
+          sent_at: 3,
+          readStatus: ReadStatus.Unread,
+          seenStatus: SeenStatus.Unseen,
+          unidentifiedDeliveryReceived: true,
+          timestamp: 3,
+          body: 'hello',
+        },
+      ],
+      [
+        {
+          conversationId: contactA.id,
+          id: generateGuid(),
+          type: 'incoming',
+          received_at: 3,
+          received_at_ms: 3,
+          sent_at: 3,
+          sourceServiceId: CONTACT_A,
+          readStatus: ReadStatus.Unread,
+          seenStatus: SeenStatus.Unseen,
+          unidentifiedDeliveryReceived: true,
+          timestamp: 3,
+          body: 'hello',
+        },
+      ]
+    );
+  });
+
+  it('drops source-missing incoming group messages', async () => {
+    await asymmetricRoundtripHarness(
+      [
+        {
+          conversationId: gv2.id,
+          id: generateGuid(),
+          type: 'incoming',
+          received_at: 3,
+          received_at_ms: 3,
+          sent_at: 3,
+          readStatus: ReadStatus.Unread,
+          seenStatus: SeenStatus.Unseen,
+          unidentifiedDeliveryReceived: true,
+          timestamp: 3,
+          body: 'hello',
+        },
+      ],
+      []
+    );
+  });
+
+  it('drops misattributed incoming 1:1 messages', async () => {
+    await asymmetricRoundtripHarness(
+      [
+        {
+          conversationId: contactA.id,
+          id: generateGuid(),
+          type: 'incoming',
+          received_at: 3,
+          received_at_ms: 3,
+          sent_at: 3,
+          sourceServiceId: CONTACT_B,
+          readStatus: ReadStatus.Unread,
+          seenStatus: SeenStatus.Unseen,
+          unidentifiedDeliveryReceived: true,
+          timestamp: 3,
+          body: 'hello',
+        },
+      ],
+      []
+    );
+  });
+
+  it('updates incoming messages authored by self to outgoing', async () => {
+    const ourConversation = window.ConversationController.get(OUR_ACI);
+    strictAssert(ourConversation, 'our conversation exists');
+
+    await asymmetricRoundtripHarness(
+      [
+        {
+          conversationId: contactA.id,
+          id: generateGuid(),
+          type: 'incoming',
+          received_at: 3,
+          received_at_ms: 3,
+          sent_at: 3,
+          sourceServiceId: OUR_ACI,
+          readStatus: ReadStatus.Unread,
+          seenStatus: SeenStatus.Unseen,
+          unidentifiedDeliveryReceived: true,
+          timestamp: 3,
+          body: 'hello',
+        },
+      ],
+      [
+        {
+          conversationId: contactA.id,
+          id: generateGuid(),
+          type: 'outgoing',
+          received_at: 3,
+          received_at_ms: 3,
+          sent_at: 3,
+          sourceServiceId: OUR_ACI,
+          readStatus: ReadStatus.Read,
+          seenStatus: SeenStatus.Seen,
+          timestamp: 3,
+          body: 'hello',
+          sendStateByConversationId: {
+            [ourConversation.id]: { status: SendStatus.Sent, updatedAt: 3 },
+          },
+        },
+      ]
+    );
+  });
+
+  it('filters out reactions from unknown authors', async () => {
+    const message = {
+      conversationId: contactA.id,
+      id: generateGuid(),
+      type: 'incoming',
+      received_at: 3,
+      received_at_ms: 3,
+      sent_at: 3,
+      sourceServiceId: CONTACT_A,
+      readStatus: ReadStatus.Unread,
+      seenStatus: SeenStatus.Unseen,
+      unidentifiedDeliveryReceived: true,
+      timestamp: 3,
+      reactions: [
+        {
+          emoji: Emoji.assertVariant('1️⃣'),
+          fromId: contactA.id,
+          targetTimestamp: 3,
+          timestamp: 3,
+        },
+        {
+          emoji: Emoji.assertVariant('2️⃣'),
+          fromId: generateGuid(),
+          targetTimestamp: 3,
+          timestamp: 3,
+        },
+        {
+          emoji: Emoji.assertVariant('3️⃣'),
+          fromId: contactB.id,
+          targetTimestamp: 3,
+          timestamp: 3,
+        },
+      ],
+      body: 'hello',
+    } as const;
+    await asymmetricRoundtripHarness(
+      [message],
+      [{ ...message, reactions: [message.reactions[0], message.reactions[2]] }]
+    );
+  });
+
   describe('quotes', () => {
     it('roundtrips gift badge quote', async () => {
       await symmetricRoundtripHarness([
@@ -348,6 +633,107 @@ describe('backup/bubble messages', () => {
           },
         },
       ]);
+    });
+    it('roundtrips quote with groupId', async () => {
+      await symmetricRoundtripHarness([
+        {
+          conversationId: contactA.id,
+          id: generateGuid(),
+          type: 'incoming',
+          received_at: 3,
+          received_at_ms: 3,
+          sent_at: 3,
+          sourceServiceId: CONTACT_A,
+          readStatus: ReadStatus.Unread,
+          seenStatus: SeenStatus.Unseen,
+          unidentifiedDeliveryReceived: true,
+          timestamp: 3,
+          body: '123',
+          quote: {
+            authorAci: OUR_ACI,
+            attachments: [],
+            id: 42,
+            isGiftBadge: false,
+            text: 'quote text',
+            isViewOnce: false,
+            groupId: GroupId.fromString(GV2_ID),
+            referencedMessageNotFound: false,
+          },
+        },
+      ]);
+    });
+    it('roundtrips quote with unknown private reply group', async () => {
+      await symmetricRoundtripHarness([
+        {
+          conversationId: contactA.id,
+          id: generateGuid(),
+          type: 'incoming',
+          received_at: 3,
+          received_at_ms: 3,
+          sent_at: 3,
+          sourceServiceId: CONTACT_A,
+          readStatus: ReadStatus.Unread,
+          seenStatus: SeenStatus.Unseen,
+          unidentifiedDeliveryReceived: true,
+          timestamp: 3,
+          body: '123',
+          quote: {
+            authorAci: OUR_ACI,
+            attachments: [],
+            id: 42,
+            isGiftBadge: false,
+            text: 'quote text',
+            isViewOnce: false,
+            isPrivateReplyGroupUnknown: true,
+            referencedMessageNotFound: false,
+          },
+        },
+      ]);
+    });
+    it('exports private reply quote with deleted group as unknown', async () => {
+      const message = {
+        conversationId: contactA.id,
+        id: generateGuid(),
+        type: 'incoming',
+        received_at: 3,
+        received_at_ms: 3,
+        sent_at: 3,
+        sourceServiceId: CONTACT_A,
+        readStatus: ReadStatus.Unread,
+        seenStatus: SeenStatus.Unseen,
+        unidentifiedDeliveryReceived: true,
+        timestamp: 3,
+        body: '123',
+        quote: {
+          authorAci: OUR_ACI,
+          attachments: [],
+          id: 42,
+          isGiftBadge: false,
+          text: 'quote text',
+          isViewOnce: false,
+          groupId: GroupId.fromString(Bytes.toBase64(getRandomBytes(32))),
+          referencedMessageNotFound: false,
+        },
+      } as const;
+
+      await asymmetricRoundtripHarness(
+        [message],
+        [
+          {
+            ...message,
+            quote: {
+              authorAci: OUR_ACI,
+              attachments: [],
+              id: 42,
+              isGiftBadge: false,
+              text: 'quote text',
+              isViewOnce: false,
+              isPrivateReplyGroupUnknown: true,
+              referencedMessageNotFound: false,
+            },
+          },
+        ]
+      );
     });
     it('roundtrips quote without referenced message found', async () => {
       const message = {
@@ -868,7 +1254,7 @@ describe('backup/bubble messages', () => {
           readStatus: ReadStatus.Read,
           seenStatus: SeenStatus.Seen,
           sendStateByConversationId: {
-            [ourConversation.id]: { status: SendStatus.Read, updatedAt: 3 },
+            [ourConversation.id]: { status: SendStatus.Sent, updatedAt: 3 },
           },
           expirationStartTimestamp: Date.now(),
           expireTimer: DurationInSeconds.fromMillis(WEEK),
@@ -908,7 +1294,7 @@ describe('backup/bubble messages', () => {
             {
               ...message,
               sendStateByConversationId: {
-                [ourConversation.id]: { status: SendStatus.Read, updatedAt: 3 },
+                [ourConversation.id]: { status: SendStatus.Sent, updatedAt: 3 },
               },
             },
           ]
@@ -1063,14 +1449,11 @@ describe('backup/bubble messages', () => {
         unidentifiedDeliveryReceived: true,
         sourceServiceId: CONTACT_A,
         storyReaction: {
-          emoji: '🤷‍♂️',
+          emoji: Emoji.getDefaultVariant(Emoji.assertParent('🤷')),
           targetAuthorAci: OUR_ACI,
           targetTimestamp: 0, // targetTimestamp is not roundtripped
         },
-        storyReplyContext: {
-          authorAci: OUR_ACI,
-          messageId: '',
-        },
+        storyReplyContext: { authorAci: OUR_ACI },
       };
 
       const outgoingReply: MessageAttributesType = {
@@ -1079,16 +1462,13 @@ describe('backup/bubble messages', () => {
         type: 'outgoing',
         sourceServiceId: OUR_ACI,
         storyReaction: {
-          emoji: '🤷‍♂️',
+          emoji: Emoji.getDefaultVariant(Emoji.assertParent('🤷')),
           targetAuthorAci: CONTACT_A,
           targetTimestamp: 0, // targetTimestamp is not roundtripped
         },
-        storyReplyContext: {
-          authorAci: CONTACT_A,
-          messageId: '',
-        },
+        storyReplyContext: { authorAci: CONTACT_A },
         sendStateByConversationId: {
-          [CONTACT_A]: {
+          [contactA.id]: {
             status: SendStatus.Read,
             updatedAt: 3,
           },
@@ -1116,10 +1496,7 @@ describe('backup/bubble messages', () => {
         type: 'incoming',
         unidentifiedDeliveryReceived: true,
         sourceServiceId: CONTACT_A,
-        storyReplyContext: {
-          authorAci: OUR_ACI,
-          messageId: '',
-        },
+        storyReplyContext: { authorAci: OUR_ACI },
       };
 
       const outgoingReply: MessageAttributesType = {
@@ -1127,12 +1504,9 @@ describe('backup/bubble messages', () => {
         id: generateGuid(),
         type: 'outgoing',
         sourceServiceId: OUR_ACI,
-        storyReplyContext: {
-          authorAci: CONTACT_A,
-          messageId: '',
-        },
+        storyReplyContext: { authorAci: CONTACT_A },
         sendStateByConversationId: {
-          [CONTACT_A]: {
+          [contactA.id]: {
             status: SendStatus.Read,
             updatedAt: 3,
           },
@@ -1140,6 +1514,31 @@ describe('backup/bubble messages', () => {
       };
 
       await symmetricRoundtripHarness([incomingReply, outgoingReply]);
+    });
+
+    it('drops direct story text replies with no body', async () => {
+      strictAssert(ourConversation, 'conversation exists');
+
+      await asymmetricRoundtripHarness(
+        [
+          {
+            conversationId: contactA.id,
+            id: generateGuid(),
+            type: 'incoming',
+            body: '',
+            unidentifiedDeliveryReceived: true,
+            sourceServiceId: CONTACT_A,
+            received_at: 3,
+            received_at_ms: 3,
+            sent_at: 3,
+            timestamp: 3,
+            readStatus: ReadStatus.Read,
+            seenStatus: SeenStatus.Seen,
+            storyReplyContext: { authorAci: OUR_ACI },
+          },
+        ],
+        []
+      );
     });
 
     it('does not export group story replies', async () => {
@@ -1162,10 +1561,7 @@ describe('backup/bubble messages', () => {
         type: 'incoming',
         unidentifiedDeliveryReceived: true,
         sourceServiceId: CONTACT_A,
-        storyReplyContext: {
-          authorAci: OUR_ACI,
-          messageId: '',
-        },
+        storyReplyContext: { authorAci: OUR_ACI },
       };
 
       const outgoingReply: MessageAttributesType = {
@@ -1173,10 +1569,7 @@ describe('backup/bubble messages', () => {
         id: generateGuid(),
         type: 'outgoing',
         sourceServiceId: OUR_ACI,
-        storyReplyContext: {
-          authorAci: CONTACT_A,
-          messageId: '',
-        },
+        storyReplyContext: { authorAci: CONTACT_A },
         sendStateByConversationId: {
           [CONTACT_A]: {
             status: SendStatus.Read,
@@ -1209,9 +1602,11 @@ describe('backup/bubble messages', () => {
         },
       ]);
     });
-    it('roundtrips incoming unviewed view-once message', async () => {
-      await symmetricRoundtripHarness([
-        {
+    describe('incoming unviewed view-once message', () => {
+      let message: MessageAttributesType;
+
+      beforeEach(() => {
+        message = {
           conversationId: contactA.id,
           id: generateGuid(),
           type: 'incoming',
@@ -1236,8 +1631,22 @@ describe('backup/bubble messages', () => {
           seenStatus: SeenStatus.Unseen,
           unidentifiedDeliveryReceived: false,
           timestamp: 3,
-        },
-      ]);
+        };
+      });
+
+      it('roundtrips attachment in link & sync backup', async () => {
+        await symmetricRoundtripHarness([message], {
+          backupLevel: BackupLevel.Free,
+          exportType: 'link-and-sync',
+        });
+      });
+
+      it('drops attachment in remote backup', async () => {
+        await asymmetricRoundtripHarness(
+          [message],
+          [{ ...message, attachments: [], isErased: true }]
+        );
+      });
     });
     it('roundtrips outgoing view-once message', async () => {
       await symmetricRoundtripHarness([
@@ -1532,13 +1941,13 @@ describe('backup/bubble messages', () => {
           },
           reactions: [
             {
-              emoji: '👍',
+              emoji: Emoji.getDefaultVariant(FakeEmoji.THUMBS_UP),
               fromId: contactA.id,
               targetTimestamp: 3,
               timestamp: 3,
             },
             {
-              emoji: '❤️',
+              emoji: FakeEmoji.HEART,
               fromId: contactB.id,
               targetTimestamp: 3,
               timestamp: 3,

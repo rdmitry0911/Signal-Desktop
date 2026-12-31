@@ -8,9 +8,9 @@ import {
   PluginNetworkScope,
   type PluginWindowRequest,
   type PluginWindowResult,
-} from '../types/PluginSurface.std.js';
-import { missingCaseError } from '../util/missingCaseError.std.js';
-import { showConfirmationDialog } from '../util/showConfirmationDialog.dom.js';
+} from '../types/PluginSurface.std.ts';
+import { missingCaseError } from '../util/missingCaseError.std.ts';
+import { showConfirmationDialog } from '../util/showConfirmationDialog.dom.tsx';
 
 type PluginNetworkRequest = Extract<PluginWindowRequest, { type: 'network' }>;
 
@@ -41,12 +41,9 @@ export function handlePluginNetworkRequest({
   }
   return new Promise(resolve => {
     showConfirmationDialog({
-      dialogName: 'PluginNetwork.allow',
       title: i18n('icu:PluginNetwork__title', { plugin: pluginName, address }),
       description: texts.join(' '),
       okText: i18n('icu:PluginNetwork__confirm'),
-      noMouseClose: true,
-      onTopOfEverything: true,
       resolve: () => resolve({ ok: true, value: {} }),
       reject: () => resolve({ ok: false, error: 'not allowed' }),
     });

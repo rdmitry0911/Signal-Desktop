@@ -3,7 +3,7 @@
 
 import { assert } from 'chai';
 
-import * as Bytes from '../../Bytes.std.js';
+import * as Bytes from '../../Bytes.std.ts';
 
 describe('Bytes', () => {
   it('converts to base64 and back', () => {
@@ -85,6 +85,46 @@ describe('Bytes', () => {
 
     it('returns true for not empty Uint8Array', () => {
       assert.strictEqual(Bytes.isNotEmpty(new Uint8Array(123)), true);
+    });
+  });
+
+  describe('isExactSizeBuffer', () => {
+    it('returns true for a Uint8Array with its own ArrayBuffer', () => {
+      assert.strictEqual(Bytes.isExactSizeBuffer(new Uint8Array(8)), true);
+    });
+
+    it('returns false for a subarray', () => {
+      const bytes = new Uint8Array(8);
+      assert.strictEqual(Bytes.isExactSizeBuffer(bytes.subarray(0, 4)), false);
+      assert.strictEqual(Bytes.isExactSizeBuffer(bytes.subarray(4)), false);
+    });
+
+    it('returns false for a pooled Buffer', () => {
+      const pooled = Buffer.allocUnsafe(8);
+      assert.isAbove(pooled.buffer.byteLength, pooled.byteLength);
+      assert.strictEqual(Bytes.isExactSizeBuffer(pooled), false);
+    });
+  });
+
+  describe('toExactSizeBuffer', () => {
+    it('returns the same Uint8Array when it has its own ArrayBuffer', () => {
+      const bytes = new Uint8Array([1, 2, 3]);
+      assert.strictEqual(Bytes.toExactSizeBuffer(bytes), bytes);
+    });
+
+    it('copies a subarray into an ArrayBuffer of its own size', () => {
+      const view = new Uint8Array([1, 2, 3, 4, 5]).subarray(1, 4);
+      const result = Bytes.toExactSizeBuffer(view);
+      assert.notStrictEqual(result, view);
+      assert.deepEqual([...result], [2, 3, 4]);
+      assert.strictEqual(result.buffer.byteLength, 3);
+    });
+
+    it('copies a pooled Buffer instead of returning another view', () => {
+      const pooled = Buffer.allocUnsafe(3).fill(7);
+      const result = Bytes.toExactSizeBuffer(pooled);
+      assert.deepEqual([...result], [7, 7, 7]);
+      assert.strictEqual(result.buffer.byteLength, 3);
     });
   });
 });

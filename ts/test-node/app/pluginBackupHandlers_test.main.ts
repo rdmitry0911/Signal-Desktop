@@ -14,10 +14,10 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { PluginAccount } from '../../../app/PluginAccount.main.js';
-import { PluginExports } from '../../../app/pluginExports.main.js';
-import { createBackupHandlers } from '../../../app/pluginBackupHandlers.main.js';
-import { hashContents } from '../../../app/pluginBackupStatement.node.js';
+import { PluginAccount } from '../../../app/PluginAccount.main.ts';
+import { PluginExports } from '../../../app/pluginExports.main.ts';
+import { createBackupHandlers } from '../../../app/pluginBackupHandlers.main.ts';
+import { hashContents } from '../../../app/pluginBackupStatement.node.ts';
 import {
   LinkState,
   type PluginAccountStatus,
@@ -25,7 +25,7 @@ import {
   type PluginWindowRequest,
   type PluginWindowResult,
   type ReportProgress,
-} from '../../types/PluginSurface.std.js';
+} from '../../types/PluginSurface.std.ts';
 
 const ACCOUNT = {
   aci: '5c1f0c1a-5a5e-4c52-9a3f-0b8f0d2f6c11',

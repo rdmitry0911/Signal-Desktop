@@ -18,20 +18,20 @@ import { createInterface } from 'node:readline';
 import { inspect } from 'node:util';
 import { app, BrowserWindow, ipcMain, protocol } from 'electron';
 
-import { Environment, setEnvironment } from '../ts/environment.std.js';
-import { createLogger } from '../ts/logging/log.std.js';
-import { MainSQL } from '../ts/sql/main.main.js';
-import * as Errors from '../ts/types/errors.std.js';
-import { HourCyclePreference } from '../ts/types/I18N.std.js';
+import { Environment, setEnvironment } from '../ts/environment.std.ts';
+import { createLogger } from '../ts/logging/log.std.ts';
+import { MainSQL } from '../ts/sql/main.main.ts';
+import * as Errors from '../ts/types/errors.std.ts';
+import { HourCyclePreference } from '../ts/types/I18N.std.ts';
 import {
   isolatedBackupJobSchema,
   type IsolatedBackupJob,
   type IsolatedBackupMessage,
-} from '../ts/types/IsolatedBackup.std.js';
-import type { RendererConfigType } from '../ts/types/RendererConfig.std.js';
-import OS from '../ts/util/os/osMain.node.js';
-import { initialize as initializeAttachments } from './attachment_channel.main.js';
-import { load as loadLocale } from './locale.node.js';
+} from '../ts/types/IsolatedBackup.std.ts';
+import type { RendererConfigType } from '../ts/types/RendererConfig.std.ts';
+import OS from '../ts/util/os/osMain.node.ts';
+import { initialize as initializeAttachments } from './attachment_channel.main.ts';
+import { load as loadLocale } from './locale.node.ts';
 
 const EXIT_REFUSED = 78;
 const CONNECT_TIMEOUT_MS = 5000;
@@ -88,7 +88,6 @@ function getConfig(): RendererConfigType {
   const none = '';
   return {
     name: app.getName(),
-    availableLocales: ['en'],
     resolvedTranslationsLocale: 'en',
     resolvedTranslationsLocaleDirection: 'ltr',
     hourCyclePreference: HourCyclePreference.UnknownPreference,
@@ -139,7 +138,8 @@ function getConfig(): RendererConfigType {
     stripePublishableKey: none,
     genericServerPublicParams: none,
     backupServerPublicParams: none,
-    directoryConfig: { directoryUrl: none, directoryMRENCLAVE: none },
+    rendererLogFilePath: join(userDataPath, 'logs', 'app.log'),
+    tempPath: app.getPath('temp'),
   };
 }
 
@@ -163,6 +163,7 @@ function handleSql(channel: string, call: (...args: Array<never>) => unknown) {
 /** Everything that the window asks for while it loads. */
 function provide(sql: MainSQL): void {
   const locale = loadLocale({
+    rootDir: app.getAppPath(),
     hourCyclePreference: HourCyclePreference.UnknownPreference,
     isPackaged: app.isPackaged,
     localeDirectionTestingOverride: null,
@@ -173,7 +174,6 @@ function provide(sql: MainSQL): void {
   const values: Record<string, unknown> = {
     'get-config': getConfig(),
     'locale-data': locale.messages,
-    'locale-display-names': locale.localeDisplayNames,
     'country-display-names': locale.countryDisplayNames,
     'OS.getClassName': OS.getClassName(),
     'get-user-data-path': app.getPath('userData'),
@@ -223,12 +223,7 @@ function openWindow(job: IsolatedBackupJob): Promise<IsolatedBackupMessage> {
         contextIsolation: true,
         backgroundThrottling: false,
         additionalArguments: ['--isolated-backup'],
-        preload: join(
-          __dirname,
-          app.isPackaged
-            ? '../preload.wrapper.js'
-            : '../ts/windows/main/preload.preload.js'
-        ),
+        preload: join(app.getAppPath(), 'bundles', 'preload', 'wrapper.js'),
       },
     });
     window.webContents.on('preload-error', (_event, _path, error) =>
@@ -266,6 +261,7 @@ async function run(): Promise<void> {
   const sql = new MainSQL();
   await sql.initialize({
     appVersion: app.getVersion(),
+    cdn0Url: job.cdn0Url,
     configDir: app.getPath('userData'),
     key: job.key,
     logger: log,

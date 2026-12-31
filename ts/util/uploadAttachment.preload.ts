@@ -1,43 +1,52 @@
 // Copyright 2023 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createReadStream } from 'node:fs';
+import { LibSignalErrorBase, ErrorCode } from '@signalapp/libsignal-client';
 import type {
   AttachmentType,
-  AttachmentWithHydratedData,
   UploadedAttachmentType,
-} from '../types/Attachment.std.js';
-import * as Bytes from '../Bytes.std.js';
-import { createLogger } from '../logging/log.std.js';
-import { MIMETypeToString, supportsIncrementalMac } from '../types/MIME.std.js';
-import { getRandomBytes } from '../Crypto.node.js';
-import { backupsService } from '../services/backups/index.preload.js';
-import { tusUpload } from './uploads/tusProtocol.node.js';
-import { defaultFileReader } from './uploads/uploads.node.js';
+} from '../types/Attachment.std.ts';
+import * as Bytes from '../Bytes.std.ts';
+import { createLogger } from '../logging/log.std.ts';
 import {
-  type AttachmentUploadFormResponseType,
+  MIMETypeToString,
+  supportsIncrementalMac,
+  isAudio,
+} from '../types/MIME.std.ts';
+import { getRandomBytes } from '../Crypto.node.ts';
+import { backupsService } from '../services/backups/index.preload.ts';
+import { tusUpload } from './uploads/tusProtocol.node.ts';
+import { defaultFileReader } from './uploads/uploads.node.ts';
+import {
+  type AttachmentUploadFormType,
   getAttachmentUploadForm,
   createFetchForAttachmentUpload,
   putEncryptedAttachment,
-} from '../textsecure/WebAPI.preload.js';
+  getConfig,
+} from '../textsecure/WebAPI.preload.ts';
+import { itemStorage } from '../textsecure/Storage.dom.ts';
 import {
   type EncryptedAttachmentV2,
-  encryptAttachmentV2ToDisk,
   safeUnlink,
-  type PlaintextSourceType,
-} from '../AttachmentCrypto.node.js';
-import { missingCaseError } from './missingCaseError.std.js';
-import { uuidToBytes } from './uuidToBytes.std.js';
-import { DAY, HOUR } from './durations/index.std.js';
-import { isImageAttachment, isVideoAttachment } from './Attachment.std.js';
-import { getAbsoluteAttachmentPath } from './migrations.preload.js';
-import { isMoreRecentThan } from './timestamp.std.js';
-import { DataReader } from '../sql/Client.preload.js';
+} from '../AttachmentCrypto.node.ts';
+import { missingCaseError } from './missingCaseError.std.ts';
+import { uuidToBytes } from './uuidToBytes.std.ts';
+import { isValidDuration } from './isValidDuration.std.ts';
+import { DAY, HOUR } from './durations/index.std.ts';
+import { isImageAttachment, isVideoAttachment } from './Attachment.std.ts';
+import { getAbsoluteAttachmentPath } from './migrations.preload.ts';
+import { isMoreRecentThan } from './timestamp.std.ts';
+import { DataReader } from '../sql/Client.dom.ts';
 import {
   isValidAttachmentKey,
   isValidDigest,
   isValidPlaintextHash,
-} from '../types/Crypto.std.js';
-import type { ExistingAttachmentUploadData } from '../sql/Interface.std.js';
+} from '../types/Crypto.std.ts';
+import type { ExistingAttachmentUploadData } from '../sql/Interface.std.ts';
+import { maybeRefreshRemoteConfig } from '../RemoteConfig.std.ts';
+import { strictAssert, assertDev } from './assert.std.ts';
+import { readAttachment } from './readAttachment.dom.ts';
+import { writeAttachment } from './writeAttachment.dom.ts';
 
 const CDNS_SUPPORTING_TUS = new Set([3]);
 const MAX_DURATION_TO_REUSE_ATTACHMENT_CDN_POINTER = 3 * DAY;
@@ -45,58 +54,153 @@ const MAX_DURATION_TO_REUSE_ATTACHMENT_CDN_POINTER = 3 * DAY;
 const log = createLogger('uploadAttachment');
 
 export async function uploadAttachment(
-  attachment: AttachmentWithHydratedData
+  attachment: AttachmentType,
+  { allowFileName = false }: { allowFileName?: boolean } = {}
 ): Promise<UploadedAttachmentType> {
-  let keys: Uint8Array;
-  let cdnKey: string;
-  let cdnNumber: number;
-  let digest: Uint8Array;
-  let plaintextHash: string;
-  let incrementalMac: Uint8Array | undefined;
-  let chunkSize: number | undefined;
-  let uploadTimestamp: number;
+  strictAssert(
+    attachment.transcodingTargetQuality == null,
+    'Attachment needs transcoding'
+  );
 
-  const needIncrementalMac = supportsIncrementalMac(attachment.contentType);
-  const dataForReuse = await getAttachmentUploadDataForReuse(attachment);
+  const existingPointer = await getReusableAttachmentPointer(attachment, {
+    allowFileName,
+  });
+  if (existingPointer) {
+    return existingPointer;
+  }
 
-  if (dataForReuse && isValidPlaintextHash(attachment.plaintextHash)) {
-    log.info('reusing attachment uploaded at', dataForReuse.uploadTimestamp);
+  strictAssert(attachment.path != null, 'Attachment must be present on disk');
+  strictAssert(
+    attachment.localKey != null,
+    'Attachment must be encrypted on disk'
+  );
 
-    ({ cdnKey, cdnNumber, uploadTimestamp } = dataForReuse);
-    keys = Bytes.fromBase64(dataForReuse.key);
+  const keys = getRandomBytes(64);
+  const uploadTimestamp = Date.now();
 
-    digest = Bytes.fromBase64(dataForReuse.digest);
-    plaintextHash = attachment.plaintextHash;
-    incrementalMac =
-      needIncrementalMac && dataForReuse.incrementalMac
-        ? Bytes.fromBase64(dataForReuse.incrementalMac)
-        : undefined;
-    chunkSize =
-      needIncrementalMac && dataForReuse.chunkSize
-        ? dataForReuse.chunkSize
-        : undefined;
-  } else {
-    keys = getRandomBytes(64);
-    uploadTimestamp = Date.now();
-
-    ({
+  const transform = new TransformStream();
+  const [
+    {
       cdnKey,
       cdnNumber,
       encrypted: { digest, plaintextHash, incrementalMac, chunkSize },
-    } = await encryptAndUploadAttachment({
+    },
+  ] = await Promise.all([
+    encryptAndUploadAttachment({
       keys,
-      needIncrementalMac,
-      plaintext: { data: attachment.data },
+      needIncrementalMac: supportsIncrementalMac(attachment.contentType),
+      stream: transform.readable,
+      size: attachment.size,
       uploadType: 'standard',
-    }));
+    }),
+    readAttachment({
+      size: attachment.size,
+      path: attachment.path,
+      localKey: attachment.localKey,
+      sink: transform.writable,
+    }),
+  ]);
+
+  return getAttachmentPointer(
+    attachment,
+    {
+      keys,
+      cdnKey,
+      cdnNumber,
+      digest,
+      plaintextHash,
+      incrementalMac,
+      chunkSize,
+      uploadTimestamp,
+    },
+    { allowFileName }
+  );
+}
+
+export async function getReusableAttachmentPointer(
+  attachment: AttachmentType,
+  { allowFileName = false }: { allowFileName?: boolean } = {}
+): Promise<UploadedAttachmentType | undefined> {
+  const dataForReuse = await getAttachmentUploadDataForReuse(attachment);
+  if (!dataForReuse || !isValidPlaintextHash(attachment.plaintextHash)) {
+    return undefined;
   }
 
-  const { blurHash, caption, clientUuid, flags, height, width } = attachment;
+  log.info('reusing attachment uploaded at', dataForReuse.uploadTimestamp);
 
-  // Strip filename only for renderable visual media to prevent metadata leakage
-  const shouldStripFilename =
-    isImageAttachment(attachment) || isVideoAttachment(attachment);
-  const fileName = shouldStripFilename ? undefined : attachment.fileName;
+  const needIncrementalMac = supportsIncrementalMac(attachment.contentType);
+  return getAttachmentPointer(
+    attachment,
+    {
+      keys: Bytes.fromBase64(dataForReuse.key),
+      cdnKey: dataForReuse.cdnKey,
+      cdnNumber: dataForReuse.cdnNumber,
+      digest: Bytes.fromBase64(dataForReuse.digest),
+      plaintextHash: attachment.plaintextHash,
+      incrementalMac:
+        needIncrementalMac && dataForReuse.incrementalMac
+          ? Bytes.fromBase64(dataForReuse.incrementalMac)
+          : undefined,
+      chunkSize:
+        needIncrementalMac && dataForReuse.chunkSize
+          ? dataForReuse.chunkSize
+          : undefined,
+      uploadTimestamp: dataForReuse.uploadTimestamp,
+    },
+    { allowFileName }
+  );
+}
+
+function getAttachmentPointer(
+  attachment: AttachmentType,
+  {
+    keys,
+    cdnKey,
+    cdnNumber,
+    digest,
+    plaintextHash,
+    incrementalMac,
+    chunkSize,
+    uploadTimestamp,
+  }: {
+    keys: Uint8Array<ArrayBuffer>;
+    cdnKey: string;
+    cdnNumber: number;
+    digest: Uint8Array<ArrayBuffer>;
+    plaintextHash: string;
+    incrementalMac: Uint8Array<ArrayBuffer> | undefined;
+    chunkSize: number | undefined;
+    uploadTimestamp: number;
+  },
+  { allowFileName }: { allowFileName: boolean }
+): UploadedAttachmentType {
+  const {
+    blurHash,
+    caption,
+    clientUuid,
+    flags,
+    height,
+    width,
+    audioWaveform,
+    duration,
+  } = attachment;
+
+  let { fileName } = attachment;
+  if (
+    !allowFileName &&
+    (isImageAttachment(attachment) || isVideoAttachment(attachment))
+  ) {
+    assertDev(
+      fileName == null || fileName === '',
+      'Filename should be stripped from visual attachments'
+    );
+
+    if (fileName != null) {
+      // We continue to strip the filename here just in case there are old draft
+      // attachments without filenames stripped
+      fileName = undefined;
+    }
+  }
 
   return {
     attachmentIdentifier: {
@@ -105,7 +209,7 @@ export async function uploadAttachment(
     cdnNumber,
     clientUuid: clientUuid ? uuidToBytes(clientUuid) : null,
     key: keys,
-    size: attachment.data.byteLength,
+    size: attachment.size,
     digest,
     plaintextHash,
     incrementalMac: incrementalMac ?? null,
@@ -113,12 +217,17 @@ export async function uploadAttachment(
     uploadTimestamp: BigInt(uploadTimestamp),
 
     contentType: MIMETypeToString(attachment.contentType),
-    fileName: fileName ?? null,
+    fileName: fileName || null,
     flags: flags ?? null,
     width: width ?? null,
     height: height ?? null,
-    caption: caption ?? null,
-    blurHash: blurHash ?? null,
+    caption: caption || null,
+    blurHash: blurHash || null,
+    audioWaveform: audioWaveform?.length ? new Uint8Array(audioWaveform) : null,
+    audioDurationSeconds:
+      isAudio(attachment.contentType) && isValidDuration(duration)
+        ? duration
+        : null,
 
     thumbnail: null,
   };
@@ -127,41 +236,46 @@ export async function uploadAttachment(
 export async function encryptAndUploadAttachment({
   keys,
   needIncrementalMac,
-  plaintext,
+  stream,
+  size,
   uploadType,
 }: {
-  keys: Uint8Array;
+  keys: Uint8Array<ArrayBuffer>;
   needIncrementalMac: boolean;
-  plaintext: PlaintextSourceType;
+  stream: ReadableStream<Uint8Array<ArrayBuffer>> | Uint8Array<ArrayBuffer>;
+  size: number;
   uploadType: 'standard' | 'backup';
 }): Promise<{
   cdnKey: string;
   cdnNumber: number;
   encrypted: EncryptedAttachmentV2;
 }> {
-  let uploadForm: AttachmentUploadFormResponseType;
+  let uploadForm: AttachmentUploadFormType;
   let absoluteCiphertextPath: string | undefined;
 
   try {
+    const encrypted = await writeAttachment({
+      size,
+      needIncrementalMac,
+      keys,
+      body: stream,
+    });
+    absoluteCiphertextPath = getAbsoluteAttachmentPath(encrypted.path);
+
     switch (uploadType) {
       case 'standard':
-        uploadForm = await getAttachmentUploadForm();
+        uploadForm = await getAttachmentUploadForm({
+          uploadSize: encrypted.ciphertextSize,
+        });
         break;
       case 'backup':
-        uploadForm = await backupsService.api.getMediaUploadForm();
+        uploadForm = await backupsService.api.getMediaUploadForm(
+          encrypted.ciphertextSize
+        );
         break;
       default:
         throw missingCaseError(uploadType);
     }
-
-    const encrypted = await encryptAttachmentV2ToDisk({
-      getAbsoluteAttachmentPath,
-      keys,
-      needIncrementalMac,
-      plaintext,
-    });
-
-    absoluteCiphertextPath = getAbsoluteAttachmentPath(encrypted.path);
 
     await uploadFile({
       absoluteCiphertextPath,
@@ -170,6 +284,19 @@ export async function encryptAndUploadAttachment({
     });
 
     return { cdnKey: uploadForm.key, cdnNumber: uploadForm.cdn, encrypted };
+  } catch (error) {
+    if (
+      error instanceof LibSignalErrorBase &&
+      error.code === ErrorCode.UploadTooLarge
+    ) {
+      await maybeRefreshRemoteConfig({
+        getConfig,
+        storage: itemStorage,
+        ourVersion: window.getVersion(),
+        showToast: window.reduxActions.toast.showToast,
+      });
+    }
+    throw error;
   } finally {
     if (absoluteCiphertextPath) {
       await safeUnlink(absoluteCiphertextPath);
@@ -181,10 +308,12 @@ export async function uploadFile({
   absoluteCiphertextPath,
   ciphertextFileSize,
   uploadForm,
+  abortSignal,
 }: {
   absoluteCiphertextPath: string;
   ciphertextFileSize: number;
-  uploadForm: AttachmentUploadFormResponseType;
+  uploadForm: AttachmentUploadFormType;
+  abortSignal?: AbortSignal;
 }): Promise<void> {
   if (CDNS_SUPPORTING_TUS.has(uploadForm.cdn)) {
     const fetchFn = createFetchForAttachmentUpload(uploadForm);
@@ -197,12 +326,14 @@ export async function uploadFile({
       fileSize: ciphertextFileSize,
       reader: defaultFileReader,
       fetchFn,
+      signal: abortSignal,
     });
   } else {
     await putEncryptedAttachment(
       (start, end) => createReadStream(absoluteCiphertextPath, { start, end }),
       ciphertextFileSize,
-      uploadForm
+      uploadForm,
+      abortSignal
     );
   }
 }

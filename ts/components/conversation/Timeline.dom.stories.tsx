@@ -1,25 +1,25 @@
 // Copyright 2020 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import * as React from 'react';
+import { useContext, type JSX } from 'react';
 import { v4 as uuid } from 'uuid';
 import { action } from '@storybook/addon-actions';
 import type { Meta } from '@storybook/react';
-import { DurationInSeconds } from '../../util/durations/index.std.js';
-import type { PropsType } from './Timeline.dom.js';
-import { Timeline } from './Timeline.dom.js';
-import type { TimelineItemType } from './TimelineItem.dom.js';
-import { TimelineItem } from './TimelineItem.dom.js';
-import { StorybookThemeContext } from '../../../.storybook/StorybookThemeContext.std.js';
-import { ConversationHero } from './ConversationHero.dom.js';
-import { getDefaultConversation } from '../../test-helpers/getDefaultConversation.std.js';
-import { TypingBubble } from './TypingBubble.dom.js';
-import { ReadStatus } from '../../messages/MessageReadStatus.std.js';
-import type { WidthBreakpoint } from '../_util.std.js';
-import { ThemeType } from '../../types/Util.std.js';
-import { MessageInteractivity, TextDirection } from './Message.dom.js';
-import { PaymentEventKind } from '../../types/Payment.std.js';
-import type { PropsData as TimelineMessageProps } from './TimelineMessage.dom.js';
+import { DurationInSeconds } from '../../util/durations/index.std.ts';
+import type { PropsType } from './Timeline.dom.tsx';
+import { Timeline } from './Timeline.dom.tsx';
+import type { TimelineItemType } from './TimelineItem.dom.tsx';
+import { TimelineItem } from './TimelineItem.dom.tsx';
+import { StorybookThemeContext } from '../../../.storybook/StorybookThemeContext.std.ts';
+import { ConversationHero } from './ConversationHero.dom.tsx';
+import { getDefaultConversation } from '../../test-helpers/getDefaultConversation.std.ts';
+import { TypingBubble } from './TypingBubble.dom.tsx';
+import { ReadStatus } from '../../messages/MessageReadStatus.std.ts';
+import { ThemeType } from '../../types/Util.std.ts';
+import { MessageInteractivity, TextDirection } from './Message.dom.tsx';
+import { PaymentEventKind } from '../../types/Payment.std.ts';
+import type { PropsData as TimelineMessageProps } from './TimelineMessage.dom.tsx';
+import type { RenderItemProps } from '../../state/smart/TimelineItem.preload.tsx';
 
 const { i18n } = window.SignalContext;
 
@@ -47,21 +47,29 @@ function mockMessageTimelineItem(
       canPinMessage: true,
       canReact: true,
       canReply: true,
+      canReplyPrivately: false,
       canRetry: true,
+      canSendPollVote: true,
       conversationId: 'conversation-id',
       conversationTitle: 'Conversation Title',
       conversationType: 'group',
-      conversationColor: 'crimson',
+      bubbleColor: { bubbleColorPreset: 'crimson' },
       direction: 'incoming',
       status: 'sent',
+      stickerRef: undefined,
       text: 'Hello there from the new world!',
       isBlocked: false,
       isMessageRequestAccepted: true,
       isPinned: false,
       isSelected: false,
       isSelectMode: false,
+      isSignalConversation: false,
       isSMS: false,
       isSpoilerExpanded: {},
+      isFavoriteSticker: false,
+      isTargeted: false,
+      isTargetedCounter: null,
+      isTargetedSource: null,
       isVoiceMessagePlayed: false,
       previews: [],
       readStatus: ReadStatus.Read,
@@ -79,11 +87,11 @@ const items: Record<string, TimelineItemType> = {
     author: getDefaultConversation({
       phoneNumber: '(202) 555-2001',
     }),
-    conversationColor: 'forest',
+    bubbleColor: { bubbleColorPreset: 'forest' },
     text: '🔥',
   }),
   'id-2': mockMessageTimelineItem('id-2', {
-    conversationColor: 'forest',
+    bubbleColor: { bubbleColorPreset: 'forest' },
     direction: 'incoming',
     text: 'Hello there from the new world! http://somewhere.com',
   }),
@@ -129,7 +137,6 @@ const items: Record<string, TimelineItemType> = {
         id: '+1202555000',
         title: 'Mr. Fire',
       },
-      isGroup: true,
     },
     timestamp: Date.now(),
   },
@@ -178,7 +185,7 @@ const items: Record<string, TimelineItemType> = {
     timestamp: Date.now(),
   },
   'id-10': mockMessageTimelineItem('id-10', {
-    conversationColor: 'plum',
+    bubbleColor: { bubbleColorPreset: 'plum' },
     direction: 'outgoing',
     text: '🔥',
   }),
@@ -263,7 +270,6 @@ const actions = () => ({
     'acknowledgeGroupMemberNameCollisions'
   ),
   blockGroupLinkRequests: action('blockGroupLinkRequests'),
-  checkForAccount: action('checkForAccount'),
   clearInvitedServiceIdsForNewlyCreatedGroup: action(
     'clearInvitedServiceIdsForNewlyCreatedGroup'
   ),
@@ -282,6 +288,7 @@ const actions = () => ({
   reactToMessage: action('reactToMessage'),
   setMessageToEdit: action('setMessageToEdit'),
   setQuoteByMessageId: action('setQuoteByMessageId'),
+  replyPrivately: action('replyPrivately'),
   copyMessageText: action('copyMessageText'),
   retryDeleteForEveryone: action('retryDeleteForEveryone'),
   retryMessageSend: action('retryMessageSend'),
@@ -295,11 +302,13 @@ const actions = () => ({
   cancelAttachmentDownload: action('cancelAttachmentDownload'),
   kickOffAttachmentDownload: action('kickOffAttachmentDownload'),
   markAttachmentAsCorrupted: action('markAttachmentAsCorrupted'),
+  markStickerAsFavorite: action('markStickerAsFavorite'),
   messageExpanded: action('messageExpanded'),
   showSpoiler: action('showSpoiler'),
   showLightbox: action('showLightbox'),
   showLightboxForViewOnceMedia: action('showLightboxForViewOnceMedia'),
   doubleCheckMissingQuoteReference: action('doubleCheckMissingQuoteReference'),
+  handleClickCtaButton: action('handleClickCtaButton'),
 
   openGiftBadge: action('openGiftBadge'),
   showPinMessageDialog: action('showPinMessageDialog'),
@@ -349,14 +358,10 @@ const actions = () => ({
 });
 
 const renderItem = ({
-  messageId,
+  item,
   containerElementRef,
   containerWidthBreakpoint,
-}: {
-  messageId: string;
-  containerElementRef: React.RefObject<HTMLElement>;
-  containerWidthBreakpoint: WidthBreakpoint;
-}) => (
+}: RenderItemProps) => (
   <TimelineItem
     getPreferredBadge={() => undefined}
     getSharedGroupNames={() => []}
@@ -364,19 +369,22 @@ const renderItem = ({
     isTargeted={false}
     isBlocked={false}
     isGroup={false}
+    isSelectMode={false}
+    isSelected={false}
+    isSignalConversation={false}
     i18n={i18n}
     interactivity={MessageInteractivity.Normal}
-    interactionMode="keyboard"
     isNextItemCallingNotification={false}
     theme={ThemeType.light}
     platform="darwin"
     containerElementRef={containerElementRef}
     containerWidthBreakpoint={containerWidthBreakpoint}
     conversationId=""
-    item={items[messageId]}
+    item={items[item.id]}
     handleDebugMessage={action('handleDebugMessage')}
     renderAudioAttachment={() => <div>*AudioAttachment*</div>}
     renderContact={() => <div>*ContactName*</div>}
+    renderItem={renderItem}
     renderReactionPicker={() => <div />}
     renderUniversalTimerNotification={() => (
       <div>*UniversalTimerNotification*</div>
@@ -385,6 +393,8 @@ const renderItem = ({
     shouldCollapseBelow={false}
     shouldHideMetadata={false}
     shouldRenderDateHeader={false}
+    startConversationWithSharedContact={() => null}
+    targetedMessage={null}
     {...actions()}
   />
 );
@@ -402,7 +412,7 @@ const getPhoneNumber = () => '+1 (808) 555-1234';
 
 const renderHeroRow = () => {
   function Wrapper() {
-    const theme = React.useContext(StorybookThemeContext);
+    const theme = useContext(StorybookThemeContext);
     return (
       <ConversationHero
         about={getAbout()}
@@ -410,8 +420,12 @@ const renderHeroRow = () => {
         avatarUrl={getAvatarPath()}
         badge={undefined}
         conversationType="direct"
-        id={getDefaultConversation().id}
+        hasNickname={false}
+        hasProfileName
         i18n={i18n}
+        id={getDefaultConversation().id}
+        isGroupNameVerified={false}
+        isInSystemContacts={false}
         isMe={false}
         phoneNumber={getPhoneNumber()}
         profileName={getProfileName()}
@@ -448,16 +462,24 @@ const useProps = (overrideProps: Partial<PropsType> = {}): PropsType => ({
   discardMessages: action('discardMessages'),
   getPreferredBadge: () => undefined,
   i18n,
-  theme: React.useContext(StorybookThemeContext),
+  theme: useContext(StorybookThemeContext),
 
   getTimestampForMessage: Date.now,
   haveNewest: overrideProps.haveNewest ?? false,
   haveOldest: overrideProps.haveOldest ?? false,
   isBlocked: false,
   isConversationSelected: true,
+  isGroupTerminated: false,
   isIncomingMessageRequest: overrideProps.isIncomingMessageRequest ?? false,
   isInFullScreenCall: false,
-  items: overrideProps.items ?? Object.keys(items),
+  isSignalConversation: false,
+  items:
+    overrideProps.items ??
+    Object.keys(items).map(id => ({
+      type: 'none' as const,
+      id,
+      messages: undefined,
+    })),
   messageChangeCounter: 0,
   messageLoadingState: null,
   isNearBottom: null,
@@ -480,13 +502,16 @@ const useProps = (overrideProps: Partial<PropsType> = {}): PropsType => ({
   ...actions(),
 });
 
-export function OldestAndNewest(): React.JSX.Element {
-  const props = useProps();
+export function OldestAndNewest(): JSX.Element {
+  const props = useProps({
+    haveOldest: true,
+    haveNewest: true,
+  });
 
   return <Timeline {...props} />;
 }
 
-export function WithActiveMessageRequest(): React.JSX.Element {
+export function WithActiveMessageRequest(): JSX.Element {
   const props = useProps({
     isIncomingMessageRequest: true,
   });
@@ -494,7 +519,7 @@ export function WithActiveMessageRequest(): React.JSX.Element {
   return <Timeline {...props} />;
 }
 
-export function WithoutNewestMessage(): React.JSX.Element {
+export function WithoutNewestMessage(): JSX.Element {
   const props = useProps({
     haveNewest: false,
   });
@@ -502,7 +527,7 @@ export function WithoutNewestMessage(): React.JSX.Element {
   return <Timeline {...props} />;
 }
 
-export function WithoutNewestMessageActiveMessageRequest(): React.JSX.Element {
+export function WithoutNewestMessageActiveMessageRequest(): JSX.Element {
   const props = useProps({
     haveOldest: false,
     isIncomingMessageRequest: true,
@@ -511,7 +536,7 @@ export function WithoutNewestMessageActiveMessageRequest(): React.JSX.Element {
   return <Timeline {...props} />;
 }
 
-export function WithoutOldestMessage(): React.JSX.Element {
+export function WithoutOldestMessage(): JSX.Element {
   const props = useProps({
     haveOldest: false,
     scrollToIndex: -1,
@@ -520,7 +545,7 @@ export function WithoutOldestMessage(): React.JSX.Element {
   return <Timeline {...props} />;
 }
 
-export function EmptyJustHero(): React.JSX.Element {
+export function EmptyJustHero(): JSX.Element {
   const props = useProps({
     items: [],
   });
@@ -528,7 +553,7 @@ export function EmptyJustHero(): React.JSX.Element {
   return <Timeline {...props} />;
 }
 
-export function LastSeen(): React.JSX.Element {
+export function LastSeen(): JSX.Element {
   const props = useProps({
     oldestUnseenIndex: 13,
     totalUnseen: 2,
@@ -537,7 +562,7 @@ export function LastSeen(): React.JSX.Element {
   return <Timeline {...props} />;
 }
 
-export function TargetIndexToTop(): React.JSX.Element {
+export function TargetIndexToTop(): JSX.Element {
   const props = useProps({
     scrollToIndex: 0,
   });
@@ -545,13 +570,7 @@ export function TargetIndexToTop(): React.JSX.Element {
   return <Timeline {...props} />;
 }
 
-export function TypingIndicator(): React.JSX.Element {
-  const props = useProps({ isSomeoneTyping: true });
-
-  return <Timeline {...props} />;
-}
-
-export function WithInvitedContactsForANewlyCreatedGroup(): React.JSX.Element {
+export function WithInvitedContactsForANewlyCreatedGroup(): JSX.Element {
   const props = useProps({
     invitedContactsForNewlyCreatedGroup: [
       getDefaultConversation({

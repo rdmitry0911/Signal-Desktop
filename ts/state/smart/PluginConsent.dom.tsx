@@ -1,22 +1,16 @@
 // Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import React, {
-  memo,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useSelector } from 'react-redux';
 
-import { PluginConsentDialog } from '../../components/PluginConsentDialog.dom.js';
+import { PluginConsentDialog } from '../../components/PluginConsentDialog.dom.tsx';
 import {
   PluginConsentState,
   type PluginPackageInfo,
-} from '../../types/PluginSurface.std.js';
-import { drop } from '../../util/drop.std.js';
-import { getIntl } from '../selectors/user.std.js';
+} from '../../types/PluginSurface.std.ts';
+import { drop } from '../../util/drop.std.ts';
+import { getIntl } from '../selectors/user.std.ts';
 
 type OpenState = 'closed' | 'list' | 'asking';
 

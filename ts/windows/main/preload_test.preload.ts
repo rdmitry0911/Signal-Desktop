@@ -1,28 +1,23 @@
 // Copyright 2021 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-/* eslint-disable no-console */
+import { format } from '@vitest/pretty-format';
+import { globSync } from 'tinyglobby';
 
-import { inspect, parseArgs } from 'node:util';
-import { ipcRenderer as ipc } from 'electron';
-import { sync } from 'fast-glob';
-
-// eslint-disable-next-line import/no-extraneous-dependencies
-import chai, { assert, config as chaiConfig } from 'chai';
-// eslint-disable-next-line import/no-extraneous-dependencies
+import { assert, use as chaiUse, config as chaiConfig } from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-// eslint-disable-next-line import/no-extraneous-dependencies
 import { reporters, type MochaOptions } from 'mocha';
 
-import { initializeMessageCounter } from '../../util/incrementMessageCounter.preload.js';
-import { initializeRedux } from '../../state/initializeRedux.preload.js';
-import * as Stickers from '../../types/Stickers.preload.js';
-import { ThemeType } from '../../types/Util.std.js';
-import { itemStorage } from '../../textsecure/Storage.preload.js';
-import { MessageCache } from '../../services/MessageCache.preload.js';
-import { updateRemoteConfig } from '../../test-helpers/RemoteConfigStub.dom.js';
+import { initializeMessageCounter } from '../../util/incrementMessageCounter.dom.ts';
+import { initializeRedux } from '../../state/initializeRedux.preload.ts';
+import * as Stickers from '../../types/Stickers.preload.ts';
+import { ThemeType } from '../../types/Util.std.ts';
+import { DataReader, DataWriter } from '../../sql/Client.dom.ts';
+import { itemStorage } from '../../textsecure/Storage.dom.ts';
+import { MessageCache } from '../../services/MessageCache.preload.ts';
+import { updateRemoteConfig } from '../../test-helpers/RemoteConfigStub.std.ts';
 
-chai.use(chaiAsPromised);
+chaiUse(chaiAsPromised);
 
 // Show actual objects instead of abbreviated errors
 chaiConfig.truncateThreshold = 0;
@@ -36,8 +31,8 @@ function patchDeepEqual(method: 'deepEqual' | 'deepStrictEqual'): void {
       reporters.base.useColors = false;
       (reporters.base as unknown as { maxDiffSize: number }).maxDiffSize = 0;
       error.message = reporters.base.generateDiff(
-        inspect(error.actual, { depth: Infinity, sorted: true }),
-        inspect(error.expected, { depth: Infinity, sorted: true })
+        format(error.actual),
+        format(error.expected)
       );
       throw error;
     }
@@ -53,46 +48,25 @@ window.assert = assert;
 //   code in `test/test.js`.
 
 const setup: MochaOptions = {};
-let worker = 0;
-let workerCount = 1;
-
-{
-  const { values } = parseArgs({
-    args: ipc.sendSync('ci:test-electron:getArgv'),
-    options: {
-      grep: {
-        type: 'string',
-      },
-      worker: {
-        type: 'string',
-      },
-      'worker-count': {
-        type: 'string',
-      },
-    },
-    strict: false,
-  });
-
-  if (typeof values.grep === 'string') {
-    setup.grep = values.grep;
-  }
-  if (typeof values.worker === 'string') {
-    worker = parseInt(values.worker, 10);
-  }
-  if (typeof values['worker-count'] === 'string') {
-    workerCount = parseInt(values['worker-count'], 10);
-  }
+const testArgs = window.IPC.CI?.getArgs();
+const worker = testArgs?.worker ?? 0;
+const workerCount = testArgs?.workerCount ?? 1;
+if (testArgs?.grep != null) {
+  setup.grep = testArgs.grep;
 }
 
 window.testUtilities = {
   setup,
+  timeout: process.env.TEST_ELECTRON_TIMEOUT
+    ? parseInt(process.env.TEST_ELECTRON_TIMEOUT, 10)
+    : undefined,
 
   onTestEvent(event: unknown) {
-    return ipc.invoke('ci:test-electron:event', event);
+    return window.IPC.CI?.testEvent(event);
   },
 
   debug(info) {
-    return ipc.invoke('ci:test-electron:debug', info);
+    return window.IPC.CI?.debug(info);
   },
 
   async initialize() {
@@ -107,10 +81,21 @@ window.testUtilities = {
       badgesState: { byId: {} },
       callLinks: [],
       callHistory: [],
-      callHistoryUnreadCount: 0,
+      callHistoryUnreadCountsByConversationId: {},
+      account: {
+        defaultBubbleColor: null,
+      },
+      customChatColors: [],
       chatFolders: [],
+      emojis: {
+        recentEmojis: [],
+      },
       gifs: {
         recentGifs: [],
+      },
+      linkedDevices: {
+        workflow: undefined,
+        devices: undefined,
       },
       mainWindowStats: {
         isFullScreen: false,
@@ -128,9 +113,6 @@ window.testUtilities = {
         platform: 'test',
       },
       notificationProfiles: [],
-      recentEmoji: {
-        recents: [],
-      },
       stories: [],
       storyDistributionLists: [],
       donations: {
@@ -145,30 +127,37 @@ window.testUtilities = {
         installedPack: null,
         packs: {},
         recentStickers: [],
+        favoriteStickers: [],
         blessedPacks: {},
+        hiddenPackIds: [],
+        stickerManagerTab: 'all',
       },
       theme: ThemeType.dark,
     });
 
-    await itemStorage.fetch();
+    await itemStorage.fetch({
+      DataReader,
+      DataWriter,
+    });
   },
 
   prepareTests() {
+    // oxlint-disable-next-line no-console
     console.log('Preparing tests...');
-    const files = sync('../../test-{both,electron}/**/*_test.*.js', {
+    const files = globSync('../../test-electron/**/*_test.*.{ts,tsx}', {
       absolute: true,
       cwd: __dirname,
     });
 
-    for (let i = 0; i < files.length; i += 1) {
+    for (const [i, file] of files.entries()) {
       if (i % workerCount === worker) {
         try {
-          // eslint-disable-next-line import/no-dynamic-require, global-require
-          require(files[i]);
+          // oxlint-disable-next-line import/no-dynamic-require, global-require
+          require(file);
         } catch (error) {
           window.testUtilities.onTestEvent({
             type: 'fail',
-            title: ['Failed to load test:', files[i]],
+            title: ['Failed to load test:', file],
             error: error.stack || String(error),
           });
         }

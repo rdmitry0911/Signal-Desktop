@@ -7,15 +7,13 @@
 
 import SQL from '@signalapp/sqlcipher';
 
-import { createLogger } from '../ts/logging/log.std.js';
-import { ERR_INTERNAL, RpcError } from './SPPDispatcher.main.js';
+import { createLogger } from '../ts/logging/log.std.ts';
+import { ERR_INTERNAL, RpcError } from './SPPDispatcher.main.ts';
 
 const log = createLogger('historyDatabase');
 
 /** Of this version. The migrations only load in the threads of the database. */
-export const OUR_SCHEMA_VERSION = 1670;
-/** The newest schema of Signal Desktop that was compared with ours: version 8.39.3. */
-export const MAX_SCHEMA_VERSION = 1910;
+export const OUR_SCHEMA_VERSION = 1910;
 
 /** Who the account is, and what opens and signs its backups. */
 const IDENTITY_ITEMS = [
@@ -30,12 +28,15 @@ const IDENTITY_ITEMS = [
 
 /** Everything else that a backup contains; see BackupExportStream. */
 const CONTENT_ITEMS = [
+  'allowSealedSenderFromAnyone',
+  'androidSpecificSettings',
   'auto-download-attachment-primary',
   'avatarUrl',
   'backupTier',
   'backupsSubscriberId',
   'backupsSubscriberOriginalTransactionId',
   'backupsSubscriberPurchaseToken',
+  'badge-count-muted-conversations',
   'blocked',
   'blocked-groups',
   'blocked-uuids',
@@ -57,21 +58,32 @@ const CONTENT_ITEMS = [
   'hasViewedOnboardingStory',
   'keepMutedChatsArchived',
   'linkPreviews',
+  'notificationProfileSyncDisabled',
+  'notifyForCallsIfMuted',
+  'notifyForMentionsIfMuted',
+  'notifyForRepliesIfMuted',
+  'notifyWhenContactJoins',
+  'optimizeOnDeviceStorage',
   'phoneNumberDiscoverability',
   'phoneNumberSharingMode',
+  'pinReminders',
   'pinnedConversationIds',
   'preferContactAvatars',
   'preferredReactionEmoji',
+  'reaction-notification',
   'read-receipt-setting',
   'restoredBackupFirstAppVersion',
+  'screenLockTimeoutMinutes',
   'sealedSenderIndicators',
   'sent-media-quality',
+  'showUnreadReminders',
   'storyViewReceiptsEnabled',
   'subscriberCurrencyCode',
   'subscriberId',
   'svrPin',
   'typingIndicators',
   'universalExpireTimer',
+  'unreadCountBadgeType',
   'usernameLink',
   'usernameLinkColor',
 ];
@@ -101,7 +113,10 @@ const REMOVED_TABLES = [
 export type HistoryDatabase = Readonly<{
   aci: string;
   accountEntropyPool: string;
-  identityKey: { publicKey: Buffer; privateKey: Buffer };
+  identityKey: {
+    publicKey: Buffer<ArrayBuffer>;
+    privateKey: Buffer<ArrayBuffer>;
+  };
   /** All, also those that a backup of Signal does not take. */
   messages: number;
   stories: number;
@@ -120,58 +135,8 @@ function getItem(db: Database, id: string): unknown {
   return json == null ? undefined : JSON.parse(json).value;
 }
 
-function setItem(db: Database, id: string, value: unknown): void {
-  db.prepare('UPDATE items SET json = $json WHERE id = $id').run({
-    id,
-    json: JSON.stringify({ id, value }),
-  });
-}
-
 const getText = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined;
-
-/** What the newer versions store in another way than this one reads. */
-function convertNewerSchema(db: Database): void {
-  // 1770: { serviceId | e164 | groupId, blockedAt }
-  for (const [id, field] of [
-    ['blocked', 'e164'],
-    ['blocked-uuids', 'serviceId'],
-    ['blocked-groups', 'groupId'],
-  ] as const) {
-    const value = getItem(db, id);
-    if (Array.isArray(value)) {
-      setItem(
-        db,
-        id,
-        value.map(it => (typeof it === 'object' && it ? it[field] : it))
-      );
-    }
-  }
-  // 1790: the opposite
-  db.exec(`
-    UPDATE conversations
-    SET json = json_set(json, '$.dontNotifyForMentionsIfMuted', json('true'))
-    WHERE json ->> '$.notifyForMentionsIfMuted' = 0;
-  `);
-  // 1870: in a column
-  const columns = db
-    .prepare("SELECT name FROM pragma_table_info('conversations')", {
-      pluck: true,
-    })
-    .all<string>();
-  if (columns.includes('bubbleColorPreset')) {
-    db.exec(`
-      UPDATE conversations
-      SET json = json_set(json, '$.conversationColor', bubbleColorPreset)
-      WHERE bubbleColorPreset IS NOT NULL;
-    `);
-  }
-  // 1900: an address, and not only its path
-  const avatarUrl = getText(getItem(db, 'avatarUrl'));
-  if (avatarUrl && URL.canParse(avatarUrl)) {
-    setItem(db, 'avatarUrl', new URL(avatarUrl).pathname.slice(1));
-  }
-}
 
 function removeCredentials(db: Database): void {
   // Nothing of it stays in the free pages either.
@@ -262,11 +227,11 @@ export function prepareHistoryDatabase(
     db.pragma('synchronous = OFF');
     db.pragma('journal_mode = DELETE');
     const version = Number(db.pragma('user_version', { simple: true }));
-    if (version > MAX_SCHEMA_VERSION) {
+    if (version > OUR_SCHEMA_VERSION) {
       throw new RpcError(
         ERR_INTERNAL,
         'Signal Desktop on this computer is newer than this version of Rinq ' +
-          `knows (${version}, up to ${MAX_SCHEMA_VERSION}). Update Rinq, then ` +
+          `knows (${version}, up to ${OUR_SCHEMA_VERSION}). Update Rinq, then ` +
           'try again.'
       );
     }
@@ -274,12 +239,6 @@ export function prepareHistoryDatabase(
     const account = getAccount(db);
     db.transaction(() => {
       removeCredentials(db);
-      if (version > OUR_SCHEMA_VERSION) {
-        // The differences were checked up to the limit above: with these changes, what
-        // this version reads is all there.
-        convertNewerSchema(db);
-        db.pragma(`user_version = ${OUR_SCHEMA_VERSION}`);
-      }
     })();
     return { ...account, ...countMessages(db) };
   } catch (error) {

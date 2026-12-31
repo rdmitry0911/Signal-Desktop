@@ -3,10 +3,10 @@
 
 import { Net } from '@signalapp/libsignal-client';
 
-import { createLogger } from '../logging/log.std.js';
-import { strictAssert } from './assert.std.js';
-import { getUserAgent } from './getUserAgent.node.js';
-import { pemToDer } from './pemToDer.std.js';
+import { createLogger } from '../logging/log.std.ts';
+import { strictAssert } from './assert.std.ts';
+import { getUserAgent } from './getUserAgent.node.ts';
+import { pemToDer } from './pemToDer.std.ts';
 
 const log = createLogger('resolveLibsignalNet');
 
@@ -69,6 +69,7 @@ export function resolveLibsignalNet({
       TESTING_localServer_svr2Port: DISCARD_PORT,
       TESTING_localServer_svrBPort: DISCARD_PORT,
       TESTING_localServer_rootCertificateDer: pemToDer(certificateAuthority),
+      TESTING_localServer_httpVersion: 2,
     });
   }
 

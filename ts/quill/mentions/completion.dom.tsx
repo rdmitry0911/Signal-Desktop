@@ -1,59 +1,97 @@
 // Copyright 2020 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import React from 'react';
 import _ from 'lodash';
 import { Delta } from '@signalapp/quill-cjs';
 import Emitter from '@signalapp/quill-cjs/core/emitter.js';
 import type Quill from '@signalapp/quill-cjs';
-import type { RefObject } from 'react';
-import { Popper } from 'react-popper';
+import { useLayoutEffect, useRef } from 'react';
+import type { RefObject, JSX, ReactNode } from 'react';
+import { Popover } from 'radix-ui';
 import classNames from 'classnames';
-import { createPortal } from 'react-dom';
 
-import { Avatar, AvatarSize } from '../../components/Avatar.dom.js';
-import type { LocalizerType, ThemeType } from '../../types/Util.std.js';
-import type { MemberType, MemberRepository } from '../memberRepository.std.js';
-import type { PreferredBadgeSelectorType } from '../../state/selectors/badges.preload.js';
-import { matchBlotTextPartitions } from '../util.dom.js';
-import type { MentionBlotValue } from '../util.dom.js';
-import { handleOutsideClick } from '../../util/handleOutsideClick.dom.js';
-import { sameWidthModifier } from '../../util/popperUtil.std.js';
-import { UserText } from '../../components/UserText.dom.js';
+import { Avatar, AvatarSize } from '../../components/Avatar.dom.tsx';
+import type { LocalizerType, ThemeType } from '../../types/Util.std.ts';
+import type { MemberType, MemberRepository } from '../memberRepository.std.ts';
+import type { PreferredBadgeSelectorType } from '../../state/selectors/badges.std.ts';
+import {
+  clearActiveCompletionOption,
+  matchBlotTextPartitions,
+  setActiveCompletionOption,
+} from '../util.dom.ts';
+import type { MentionBlotValue } from '../util.dom.ts';
+import { strictAssert } from '../../util/assert.std.ts';
+import { UserText } from '../../components/UserText.dom.tsx';
 
 export type MentionCompletionOptions = {
+  /** Results sit above it at the same width. A getter since Quill clones options before mount */
+  getAnchorElement: () => HTMLElement | null;
   getPreferredBadge: PreferredBadgeSelectorType;
   i18n: LocalizerType;
   memberRepositoryRef: RefObject<MemberRepository>;
-  setMentionPickerElement: (element: React.JSX.Element | null) => void;
+  setMentionPickerElement: (element: JSX.Element | null) => void;
   ourConversationId: string | undefined;
   theme: ThemeType;
 };
 
 const MENTION_REGEX = /(?:^|\W)@([-+\p{L}\p{M}\p{N}]*)$/u;
+type MentionRegexMatch = RegExpMatchArray & { 1: string };
 
+type MentionCompletionOptionProps = Readonly<{
+  id: string;
+  selected: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}>;
+
+function MentionCompletionOption(
+  props: MentionCompletionOptionProps
+): ReactNode {
+  const { selected } = props;
+  const ref = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    if (selected) {
+      ref.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [selected]);
+
+  return (
+    <button
+      ref={ref}
+      type="button"
+      id={props.id}
+      role="option"
+      aria-selected={selected}
+      onClick={props.onClick}
+      className={classNames(
+        'module-composition-input__suggestions__row',
+        'module-composition-input__suggestions__row--mention',
+        selected ? 'module-composition-input__suggestions__row--selected' : null
+      )}
+    >
+      {props.children}
+    </button>
+  );
+}
+
+// oxlint-disable-next-line react/prefer-function-component
 export class MentionCompletion {
   results: ReadonlyArray<MemberType>;
 
   index: number;
 
-  root: HTMLDivElement;
-
   quill: Quill;
 
   options: MentionCompletionOptions;
 
-  suggestionListRef: RefObject<HTMLDivElement>;
-
-  outsideClickDestructor?: () => void;
+  readonly #listId = `mention-completion-${crypto.randomUUID()}`;
 
   constructor(quill: Quill, options: MentionCompletionOptions) {
     this.results = [];
     this.index = 0;
     this.options = options;
-    this.root = document.body.appendChild(document.createElement('div'));
     this.quill = quill;
-    this.suggestionListRef = React.createRef<HTMLDivElement>();
 
     const clearResults = () => {
       if (this.results.length) {
@@ -77,9 +115,11 @@ export class MentionCompletion {
     this.quill.keyboard.addBinding({ key: 39 }, clearResults); // Right Arrow
     this.quill.keyboard.addBinding({ key: 40 }, changeIndex(1)); // Down Arrow
 
-    this.quill.on(
-      Emitter.events.TEXT_CHANGE,
-      _.debounce(this.onTextChange.bind(this), 0)
+    const debouncedOnTextChange = _.debounce(this.onTextChange.bind(this), 0);
+    this.quill.on(Emitter.events.TEXT_CHANGE, debouncedOnTextChange);
+    this.quill.root.addEventListener(
+      'compositionupdate',
+      debouncedOnTextChange
     );
     this.quill.on(
       Emitter.events.SELECTION_CHANGE,
@@ -87,25 +127,15 @@ export class MentionCompletion {
     );
   }
 
-  destroy(): void {
-    this.outsideClickDestructor?.();
-    this.outsideClickDestructor = undefined;
-
-    this.root.remove();
-  }
+  readonly #handleOpenChange = (open: boolean): void => {
+    if (!open) {
+      this.clearResults();
+    }
+  };
 
   changeIndex(by: number): void {
     this.index = (this.index + by + this.results.length) % this.results.length;
     this.render();
-    const suggestionList = this.suggestionListRef.current;
-    if (suggestionList) {
-      const selectedElement = suggestionList.querySelector<HTMLElement>(
-        '[aria-selected="true"]'
-      );
-      if (selectedElement) {
-        selectedElement.scrollIntoViewIfNeeded(false);
-      }
-    }
   }
 
   onSelectionChange(): void {
@@ -126,7 +156,7 @@ export class MentionCompletion {
       );
 
       if (leftTokenTextMatch) {
-        const [, leftTokenText] = leftTokenTextMatch;
+        const [, leftTokenText] = leftTokenTextMatch as MentionRegexMatch;
 
         let results: ReadonlyArray<MemberType> = [];
 
@@ -175,6 +205,9 @@ export class MentionCompletion {
     }
 
     const member = this.results[resultIndex];
+    if (member == null) {
+      return;
+    }
 
     const [blot, index] = this.quill.getLeaf(range.index);
 
@@ -185,7 +218,7 @@ export class MentionCompletion {
     );
 
     if (leftTokenTextMatch) {
-      const [, leftTokenText] = leftTokenTextMatch;
+      const [, leftTokenText] = leftTokenTextMatch as MentionRegexMatch;
 
       this.insertMention(
         member,
@@ -199,9 +232,9 @@ export class MentionCompletion {
   getAttributesForInsert(index: number): Record<string, unknown> {
     const character = index > 0 ? index - 1 : 0;
     const contents = this.quill.getContents(character, 1);
-    return contents.ops.reduce(
-      (acc, op) => ({ acc, ...op.attributes }),
-      {} as Record<string, unknown>
+    return contents.ops.reduce<Record<string, unknown>>(
+      (acc, op) => ({ ...acc, ...op.attributes }),
+      {}
     );
   }
 
@@ -243,8 +276,7 @@ export class MentionCompletion {
   }
 
   onUnmount(): void {
-    this.outsideClickDestructor?.();
-    this.outsideClickDestructor = undefined;
+    clearActiveCompletionOption(this.quill.root, this.#listId);
     this.options.setMentionPickerElement(null);
   }
 
@@ -257,79 +289,68 @@ export class MentionCompletion {
       return;
     }
 
-    const element = createPortal(
-      <Popper placement="top-start" modifiers={[sameWidthModifier]}>
-        {({ ref, style }) => (
-          <div
-            ref={ref}
-            className="module-composition-input__suggestions"
-            style={style}
-            role="listbox"
-            aria-expanded
-            aria-activedescendant={`mention-result--${
-              memberResults.length ? memberResults[memberResultsIndex].name : ''
-            }`}
-            tabIndex={0}
+    const anchor = this.options.getAnchorElement();
+    strictAssert(anchor, 'MentionCompletion: Missing anchor element');
+
+    const element = (
+      <Popover.Root open onOpenChange={this.#handleOpenChange} modal={false}>
+        <Popover.Anchor virtualRef={{ current: anchor }} />
+        <Popover.Portal>
+          <Popover.Content
+            asChild
+            side="top"
+            align="start"
+            // Focus stays in the editor
+            onOpenAutoFocus={event => event.preventDefault()}
+            onCloseAutoFocus={event => event.preventDefault()}
+            onFocusOutside={event => event.preventDefault()}
           >
             <div
-              ref={this.suggestionListRef}
-              className="module-composition-input__suggestions--scroller"
+              id={this.#listId}
+              className="module-composition-input__suggestions"
+              style={{ width: 'var(--radix-popper-anchor-width)' }}
+              role="listbox"
             >
-              {memberResults.map((member, index) => (
-                <button
-                  type="button"
-                  key={member.aci}
-                  id={`mention-result--${member.name}`}
-                  role="option button"
-                  aria-selected={memberResultsIndex === index}
-                  onClick={() => {
-                    this.completeMention(index);
-                  }}
-                  className={classNames(
-                    'module-composition-input__suggestions__row',
-                    'module-composition-input__suggestions__row--mention',
-                    memberResultsIndex === index
-                      ? 'module-composition-input__suggestions__row--selected'
-                      : null
-                  )}
-                >
-                  <Avatar
-                    avatarPlaceholderGradient={member.avatarPlaceholderGradient}
-                    avatarUrl={member.avatarUrl}
-                    badge={getPreferredBadge(member.badges)}
-                    conversationType="direct"
-                    hasAvatar={member.hasAvatar}
-                    i18n={this.options.i18n}
-                    size={AvatarSize.TWENTY_EIGHT}
-                    theme={theme}
-                    title={member.title}
-                  />
-                  <div className="module-composition-input__suggestions__title">
-                    <UserText text={member.title} />
-                  </div>
-                </button>
-              ))}
+              <div className="module-composition-input__suggestions--scroller">
+                {memberResults.map((member, index) => (
+                  <MentionCompletionOption
+                    key={member.aci}
+                    id={`${this.#listId}-${index}`}
+                    selected={memberResultsIndex === index}
+                    onClick={() => {
+                      this.completeMention(index);
+                    }}
+                  >
+                    <Avatar
+                      avatarPlaceholderGradient={
+                        member.avatarPlaceholderGradient
+                      }
+                      avatarUrl={member.avatarUrl}
+                      badge={getPreferredBadge(member.badges)}
+                      conversationType="direct"
+                      hasAvatar={member.hasAvatar}
+                      i18n={this.options.i18n}
+                      size={AvatarSize.TWENTY_EIGHT}
+                      theme={theme}
+                      title={member.title}
+                    />
+                    <div className="module-composition-input__suggestions__title">
+                      <UserText text={member.title} />
+                    </div>
+                  </MentionCompletionOption>
+                ))}
+              </div>
             </div>
-          </div>
-        )}
-      </Popper>,
-      this.root
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
     );
 
-    // Just to make sure that we don't propagate outside clicks until this
-    // is closed.
-    this.outsideClickDestructor?.();
-    this.outsideClickDestructor = handleOutsideClick(
-      () => {
-        this.onUnmount();
-        return true;
-      },
-      {
-        name: 'quill.mentions.completion',
-        containerElements: [this.root],
-      }
+    setActiveCompletionOption(
+      this.quill.root,
+      this.#listId,
+      `${this.#listId}-${memberResultsIndex}`
     );
-
     this.options.setMentionPickerElement(element);
   }
 }

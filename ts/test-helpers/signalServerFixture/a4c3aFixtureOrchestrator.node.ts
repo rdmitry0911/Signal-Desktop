@@ -1,5 +1,6 @@
-// Copyright 2026 Rinq Contributors
+// Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
+// Copyright 2026 Rinq Contributors
 
 /**
  * ANDROID_UI_E2E_001 substrate slices A4c.3a + A4c.3c —
@@ -72,8 +73,8 @@ import {
   runProvisionEnvelopeFlow,
   type LinkDeviceToken,
   type ProvisionEnvelopeFlowResult,
-} from './sendProvisionEnvelope.node.js';
-import { registerPrimaryDevice } from './registerPrimaryDevice.node.js';
+} from './sendProvisionEnvelope.node.ts';
+import { registerPrimaryDevice } from './registerPrimaryDevice.node.ts';
 
 const DEFAULT_FIXTURE_URL = 'http://localhost:8080';
 const DEFAULT_TEST_NUMBER = '+15555550100';
@@ -106,15 +107,13 @@ type ProvisionAsPrimaryResult = Readonly<{
 
 function parseSgnlLinkDeviceUrl(rawUrl: string): {
   uuid: string;
-  pubKeyBytes: Uint8Array;
+  pubKeyBytes: Uint8Array<ArrayBuffer>;
 } {
   // Android's UI dump escapes `&` as `&amp;` inside `text="…"`
   // attributes. Allow callers to pass either form.
   const normalised = rawUrl.replace(/&amp;/g, '&');
   if (!normalised.startsWith('sgnl://linkdevice')) {
-    throw new Error(
-      `not a sgnl://linkdevice URL: ${rawUrl.slice(0, 64)}`
-    );
+    throw new Error(`not a sgnl://linkdevice URL: ${rawUrl.slice(0, 64)}`);
   }
   const queryIndex = normalised.indexOf('?');
   if (queryIndex < 0) {
@@ -144,12 +143,12 @@ function parseSgnlLinkDeviceUrl(rawUrl: string): {
 }
 
 async function runSynthetic(): Promise<SyntheticResult> {
-  const fixtureUrl =
-    process.env.A4C3A_FIXTURE_URL ?? DEFAULT_FIXTURE_URL;
+  const fixtureUrl = process.env.A4C3A_FIXTURE_URL ?? DEFAULT_FIXTURE_URL;
   const number = process.env.A4C3A_NUMBER ?? DEFAULT_TEST_NUMBER;
-  const flow: ProvisionEnvelopeFlowResult = await runProvisionEnvelopeFlow(
-    { fixtureUrl, number }
-  );
+  const flow: ProvisionEnvelopeFlowResult = await runProvisionEnvelopeFlow({
+    fixtureUrl,
+    number,
+  });
   return {
     mode: 'synthetic',
     primaryAci: flow.provisionMessage.aci ?? '',
@@ -172,12 +171,10 @@ function runUrlParse(rawUrl: string): UrlParseResult {
 async function runProvisionAsPrimary(
   targetUrl: string
 ): Promise<ProvisionAsPrimaryResult> {
-  const fixtureUrl =
-    process.env.A4C3A_FIXTURE_URL ?? DEFAULT_FIXTURE_URL;
+  const fixtureUrl = process.env.A4C3A_FIXTURE_URL ?? DEFAULT_FIXTURE_URL;
   const number = process.env.A4C3A_NUMBER ?? DEFAULT_TEST_NUMBER;
 
-  const { uuid: destination, pubKeyBytes } =
-    parseSgnlLinkDeviceUrl(targetUrl);
+  const { uuid: destination, pubKeyBytes } = parseSgnlLinkDeviceUrl(targetUrl);
 
   // Register a primary device against the fixture. This produces
   // the ACI/PNI/identityKeyPair/profileKey state the secondary
@@ -213,12 +210,7 @@ async function runProvisionAsPrimary(
   // address — which on the Android emulator is the donor's
   // `ProvisioningSocket.connect()` from
   // `LinkDeviceHandler.startLinking`.
-  await putProvisionEnvelope(
-    fixtureUrl,
-    primary,
-    destination,
-    envelopeBytes
-  );
+  await putProvisionEnvelope(fixtureUrl, primary, destination, envelopeBytes);
 
   return {
     mode: 'provision-as-primary',
@@ -235,10 +227,7 @@ async function runProvisionAsPrimary(
 async function main(): Promise<void> {
   const targetUrl = process.env.A4C3C_TARGET_URL;
   const parseUrl = process.env.A4C3A_QR_URL;
-  let result:
-    | SyntheticResult
-    | UrlParseResult
-    | ProvisionAsPrimaryResult;
+  let result: SyntheticResult | UrlParseResult | ProvisionAsPrimaryResult;
   if (targetUrl) {
     result = await runProvisionAsPrimary(targetUrl);
   } else if (parseUrl) {
@@ -250,8 +239,10 @@ async function main(): Promise<void> {
   console.log(`a4c3a-result: ${JSON.stringify(result)}`);
 }
 
-main().catch((err) => {
+main().catch(err => {
   // eslint-disable-next-line no-console
-  console.error(`a4c3a-fatal: ${err instanceof Error ? err.stack ?? err.message : String(err)}`);
+  console.error(
+    `a4c3a-fatal: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`
+  );
   process.exit(1);
 });

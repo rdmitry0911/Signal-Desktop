@@ -1,20 +1,27 @@
 // Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { assert } from 'chai';
+import { cwd } from 'node:process';
 
-import type { UnprocessedType, WritableDB } from '../../sql/Interface.std.js';
-import { DataReader, DataWriter, setupTests } from '../../sql/Server.node.js';
-import { generateAci } from '../../types/ServiceId.std.js';
-import { DAY } from '../../util/durations/index.std.js';
-import { createDB } from './helpers.node.js';
+import { assert } from 'chai';
+import {
+  ReceivedTimestampMs,
+  SentTimestampMs,
+  ServerTimestampMs,
+} from '@signalapp/types';
+
+import type { UnprocessedType, WritableDB } from '../../sql/Interface.std.ts';
+import { DataReader, DataWriter, setupTests } from '../../sql/Server.node.ts';
+import { generateAci } from '../../test-helpers/serviceIdUtils.std.ts';
+import { DAY } from '../../util/durations/index.std.ts';
+import { createDB } from './helpers.node.ts';
 
 describe('SQL/unprocessed', () => {
   let db: WritableDB;
 
   beforeEach(() => {
     db = createDB();
-    setupTests(db);
+    setupTests(db, { userDataPath: cwd() });
   });
 
   afterEach(() => {
@@ -31,8 +38,8 @@ describe('SQL/unprocessed', () => {
       unprocessed: [
         {
           id,
-          timestamp: 1000,
-          receivedAtDate: Date.now(),
+          timestamp: SentTimestampMs.fromNumber(1000),
+          receivedAtDate: ReceivedTimestampMs.now(),
           receivedAtCounter: 1,
           attempts: 0,
           type: 1,
@@ -45,7 +52,7 @@ describe('SQL/unprocessed', () => {
           destinationServiceId: generateAci(),
           updatedPni: undefined,
           serverGuid: id,
-          serverTimestamp: 1000,
+          serverTimestamp: ServerTimestampMs.fromNumber(1000),
           urgent: true,
           story: false,
           reportingToken: undefined,
@@ -75,14 +82,19 @@ describe('SQL/unprocessed', () => {
   });
 
   it('keeps an old envelope until it was tried once', () => {
-    save('old', { receivedAtDate: Date.now() - 100 * DAY });
+    save('old', {
+      receivedAtDate: ReceivedTimestampMs.fromNumber(Date.now() - 100 * DAY),
+    });
     assert.deepEqual(DataWriter.getAllUnprocessedIds(db), ['old']);
     DataWriter.getUnprocessedByIdsAndIncrementAttempts(db, ['old']);
     assert.deepEqual(DataWriter.getAllUnprocessedIds(db), []);
   });
 
   it('counts after the last stored envelope, even if a clock was wrong', () => {
-    save('a', { receivedAtCounter: 5000, timestamp: 10 });
+    save('a', {
+      receivedAtCounter: 5000,
+      timestamp: SentTimestampMs.fromNumber(10),
+    });
     assert.strictEqual(DataReader.getMaxMessageCounter(db), 5000);
   });
 });

@@ -18,12 +18,12 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { PluginDialogs } from '../../../app/PluginDialogs.main.js';
-import { PluginNetworkScope } from '../../types/PluginSurface.std.js';
-import { createFileHandlers } from '../../../app/pluginFileHandlers.main.js';
-import { createNetworkHandlers } from '../../../app/pluginNetworkHandlers.main.js';
-import { toCapability } from '../../../app/PluginNetwork.node.js';
-import { ERR_CLICK_REQUIRED } from '../../../app/SPPDispatcher.main.js';
+import { PluginDialogs } from '../../../app/PluginDialogs.main.ts';
+import { PluginNetworkScope } from '../../types/PluginSurface.std.ts';
+import { createFileHandlers } from '../../../app/pluginFileHandlers.main.ts';
+import { createNetworkHandlers } from '../../../app/pluginNetworkHandlers.main.ts';
+import { toCapability } from '../../../app/PluginNetwork.node.ts';
+import { ERR_CLICK_REQUIRED } from '../../../app/SPPDispatcher.main.ts';
 
 const ID = 'dev.example.plugin';
 

@@ -4,39 +4,43 @@
 import PQueue from 'p-queue';
 import lodash from 'lodash';
 
-import { DataWriter } from '../sql/Client.preload.js';
-import type { ContactSyncEvent } from '../textsecure/messageReceiverEvents.std.js';
+import { DataWriter } from '../sql/Client.dom.ts';
+import type { ContactSyncEvent } from '../textsecure/messageReceiverEvents.std.ts';
 import {
   parseContactsV2,
   type ContactDetailsWithAvatar,
-} from '../textsecure/ContactsParser.preload.js';
+} from '../textsecure/ContactsParser.preload.ts';
 import {
   isOnline,
+  onOnline,
   getAttachment,
   getAttachmentFromBackupTier,
-} from '../textsecure/WebAPI.preload.js';
-import * as Errors from '../types/errors.std.js';
-import type { ValidateConversationType } from '../model-types.d.ts';
-import type { ConversationModel } from '../models/conversations.preload.js';
-import { validateConversation } from '../util/validateConversation.dom.js';
+} from '../textsecure/WebAPI.preload.ts';
+import * as Errors from '../types/errors.std.ts';
+import type { ValidateConversationType } from '../model-types.std.ts';
+import type { ConversationModel } from '../models/conversations.preload.ts';
+import { validateConversation } from '../util/validateConversation.dom.ts';
 import {
   maybeDeleteAttachmentFile,
   doesAttachmentExist,
-} from '../util/migrations.preload.js';
+} from '../util/migrations.preload.ts';
 import {
   isDirectConversation,
   isMe,
-} from '../util/whatTypeOfConversation.dom.js';
-import { createLogger } from '../logging/log.std.js';
-import { dropNull } from '../util/dropNull.std.js';
+} from '../util/whatTypeOfConversation.dom.ts';
+import { createLogger } from '../logging/log.std.ts';
+import { dropNull } from '../util/dropNull.std.ts';
 import type { ProcessedAttachment } from '../textsecure/Types.d.ts';
-import { downloadAttachment } from '../textsecure/downloadAttachment.preload.js';
-import type { ReencryptedAttachmentV2 } from '../AttachmentCrypto.node.js';
-import { SECOND } from '../util/durations/index.std.js';
-import { AttachmentVariant } from '../types/Attachment.std.js';
-import { MediaTier } from '../types/AttachmentDownload.std.js';
-import { waitForOnline } from '../util/waitForOnline.dom.js';
-import { itemStorage } from '../textsecure/Storage.preload.js';
+import { downloadAttachment } from '../textsecure/downloadAttachment.preload.ts';
+import type { ReencryptedAttachmentV2 } from '../AttachmentCrypto.node.ts';
+import { SECOND } from '../util/durations/index.std.ts';
+import { AttachmentVariant } from '../types/Attachment.std.ts';
+import { MediaTier } from '../types/AttachmentDownload.std.ts';
+import { waitForOnline } from '../util/waitForOnline.std.ts';
+import { itemStorage } from '../textsecure/Storage.dom.ts';
+import { INITIAL_EXPIRE_TIMER_VERSION } from '../util/expirationTimer.std.ts';
+import { explodePromise } from '../util/explodePromise.std.ts';
+import { runTaskWithTimeout } from '../textsecure/TaskWithTimeout.std.ts';
 
 const { noop } = lodash;
 
@@ -52,6 +56,16 @@ export function setIsInitialContactSync(newValue: boolean): void {
 }
 export function getIsInitialContactSync(): boolean {
   return isInitialSync;
+}
+
+let nextContactSyncComplete = explodePromise<void>();
+
+export function waitForContactSyncComplete(): Promise<void> {
+  return runTaskWithTimeout(
+    () => nextContactSyncComplete.promise,
+    'waitForContactSyncComplete',
+    'short-lived'
+  );
 }
 
 async function updateConversationFromContactSync(
@@ -88,9 +102,9 @@ async function updateConversationFromContactSync(
     await conversation.updateExpirationTimer(details.expireTimer, {
       // Note: because it's our conversationId, this notification will be marked read. But
       //   setting this will make 'isSetByOther' check true.
-      source: window.ConversationController.getOurConversationId(),
+      source: window.ConversationController.getOurConversationIdOrThrow(),
       receivedAt: receivedAtCounter,
-      version: details.expireTimerVersion ?? 1,
+      version: details.expireTimerVersion ?? INITIAL_EXPIRE_TIMER_VERSION,
       fromSync: true,
       isInitialSync,
       reason: `contact sync (sent=${sentAt})`,
@@ -102,8 +116,6 @@ async function updateConversationFromContactSync(
       `${logId}: Expire timer from contact sync is different from our data, but isInitialSync=${isInitialSync} so we won't apply it.`
     );
   }
-
-  window.Whisper.events.emit('incrementProgress');
 }
 
 const queue = new PQueue({ concurrency: 1 });
@@ -160,12 +172,12 @@ async function doContactSync({
     try {
       if (!isOnline()) {
         log.info(`${logId}: We are not online; waiting until we are online`);
-        // eslint-disable-next-line no-await-in-loop
-        await waitForOnline({ server: { isOnline } });
+        // oxlint-disable-next-line no-await-in-loop
+        await waitForOnline({ server: { isOnline, onOnline } });
         log.info(`${logId}: We are back online; starting up again`);
       }
 
-      // eslint-disable-next-line no-await-in-loop
+      // oxlint-disable-next-line no-await-in-loop
       contacts = await downloadAndParseContactAttachment(contactAttachment);
     } catch (error) {
       if (attempts >= ATTEMPT_LIMIT) {
@@ -270,7 +282,8 @@ async function doContactSync({
   await Promise.all(promises);
 
   await itemStorage.put('synced_at', Date.now());
-  window.Whisper.events.emit('contactSync:complete');
+  nextContactSyncComplete.resolve();
+  nextContactSyncComplete = explodePromise<void>();
   if (isInitialSync) {
     isInitialSync = false;
   }

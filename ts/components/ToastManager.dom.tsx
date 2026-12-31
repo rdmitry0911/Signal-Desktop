@@ -1,29 +1,33 @@
 // Copyright 2022 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { JSX } from 'react';
+
+import type { LanguageTag } from '@signalapp/types';
 import classNames from 'classnames';
-import React from 'react';
 import { createPortal } from 'react-dom';
 
-import { SECOND } from '../util/durations/index.std.js';
-import { Toast } from './Toast.dom.js';
-import { WidthBreakpoint } from './_util.std.js';
-import { UsernameMegaphone } from './UsernameMegaphone.dom.js';
-import { assertDev } from '../util/assert.std.js';
-import { missingCaseError } from '../util/missingCaseError.std.js';
-import { ToastType } from '../types/Toast.dom.js';
-import { MegaphoneType } from '../types/Megaphone.std.js';
-import { NavTab, SettingsPage } from '../types/Nav.std.js';
-import { AxoSymbol } from '../axo/AxoSymbol.dom.js';
-import { tw } from '../axo/tw.dom.js';
+import { SECOND, MINUTE } from '../util/durations/index.std.ts';
+import { Toast } from './Toast.dom.tsx';
+import { WidthBreakpoint } from './_util.std.ts';
+import { UsernameMegaphone } from './UsernameMegaphone.dom.tsx';
+import { assertDev } from '../util/assert.std.ts';
+import { missingCaseError } from '../util/missingCaseError.std.ts';
+import { ToastType } from '../types/Toast.std.ts';
+import { MegaphoneType } from '../types/Megaphone.std.ts';
+import { NavTab, SettingsPage } from '../types/Nav.std.ts';
+import { AxoSymbol } from '@signalapp/axo/AxoSymbol';
+import { tw } from '@signalapp/axo/tw';
 
-import type { LocalizerType } from '../types/Util.std.js';
-import type { AnyToast } from '../types/Toast.dom.js';
-import type { AnyActionableMegaphone } from '../types/Megaphone.std.js';
-import type { Location } from '../types/Nav.std.js';
-import { I18n } from './I18n.dom.js';
-import { UserText } from './UserText.dom.js';
-import { RemoteMegaphone } from './RemoteMegaphone.dom.js';
+import type { LocalizerType } from '../types/Util.std.ts';
+import type { AnyToast } from '../types/Toast.std.ts';
+import type { AnyActionableMegaphone } from '../types/Megaphone.std.ts';
+import type { Location } from '../types/Nav.std.ts';
+import { I18n } from './I18n.dom.tsx';
+import { UserText } from './UserText.dom.tsx';
+import { RemoteMegaphone } from './RemoteMegaphone.dom.tsx';
+import { PinReminderMegaphone } from './PinReminderMegaphone.dom.tsx';
+import { MAX_FAVORITE_STICKERS } from '../util/Stickers.std.ts';
 
 export type PropsType = {
   changeLocation: (newLocation: Location) => unknown;
@@ -31,12 +35,14 @@ export type PropsType = {
   hideToast: () => unknown;
   i18n: LocalizerType;
   openFileInFolder: (target: string) => unknown;
+  saveHeapSnapshot: () => unknown;
   OS: string;
   onShowDebugLog: () => unknown;
   onUndoArchive: (
     conversationId: string,
     options?: { wasPinned?: boolean }
   ) => unknown;
+  onUndoHideStickerPack: (packId: string) => void;
   retryCallQualitySurvey: () => unknown;
   setDidResumeDonation: (didResume: boolean) => unknown;
   toast?: AnyToast;
@@ -45,22 +51,26 @@ export type PropsType = {
   containerWidthBreakpoint: WidthBreakpoint | null;
   isCompositionAreaVisible?: boolean;
   isInFullScreenCall: boolean;
+  systemPreferredLanguages: Array<LanguageTag>;
 };
 
 const SHORT_TIMEOUT = 3 * SECOND;
 
-export function renderToast({
+function renderToast({
   changeLocation,
   hideToast,
   i18n,
   openFileInFolder,
+  saveHeapSnapshot,
   onShowDebugLog,
   onUndoArchive,
+  onUndoHideStickerPack,
   retryCallQualitySurvey,
   setDidResumeDonation,
   OS,
   toast,
-}: PropsType): React.JSX.Element | null {
+  systemPreferredLanguages,
+}: PropsType): JSX.Element | null {
   if (toast === undefined) {
     return null;
   }
@@ -164,15 +174,6 @@ export function renderToast({
       </Toast>
     );
   }
-
-  if (toastType === ToastType.CannotAddMemberLabel) {
-    return (
-      <Toast onClose={hideToast}>
-        {i18n('icu:ToastManager__CannotAddMemberLabel')}
-      </Toast>
-    );
-  }
-
   if (toastType === ToastType.CannotEditMessage) {
     return (
       <Toast onClose={hideToast}>
@@ -280,7 +281,7 @@ export function renderToast({
         toastAction={{
           label: i18n('icu:conversationArchivedUndo'),
           onClick: () => {
-            onUndoArchive(String(toast.parameters.conversationId), {
+            onUndoArchive(toast.parameters.conversationId, {
               wasPinned: toast.parameters.wasPinned,
             });
           },
@@ -318,7 +319,11 @@ export function renderToast({
   if (toastType === ToastType.CopiedBackupKey) {
     return (
       <Toast onClose={hideToast} timeout={3 * SECOND}>
-        {i18n('icu:Preferences__local-backups-copied-key')}
+        <div className={tw('flex items-center')}>
+          <AxoSymbol.InlineGlyph symbol="copy" label={null} />
+          &nbsp;&nbsp;
+          {i18n('icu:Preferences__local-backups-copied-recovery-key')}
+        </div>
       </Toast>
     );
   }
@@ -327,6 +332,14 @@ export function renderToast({
     return (
       <Toast onClose={hideToast} timeout={3 * SECOND}>
         {i18n('icu:calling__call-link-copied')}
+      </Toast>
+    );
+  }
+
+  if (toastType === ToastType.CopiedStickerPackLink) {
+    return (
+      <Toast onClose={hideToast} timeout={3 * SECOND}>
+        {i18n('icu:stickers--StickerPreview--LinkCopied')}
       </Toast>
     );
   }
@@ -537,20 +550,6 @@ export function renderToast({
     );
   }
 
-  if (toastType === ToastType.FailedToSendWithEndorsements) {
-    return (
-      <Toast
-        onClose={hideToast}
-        toastAction={{
-          label: i18n('icu:Toast__ActionLabel--SubmitLog'),
-          onClick: onShowDebugLog,
-        }}
-      >
-        {i18n('icu:Toast--FailedToSendWithEndorsements')}
-      </Toast>
-    );
-  }
-
   if (toastType === ToastType.FailedToImportBackup) {
     return (
       <Toast
@@ -600,9 +599,33 @@ export function renderToast({
   if (toastType === ToastType.FileSize) {
     return (
       <Toast onClose={hideToast}>
-        {i18n('icu:fileSizeWarning', {
+        {i18n('icu:fileTooLargeWarning', {
           limit: toast.parameters.limit,
           units: toast.parameters.units,
+        })}
+      </Toast>
+    );
+  }
+  if (toastType === ToastType.VideoFileSize) {
+    return (
+      <Toast onClose={hideToast}>
+        {i18n('icu:videoFileTooLargeWarning', {
+          limit: toast.parameters.limit,
+          units: toast.parameters.units,
+        })}
+      </Toast>
+    );
+  }
+  if (toastType === ToastType.VideoFileDuration) {
+    const maxDuration = new Intl.DurationFormat(systemPreferredLanguages, {
+      style: 'long',
+    }).format({
+      minutes: Math.floor(toast.parameters.maxDuration / (MINUTE / SECOND)),
+    });
+    return (
+      <Toast onClose={hideToast}>
+        {i18n('icu:videoFileTooLongWarning', {
+          maxDuration,
         })}
       </Toast>
     );
@@ -627,7 +650,6 @@ export function renderToast({
     return (
       <Toast
         autoDismissDisabled
-        className="internal-error-toast"
         onClose={hideToast}
         style={{ maxWidth: '500px' }}
         toastAction={{
@@ -653,6 +675,37 @@ export function renderToast({
 
   if (toastType === ToastType.LinkCopied) {
     return <Toast onClose={hideToast}>{i18n('icu:debugLogLinkCopied')}</Toast>;
+  }
+
+  if (toastType === ToastType.LinkedDeviceAdded) {
+    return (
+      <Toast onClose={hideToast}>
+        {i18n('icu:Toast--LinkedDeviceAdded', { name: toast.parameters.name })}
+      </Toast>
+    );
+  }
+  if (toastType === ToastType.LinkedDeviceRemoved) {
+    return (
+      <Toast onClose={hideToast}>
+        {i18n('icu:Toast--LinkedDeviceRemoved', {
+          name: toast.parameters.name,
+        })}
+      </Toast>
+    );
+  }
+  if (toastType === ToastType.LinkedDeviceNameUpdated) {
+    return (
+      <Toast onClose={hideToast}>
+        {i18n('icu:Toast--LinkedDeviceNameUpdated')}
+      </Toast>
+    );
+  }
+  if (toastType === ToastType.LinkedDeviceSyncComplete) {
+    return (
+      <Toast onClose={hideToast}>
+        {i18n('icu:Toast--LinkedDeviceSyncComplete')}
+      </Toast>
+    );
   }
 
   if (toastType === ToastType.LoadingFullLogs) {
@@ -705,6 +758,14 @@ export function renderToast({
     );
   }
 
+  if (toastType === ToastType.OriginalMessageAndGroupNotFound) {
+    return (
+      <Toast onClose={hideToast}>
+        {i18n('icu:Quote__original-message-and-group-not-found')}
+      </Toast>
+    );
+  }
+
   if (toastType === ToastType.OriginalMessageNotFound) {
     return (
       <Toast onClose={hideToast}>{i18n('icu:originalMessageNotFound')}</Toast>
@@ -723,6 +784,14 @@ export function renderToast({
     return <Toast onClose={hideToast}>{i18n('icu:Toast--PollNotFound')}</Toast>;
   }
 
+  if (toastType === ToastType.PrivateReplyNotSupported) {
+    return (
+      <Toast onClose={hideToast}>
+        {i18n('icu:Toast--PrivateReplyNotSupported')}
+      </Toast>
+    );
+  }
+
   if (toastType === ToastType._InternalMainProcessLoggingError) {
     return (
       <Toast
@@ -732,7 +801,7 @@ export function renderToast({
           label: i18n('icu:Toast__ActionLabel--SubmitLog'),
           onClick: onShowDebugLog,
         }}
-        // eslint-disable-next-line better-tailwindcss/no-restricted-classes
+        // oxlint-disable-next-line better-tailwindcss/no-restricted-classes
         className={tw('max-w-[640px]!')}
       >
         <h2>
@@ -748,7 +817,7 @@ export function renderToast({
 
         <pre
           className={tw(
-            'my-2 max-h-48 min-h-24 max-w-[520px] overflow-auto border-1 border-solid p-2'
+            'my-2 max-h-48 min-h-24 max-w-[520px] overflow-auto border border-solid p-2'
           )}
         >
           {toast.parameters.logLines.join('\n')}
@@ -757,9 +826,44 @@ export function renderToast({
     );
   }
 
+  if (toastType === ToastType._InternalHeapSizeWarning) {
+    return (
+      <Toast
+        onClose={hideToast}
+        toastAction={{
+          label: 'Save Heap Snapshot',
+          onClick: () => {
+            saveHeapSnapshot();
+          },
+        }}
+      >
+        [INTERNAL] Detected high memory usage. Please save heap snapshot
+        locally, and submit log.
+      </Toast>
+    );
+  }
+
   if (toastType === ToastType.PinnedConversationsFull) {
     return (
-      <Toast onClose={hideToast}>{i18n('icu:pinnedConversationsFull')}</Toast>
+      <Toast onClose={hideToast}>
+        <I18n
+          i18n={i18n}
+          id="icu:pinnedConversations--max"
+          components={{ maxPinnedConversations: toast.maxPinnedConversations }}
+        />
+      </Toast>
+    );
+  }
+
+  if (toastType === ToastType.PinChangeCompleted) {
+    return (
+      <Toast onClose={hideToast}>{i18n('icu:PinChangeCompletedToast')}</Toast>
+    );
+  }
+
+  if (toastType === ToastType.PinReminderCompleted) {
+    return (
+      <Toast onClose={hideToast}>{i18n('icu:PinReminderCompletedToast')}</Toast>
     );
   }
 
@@ -789,6 +893,30 @@ export function renderToast({
     );
   }
 
+  if (toastType === ToastType.RemoteConfigChanged) {
+    return (
+      <Toast
+        autoDismissDisabled
+        onClose={hideToast}
+        style={{ width: 'max-content', maxWidth: '650px' }}
+      >
+        <div>
+          <strong>
+            <span className={tw('text-warning')}>
+              <AxoSymbol.InlineGlyph symbol="error-triangle" label="Change" />
+            </span>
+            &nbsp;Remote Config changed:
+          </strong>
+        </div>
+        {toast.changes.map(({ name, from, to }) => (
+          <div key={name} className={tw('font-mono type-body-small')}>
+            {name}: {from} → {to}
+          </div>
+        ))}
+      </Toast>
+    );
+  }
+
   if (toastType === ToastType.ReportedSpam) {
     return (
       <Toast onClose={hideToast}>
@@ -805,6 +933,56 @@ export function renderToast({
     );
   }
 
+  if (toastType === ToastType.StickerFavoriteAdded) {
+    return (
+      <Toast onClose={hideToast}>
+        {i18n('icu:stickers--Toast--StickerFavoriteAdded')}
+      </Toast>
+    );
+  }
+
+  if (toastType === ToastType.StickerFavoriteRemoved) {
+    return (
+      <Toast onClose={hideToast}>
+        {i18n('icu:stickers--Toast--StickerFavoriteRemoved')}
+      </Toast>
+    );
+  }
+
+  if (toastType === ToastType.StickerFavoritesHint) {
+    return (
+      <Toast onClose={hideToast}>
+        {i18n('icu:stickers--Toast--StickerFavoritesHint')}
+      </Toast>
+    );
+  }
+
+  if (toastType === ToastType.StickerFavoritesTooMany) {
+    return (
+      <Toast onClose={hideToast}>
+        {i18n('icu:stickers--Toast--StickerFavoritesTooMany', {
+          count: MAX_FAVORITE_STICKERS,
+        })}
+      </Toast>
+    );
+  }
+
+  if (toastType === ToastType.StickerPackHidden) {
+    return (
+      <Toast
+        onClose={hideToast}
+        toastAction={{
+          label: i18n('icu:stickers--Toast--StickerPackHidden--Undo'),
+          onClick: () => {
+            onUndoHideStickerPack(toast.parameters.packId);
+          },
+        }}
+      >
+        {i18n('icu:stickers--Toast--StickerPackHidden')}
+      </Toast>
+    );
+  }
+
   if (toastType === ToastType.StickerPackInstallFailed) {
     return (
       <Toast onClose={hideToast}>
@@ -812,6 +990,7 @@ export function renderToast({
       </Toast>
     );
   }
+
   if (toastType === ToastType.SQLError) {
     return (
       <Toast
@@ -878,7 +1057,7 @@ export function renderToast({
   if (toastType === ToastType.TapToViewExpiredOutgoing) {
     return (
       <Toast onClose={hideToast}>
-        {i18n('icu:Message--tap-to-view--outgoing--expired-toast')}
+        {i18n('icu:Message--tap-to-view--outgoing--expired-toast-2')}
       </Toast>
     );
   }
@@ -986,12 +1165,12 @@ export function renderToast({
   throw missingCaseError(toastType);
 }
 
-export function renderMegaphone({
+function renderMegaphone({
   i18n,
   megaphone,
   containerWidthBreakpoint,
   expandNarrowLeftPane,
-}: PropsType): React.JSX.Element | null {
+}: PropsType): JSX.Element | null {
   if (!megaphone) {
     return null;
   }
@@ -1000,12 +1179,25 @@ export function renderMegaphone({
     return <UsernameMegaphone i18n={i18n} {...megaphone} />;
   }
 
+  const isFullSize = containerWidthBreakpoint !== WidthBreakpoint.Narrow;
+
   if (megaphone.type === MegaphoneType.Remote) {
     return (
       <RemoteMegaphone
         {...megaphone}
         i18n={i18n}
-        isFullSize={containerWidthBreakpoint !== WidthBreakpoint.Narrow}
+        isFullSize={isFullSize}
+        onClickNarrowMegaphone={expandNarrowLeftPane}
+      />
+    );
+  }
+
+  if (megaphone.type === MegaphoneType.PinReminder) {
+    return (
+      <PinReminderMegaphone
+        {...megaphone}
+        i18n={i18n}
+        isFullSize={isFullSize}
         onClickNarrowMegaphone={expandNarrowLeftPane}
       />
     );
@@ -1014,7 +1206,7 @@ export function renderMegaphone({
   throw missingCaseError(megaphone);
 }
 
-export function ToastManager(props: PropsType): React.JSX.Element {
+export function ToastManager(props: PropsType): JSX.Element {
   const {
     centerToast,
     containerWidthBreakpoint,

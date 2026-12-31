@@ -1,35 +1,34 @@
 // Copyright 2025 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import type { MutableRefObject, ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { MutableRefObject, ReactNode, JSX } from 'react';
 import { ListBox, ListBoxItem, useDragAndDrop } from 'react-aria-components';
 import { isEqual, partition } from 'lodash';
 import classNames from 'classnames';
-import type { LocalizerType } from '../../../types/I18N.std.js';
-import { PreferencesContent } from '../../Preferences.dom.js';
-import { SettingsRow } from '../../PreferencesUtil.dom.js';
+import type { LocalizerType } from '../../../types/I18N.std.ts';
+import { PreferencesContent } from '../../Preferences.dom.tsx';
+import { SettingsRow } from '../../PreferencesUtil.dom.tsx';
 import {
   CHAT_FOLDER_PRESETS,
   matchesChatFolderPreset,
   ChatFolderType,
-} from '../../../types/ChatFolder.std.js';
+} from '../../../types/ChatFolder.std.ts';
 import type {
   ChatFolderId,
   ChatFolderParams,
   ChatFolderPreset,
   ChatFolder,
-} from '../../../types/ChatFolder.std.js';
-import { AxoContextMenu } from '../../../axo/AxoContextMenu.dom.js';
-import { DeleteChatFolderDialog } from './DeleteChatFolderDialog.dom.js';
-import { strictAssert } from '../../../util/assert.std.js';
-import { tw } from '../../../axo/tw.dom.js';
-import { UserText } from '../../UserText.dom.js';
-import { I18n } from '../../I18n.dom.js';
-import { NavTab, SettingsPage, type Location } from '../../../types/Nav.std.js';
-import { AxoButton } from '../../../axo/AxoButton.dom.js';
-import type { CurrentChatFolder } from '../../../types/CurrentChatFolders.std.js';
-import { CurrentChatFolders } from '../../../types/CurrentChatFolders.std.js';
+} from '../../../types/ChatFolder.std.ts';
+import { AxoContextMenu } from '@signalapp/axo/AxoContextMenu';
+import { DeleteChatFolderDialog } from './DeleteChatFolderDialog.dom.tsx';
+import { tw } from '@signalapp/axo/tw';
+import { UserText } from '../../UserText.dom.tsx';
+import { I18n } from '../../I18n.dom.tsx';
+import { NavTab, SettingsPage, type Location } from '../../../types/Nav.std.ts';
+import { AxoButton } from '@signalapp/axo/AxoButton';
+import type { CurrentChatFolder } from '../../../types/CurrentChatFolders.std.ts';
+import { CurrentChatFolders } from '../../../types/CurrentChatFolders.std.ts';
 import {
   ItemAvatar,
   ItemBody,
@@ -39,10 +38,9 @@ import {
   ItemContent,
   ItemDescription,
   ItemDragHandle,
-  itemListItemClassName,
   ItemTitle,
-} from './PreferencesChatFolderItems.dom.js';
-import { AxoAlertDialog } from '../../../axo/AxoAlertDialog.dom.js';
+} from './PreferencesChatFolderItems.dom.tsx';
+import { AxoAlertDialog } from '@signalapp/axo/AxoAlertDialog';
 
 function moveChatFolders(
   chatFolders: ReadonlyArray<CurrentChatFolder>,
@@ -95,7 +93,7 @@ export type PreferencesChatFoldersPageProps = Readonly<{
 
 export function PreferencesChatFoldersPage(
   props: PreferencesChatFoldersPageProps
-): React.JSX.Element {
+): JSX.Element {
   const {
     i18n,
     onOpenEditChatFoldersPage,
@@ -127,11 +125,6 @@ export function PreferencesChatFoldersPage(
     setConfirmDeleteChatFolder(null);
   }, []);
 
-  const handleChatFolderDeleteConfirm = useCallback(() => {
-    strictAssert(confirmDeleteChatFolder, 'Missing chat folder to delete');
-    onDeleteChatFolder(confirmDeleteChatFolder.id);
-  }, [confirmDeleteChatFolder, onDeleteChatFolder]);
-
   const handleBack = useCallback(() => {
     changeLocation(
       previousLocation ?? {
@@ -151,6 +144,7 @@ export function PreferencesChatFoldersPage(
     useState(sortedChatFolders);
 
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect react/no-deriving-state-in-effects
     setChatFoldersReordered(sortedChatFolders);
   }, [sortedChatFolders]);
 
@@ -192,9 +186,7 @@ export function PreferencesChatFoldersPage(
       });
     },
     renderDropIndicator: () => {
-      return (
-        <div className={tw('-my-px h-0.5 rounded-full bg-fill-inverted')} />
-      );
+      return <div className={tw('-my-px h-0.5 rounded-full bg-inverted')} />;
     },
   });
 
@@ -324,32 +316,29 @@ export function PreferencesChatFoldersPage(
         title={i18n('icu:Preferences__ChatFoldersPage__Title')}
       />
       <AxoAlertDialog.Root
-        open={confirmDeleteChatFolder != null}
+        open={confirmDeleteChatFolder ?? false}
         onOpenChange={handleChatFolderDeleteCancel}
       >
-        <DeleteChatFolderDialog
-          title={i18n(
-            'icu:Preferences__ChatsPage__DeleteChatFolderDialog__Title'
-          )}
-          description={
-            <I18n
-              i18n={i18n}
-              id="icu:Preferences__ChatsPage__DeleteChatFolderDialog__Description"
-              components={{
-                chatFolderTitle: (
-                  <UserText text={confirmDeleteChatFolder?.name ?? ''} />
-                ),
-              }}
-            />
-          }
-          deleteText={i18n(
-            'icu:Preferences__ChatsPage__DeleteChatFolderDialog__DeleteButton'
-          )}
-          cancelText={i18n(
-            'icu:Preferences__ChatsPage__DeleteChatFolderDialog__CancelButton'
-          )}
-          onConfirm={handleChatFolderDeleteConfirm}
-        />
+        {chatFolder => (
+          <DeleteChatFolderDialog
+            title={i18n(
+              'icu:Preferences__ChatsPage__DeleteChatFolderDialog__Title'
+            )}
+            description={
+              <I18n
+                i18n={i18n}
+                id="icu:Preferences__ChatsPage__DeleteChatFolderDialog__Description"
+                components={{
+                  chatFolderTitle: <UserText text={chatFolder.name} />,
+                }}
+              />
+            }
+            deleteText={i18n(
+              'icu:Preferences__ChatsPage__DeleteChatFolderDialog__DeleteButton'
+            )}
+            onConfirm={() => onDeleteChatFolder(chatFolder.id)}
+          />
+        )}
       </AxoAlertDialog.Root>
     </>
   );
@@ -394,7 +383,7 @@ function ChatFolderPresetItem(props: ChatFolderPresetItemProps) {
         </ItemBody>
         <AxoButton.Root
           size="md"
-          variant="secondary"
+          variant="subtle-secondary"
           onClick={handleCreateChatFolder}
         >
           {i18n(
@@ -411,7 +400,7 @@ function ChatFolderListItem(props: {
   chatFolder: ChatFolder;
   onChatFolderEdit: (chatFolder: ChatFolder) => void;
   onChatFolderDelete: (chatFolder: ChatFolder) => void;
-}): React.JSX.Element {
+}): JSX.Element {
   const { i18n, chatFolder, onChatFolderEdit } = props;
 
   const handleClickChatFolder = useCallback(() => {
@@ -424,7 +413,7 @@ function ChatFolderListItem(props: {
         <ListBoxItem
           id={chatFolder.id}
           data-testid={`ChatFolder--${chatFolder.id}`}
-          className={classNames(itemClassName, itemListItemClassName)}
+          className={itemClassName}
         >
           <ItemContent>
             <ItemAvatar kind="Folder" />
@@ -446,11 +435,7 @@ function ChatFolderListItem(props: {
           data-testid={`ChatFolder--${chatFolder.id}`}
           textValue={props.chatFolder.name}
           onAction={handleClickChatFolder}
-          className={classNames(
-            itemClassName,
-            itemListItemClassName,
-            itemClickableClassName
-          )}
+          className={classNames(itemClassName, itemClickableClassName)}
         >
           <ChatFolderListItemContextMenu
             i18n={i18n}

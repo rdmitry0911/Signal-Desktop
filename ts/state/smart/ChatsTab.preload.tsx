@@ -1,33 +1,34 @@
 // Copyright 2023 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
-import React, { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { useSelector } from 'react-redux';
 
-import { ChatsTab } from '../../components/ChatsTab.dom.js';
-import type { SmartConversationViewProps } from './ConversationView.preload.js';
-import { SmartConversationView } from './ConversationView.preload.js';
-import { SmartMiniPlayer } from './MiniPlayer.preload.js';
-import { SmartLeftPane } from './LeftPane.preload.js';
-import type { NavTabPanelProps } from '../../components/NavTabs.dom.js';
-import { useGlobalModalActions } from '../ducks/globalModals.preload.js';
-import { getIntl } from '../selectors/user.std.js';
-import { TargetedMessageSource } from '../ducks/conversationsEnums.std.js';
-import { useConversationsActions } from '../ducks/conversations.preload.js';
-import { useToastActions } from '../ducks/toast.preload.js';
-import { isStagingServer } from '../../util/isStagingServer.dom.js';
-import { ToastType } from '../../types/Toast.dom.js';
-import { getNavTabsCollapsed } from '../selectors/items.dom.js';
-import { useItemsActions } from '../ducks/items.preload.js';
-import { getHasAnyFailedStorySends } from '../selectors/stories.preload.js';
-import { getHasPendingUpdate } from '../selectors/updates.std.js';
-import { getSelectedConversationId } from '../selectors/nav.std.js';
+import { ChatsTab } from '../../components/ChatsTab.dom.tsx';
+import type { SmartConversationViewProps } from './ConversationView.preload.tsx';
+import { SmartConversationView } from './ConversationView.preload.tsx';
+import { SmartMiniPlayer } from './MiniPlayer.preload.tsx';
+import { SmartLeftPane } from './LeftPane.preload.tsx';
+import type { NavTabPanelProps } from '../../components/NavTabs.dom.tsx';
+import { useGlobalModalActions } from '../ducks/globalModals.preload.ts';
+import { getIntl } from '../selectors/user.std.ts';
+import { TargetedMessageSource } from '../ducks/conversationsEnums.std.ts';
+import { useConversationsActions } from '../ducks/conversations.preload.ts';
+import { useToastActions } from '../ducks/toast.dom.ts';
+import { isStagingServer } from '../../util/isStagingServer.dom.ts';
+import { ToastType } from '../../types/Toast.std.ts';
+import { getNavTabsCollapsed } from '../selectors/items.dom.ts';
+import { useItemsActions } from '../ducks/items.preload.ts';
+import { getHasAnyFailedStorySends } from '../selectors/stories.preload.ts';
+import { getHasPendingUpdate } from '../selectors/updates.std.ts';
+import { getSelectedConversationId } from '../selectors/nav.std.ts';
 import {
-  getOtherTabsUnreadStats,
+  getOtherTabsUnreadCount,
   getTargetedMessage,
   getTargetedMessageSource,
-} from '../selectors/conversations.dom.js';
-import { useChatFolderActions } from '../ducks/chatFolders.preload.js';
-import { useComposerActions } from '../ducks/composer.preload.js';
+} from '../selectors/conversations.dom.ts';
+import { useChatFolderActions } from '../ducks/chatFolders.preload.ts';
+import { useComposerActions } from '../ducks/composer.preload.ts';
+import { onStickerPackInstallFailed } from '../ducks/stickers.preload.ts';
 
 function renderConversationView(props: SmartConversationViewProps) {
   return <SmartConversationView {...props} />;
@@ -46,7 +47,7 @@ export const SmartChatsTab = memo(function SmartChatsTab() {
   const navTabsCollapsed = useSelector(getNavTabsCollapsed);
   const hasFailedStorySends = useSelector(getHasAnyFailedStorySends);
   const hasPendingUpdate = useSelector(getHasPendingUpdate);
-  const otherTabsUnreadStats = useSelector(getOtherTabsUnreadStats);
+  const otherTabsUnreadCount = useSelector(getOtherTabsUnreadCount);
   const selectedConversationId = useSelector(getSelectedConversationId);
   const targetedMessageId = useSelector(getTargetedMessage)?.id;
   const targetedMessageSource = useSelector(getTargetedMessageSource);
@@ -60,22 +61,24 @@ export const SmartChatsTab = memo(function SmartChatsTab() {
     useChatFolderActions();
   const { saveDraftRecordingIfNeeded } = useComposerActions();
 
-  const lastOpenedConversationId = useRef<string | undefined>();
+  const lastOpenedConversationId = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     if (selectedConversationId !== lastOpenedConversationId.current) {
       if (lastOpenedConversationId.current) {
         saveDraftRecordingIfNeeded(lastOpenedConversationId.current);
-        onConversationClosed(
+        void onConversationClosed(
           lastOpenedConversationId.current,
           'ChatsTab opened another chat'
         );
       }
-      updateChatFolderStateOnTargetConversationChanged(selectedConversationId);
+      void updateChatFolderStateOnTargetConversationChanged(
+        selectedConversationId
+      );
 
       lastOpenedConversationId.current = selectedConversationId;
       if (selectedConversationId) {
-        onConversationOpened(
+        void onConversationOpened(
           selectedConversationId,
           targetedMessageId,
           targetedMessageSource
@@ -84,9 +87,9 @@ export const SmartChatsTab = memo(function SmartChatsTab() {
     } else if (
       selectedConversationId &&
       targetedMessageId &&
-      targetedMessageSource !== TargetedMessageSource.Focus
+      targetedMessageSource === TargetedMessageSource.NavigateToMessage
     ) {
-      scrollToMessage(selectedConversationId, targetedMessageId);
+      void scrollToMessage(selectedConversationId, targetedMessageId);
     }
   }, [
     onConversationClosed,
@@ -100,29 +103,16 @@ export const SmartChatsTab = memo(function SmartChatsTab() {
   ]);
 
   useEffect(() => {
-    // Close current opened conversation to reload the group information once linked.
-    function unload() {
-      if (!lastOpenedConversationId.current) {
-        return;
-      }
-      onConversationClosed(
-        lastOpenedConversationId.current,
-        'force unload requested'
-      );
-    }
-
     function packInstallFailed() {
       showToast({ toastType: ToastType.StickerPackInstallFailed });
     }
 
-    window.Whisper.events.on('pack-install-failed', packInstallFailed);
-    window.Whisper.events.on('setupAsNewDevice', unload);
+    const unsubscribe = onStickerPackInstallFailed(packInstallFailed);
 
     return () => {
-      window.Whisper.events.off('pack-install-failed', packInstallFailed);
-      window.Whisper.events.off('setupAsNewDevice', unload);
+      unsubscribe();
     };
-  }, [onConversationClosed, showToast]);
+  }, [showToast]);
 
   useEffect(() => {
     if (!selectedConversationId) {
@@ -132,7 +122,7 @@ export const SmartChatsTab = memo(function SmartChatsTab() {
 
   return (
     <ChatsTab
-      otherTabsUnreadStats={otherTabsUnreadStats}
+      otherTabsUnreadCount={otherTabsUnreadCount}
       i18n={i18n}
       isStaging={isStagingServer()}
       hasFailedStorySends={hasFailedStorySends}

@@ -18,8 +18,8 @@ import { app } from 'electron';
 import { rmSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 
-import { createLogger } from '../ts/logging/log.std.js';
-import * as Errors from '../ts/types/errors.std.js';
+import { createLogger } from '../ts/logging/log.std.ts';
+import * as Errors from '../ts/types/errors.std.ts';
 import {
   PluginSlot,
   parsePluginUi,
@@ -31,19 +31,19 @@ import {
   type PluginRenderResult,
   type PluginSurface,
   type PluginSurfaceRequest,
-} from '../ts/types/PluginSurface.std.js';
-import { spawnPlugin } from './PluginHost.main.js';
-import type { PluginRegistry, RunnablePlugin } from './PluginRegistry.node.js';
-import type { PluginDirectories } from './PluginState.node.js';
-import { GrantStore } from './GrantStore.main.js';
-import { PluginAuditLog } from './PluginAuditLog.main.js';
+} from '../ts/types/PluginSurface.std.ts';
+import { spawnPlugin } from './PluginHost.main.ts';
+import type { PluginRegistry, RunnablePlugin } from './PluginRegistry.node.ts';
+import type { PluginDirectories } from './PluginState.node.ts';
+import { GrantStore } from './GrantStore.main.ts';
+import { PluginAuditLog } from './PluginAuditLog.main.ts';
 import {
   ERR_INTERNAL,
   RpcError,
   SPPDispatcher,
   type JsonValue,
   type SignalHandlerMap,
-} from './SPPDispatcher.main.js';
+} from './SPPDispatcher.main.ts';
 
 const log = createLogger('PluginLifecycle');
 
@@ -118,18 +118,18 @@ function toFailure(error: unknown): PluginFailure {
 }
 
 export class PluginLifecycle {
-  #plugins = new Map<string, RegisteredPlugin>();
+  readonly #plugins = new Map<string, RegisteredPlugin>();
   // Starts and stops of one plugin never overlap.
-  #changes = new Map<string, Promise<void>>();
-  #registry: PluginRegistry;
-  #grants: GrantStore;
-  #audit: PluginAuditLog;
-  #signalHandlers: SignalHandlerMap;
-  #onSurfacesChanged: () => void;
-  #onStarted: (pluginId: string) => void;
-  #onStopped: (pluginId: string) => Promise<void>;
-  #onUserAction: (pluginId: string) => void;
-  #getUnreadCount: () => number;
+  readonly #changes = new Map<string, Promise<void>>();
+  readonly #registry: PluginRegistry;
+  readonly #grants: GrantStore;
+  readonly #audit: PluginAuditLog;
+  readonly #signalHandlers: SignalHandlerMap;
+  readonly #onSurfacesChanged: () => void;
+  readonly #onStarted: (pluginId: string) => void;
+  readonly #onStopped: (pluginId: string) => Promise<void>;
+  readonly #onUserAction: (pluginId: string) => void;
+  readonly #getUnreadCount: () => number;
   #isShuttingDown = false;
 
   constructor(args: {

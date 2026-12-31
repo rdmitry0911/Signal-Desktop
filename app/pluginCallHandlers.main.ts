@@ -7,24 +7,24 @@
 
 import { z } from 'zod';
 
-import { createLogger } from '../ts/logging/log.std.js';
-import * as Errors from '../ts/types/errors.std.js';
-import { isAciString } from '../ts/util/isAciString.std.js';
+import { createLogger } from '../ts/logging/log.std.ts';
+import * as Errors from '../ts/types/errors.std.ts';
+import { isAciString } from '../ts/util/isAciString.std.ts';
 import type {
   PluginCallEvent,
   PluginCallInfo,
   PluginIncomingCall,
   PluginWindowRequest,
   PluginWindowResult,
-} from '../ts/types/PluginSurface.std.js';
-import type { PluginLifecycle } from './PluginLifecycle.main.js';
+} from '../ts/types/PluginSurface.std.ts';
+import type { PluginLifecycle } from './PluginLifecycle.main.ts';
 import {
   ERR_INTERNAL,
   ERR_INVALID_PARAMS,
   RpcError,
   type JsonValue,
   type SignalHandlerMap,
-} from './SPPDispatcher.main.js';
+} from './SPPDispatcher.main.ts';
 
 const log = createLogger('pluginCallHandlers');
 

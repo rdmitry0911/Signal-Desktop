@@ -1,15 +1,18 @@
 // Copyright 2022 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import React, { memo, useMemo, useCallback } from 'react';
+import { memo, useMemo, useCallback } from 'react';
 import { useSelector } from 'react-redux';
-import { ThemeType } from '../../types/Util.std.js';
-import { LinkPreviewSourceType } from '../../types/LinkPreview.std.js';
+import { ThemeType } from '../../types/Util.std.ts';
+import { LinkPreviewSourceType } from '../../types/LinkPreview.std.ts';
+import type { LinkPreviewDraftType } from '../../types/LinkPreview.std.ts';
 import type {
   DraftBodyRanges,
   HydratedBodyRangesType,
-} from '../../types/BodyRange.std.js';
-import { StoryCreator } from '../../components/StoryCreator.dom.js';
+} from '../../types/BodyRange.std.ts';
+import type { StoryDraftAttachmentType } from '../../types/Stories.std.ts';
+import type { StoryDistributionIdString } from '../../types/StoryDistributionId.std.ts';
+import { StoryCreator } from '../../components/StoryCreator.dom.tsx';
 import {
   getCandidateContactsForNewGroup,
   getConversationSelector,
@@ -17,38 +20,57 @@ import {
   getMe,
   getNonGroupStories,
   selectMostRecentActiveStoryTimestampByGroupOrDistributionList,
-} from '../selectors/conversations.dom.js';
-import { getAllSignalConnections } from '../selectors/conversations-extra.preload.js';
-import { getDistributionListsWithMembers } from '../selectors/storyDistributionLists.dom.js';
+} from '../selectors/conversations.dom.ts';
+import { getAllSignalConnections } from '../selectors/conversations-extra.dom.ts';
+import { getDistributionListsWithMembers } from '../selectors/storyDistributionLists.dom.ts';
 import {
   getIntl,
   getPlatform,
   getUserConversationId,
-} from '../selectors/user.std.js';
-import { getAddStoryData } from '../selectors/stories.preload.js';
-import { getLinkPreview } from '../selectors/linkPreviews.std.js';
-import { getPreferredBadgeSelector } from '../selectors/badges.preload.js';
+} from '../selectors/user.std.ts';
+import { getAddStoryData } from '../selectors/stories.preload.ts';
+import { getLinkPreview } from '../selectors/linkPreviews.std.ts';
+import { getPreferredBadgeSelector } from '../selectors/badges.std.ts';
 import {
   getEmojiSkinToneDefault,
   getHasSetMyStoriesPrivacy,
   getTextFormattingEnabled,
-} from '../selectors/items.dom.js';
-import { imageToBlurHash } from '../../util/imageToBlurHash.dom.js';
-import { processAttachment } from '../../util/processAttachment.preload.js';
-import { hydrateRanges } from '../../util/BodyRange.node.js';
-import { useEmojisActions } from '../ducks/emojis.preload.js';
-import { useAudioPlayerActions } from '../ducks/audioPlayer.preload.js';
-import { useComposerActions } from '../ducks/composer.preload.js';
-import { useConversationsActions } from '../ducks/conversations.preload.js';
-import { useGlobalModalActions } from '../ducks/globalModals.preload.js';
-import { useLinkPreviewActions } from '../ducks/linkPreviews.preload.js';
-import { useStoriesActions } from '../ducks/stories.preload.js';
-import { useStoryDistributionListsActions } from '../ducks/storyDistributionLists.preload.js';
+} from '../selectors/items.dom.ts';
+import { imageToBlurHash } from '../../util/imageToBlurHash.dom.ts';
+import { processAttachment } from '../../util/processAttachment.preload.ts';
+import { hydrateRanges } from '../../util/BodyRange.node.ts';
+import { useHydrateDraftLinkPreview } from '../../hooks/useHydrateDraftLinkPreview.std.ts';
+import { useEmojisActions } from '../ducks/emojis.dom.ts';
+import { useAudioPlayerActions } from '../ducks/audioPlayer.preload.ts';
+import { useComposerActions } from '../ducks/composer.preload.ts';
+import { useConversationsActions } from '../ducks/conversations.preload.ts';
+import { useGlobalModalActions } from '../ducks/globalModals.preload.ts';
+import { useLinkPreviewActions } from '../ducks/linkPreviews.preload.ts';
+import { useStoriesActions } from '../ducks/stories.preload.ts';
+import { useStoryDistributionListsActions } from '../ducks/storyDistributionLists.preload.ts';
+import { useStickersActions } from '../ducks/stickers.preload.ts';
 
 export type PropsType = {
   file?: File;
   onClose: () => unknown;
 };
+
+// The draft in redux is the last preview loaded, not necessarily the applied one
+function getAppliedLinkPreview(
+  draftAttachment: StoryDraftAttachmentType,
+  linkPreview: LinkPreviewDraftType | undefined
+): LinkPreviewDraftType | undefined {
+  if (draftAttachment.type !== 'text') {
+    return undefined;
+  }
+  if (linkPreview == null) {
+    return undefined;
+  }
+  if (draftAttachment.attachment.preview?.url !== linkPreview.url) {
+    return undefined;
+  }
+  return linkPreview;
+}
 
 export const SmartStoryCreator = memo(function SmartStoryCreator() {
   const { debouncedMaybeGrabLinkPreview } = useLinkPreviewActions();
@@ -93,13 +115,14 @@ export const SmartStoryCreator = memo(function SmartStoryCreator() {
   if (addStoryData?.type === 'Media') {
     // Note that the source type is ReadonlyDeep<File>, but browser APIs don't
     // support that. Hence the cast.
-    file = addStoryData.file as File;
+    file = addStoryData.file;
   }
 
   const emojiSkinToneDefault = useSelector(getEmojiSkinToneDefault);
   const { onUseEmoji } = useEmojisActions();
   const { pauseVoiceNotePlayer } = useAudioPlayerActions();
   const { onTextTooLong } = useComposerActions();
+  const { markStickerAsFavorite } = useStickersActions();
 
   const isFormattingEnabled = useSelector(getTextFormattingEnabled);
   const platform = useSelector(getPlatform);
@@ -108,6 +131,8 @@ export const SmartStoryCreator = memo(function SmartStoryCreator() {
     return linkPreviewForSource(LinkPreviewSourceType.StoryCreator);
   }, [linkPreviewForSource]);
 
+  const linkPreviewForUI = useHydrateDraftLinkPreview(linkPreview);
+
   const convertDraftBodyRangesIntoHydrated = useCallback(
     (
       bodyRanges: DraftBodyRanges | undefined
@@ -115,6 +140,28 @@ export const SmartStoryCreator = memo(function SmartStoryCreator() {
       return hydrateRanges(bodyRanges, conversationSelector);
     },
     [conversationSelector]
+  );
+
+  const onSend = useCallback(
+    (
+      listIds: Array<StoryDistributionIdString>,
+      conversationIds: Array<string>,
+      draftAttachment: StoryDraftAttachmentType,
+      bodyRanges: DraftBodyRanges | undefined
+    ) => {
+      const appliedLinkPreview = getAppliedLinkPreview(
+        draftAttachment,
+        linkPreview
+      );
+      return sendStoryMessage(
+        listIds,
+        conversationIds,
+        draftAttachment,
+        appliedLinkPreview,
+        bodyRanges
+      );
+    },
+    [linkPreview, sendStoryMessage]
   );
 
   return (
@@ -132,7 +179,7 @@ export const SmartStoryCreator = memo(function SmartStoryCreator() {
       imageToBlurHash={imageToBlurHash}
       isFormattingEnabled={isFormattingEnabled}
       isSending={isSending}
-      linkPreview={linkPreview}
+      linkPreview={linkPreviewForUI}
       me={me}
       mostRecentActiveStoryTimestampByGroupOrDistributionList={
         mostRecentActiveStoryTimestampByGroupOrDistributionList
@@ -141,12 +188,13 @@ export const SmartStoryCreator = memo(function SmartStoryCreator() {
       onDeleteList={deleteDistributionList}
       onDistributionListCreated={createDistributionList}
       onHideMyStoriesFrom={hideMyStoriesFrom}
+      onMarkStickerAsFavorite={markStickerAsFavorite}
       onMediaPlaybackStart={pauseVoiceNotePlayer}
       onSelectEmoji={onUseEmoji}
       onRemoveMembers={removeMembersFromDistributionList}
       onRepliesNReactionsChanged={allowsRepliesChanged}
       onSelectedStoryList={verifyStoryListMembers}
-      onSend={sendStoryMessage}
+      onSend={onSend}
       onTextTooLong={onTextTooLong}
       onViewersUpdated={updateStoryViewers}
       ourConversationId={ourConversationId}

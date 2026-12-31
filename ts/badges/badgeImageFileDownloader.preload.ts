@@ -2,13 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import PQueue from 'p-queue';
-import { DataWriter } from '../sql/Client.preload.js';
-import { createLogger } from '../logging/log.std.js';
-import { MINUTE } from '../util/durations/index.std.js';
-import { missingCaseError } from '../util/missingCaseError.std.js';
-import { waitForOnline } from '../util/waitForOnline.dom.js';
-import { writeNewBadgeImageFileData } from '../util/migrations.preload.js';
-import { getBadgeImageFile, isOnline } from '../textsecure/WebAPI.preload.js';
+import { DataWriter } from '../sql/Client.dom.ts';
+import { createLogger } from '../logging/log.std.ts';
+import { MINUTE } from '../util/durations/index.std.ts';
+import { missingCaseError } from '../util/missingCaseError.std.ts';
+import { waitForOnline } from '../util/waitForOnline.std.ts';
+import { writeNewBadgeImageFileData } from '../util/migrations.preload.ts';
+import {
+  getBadgeImageFile,
+  isOnline,
+  onOnline,
+} from '../textsecure/WebAPI.preload.ts';
 
 const log = createLogger('badgeImageFileDownloader');
 
@@ -20,7 +24,7 @@ enum BadgeDownloaderState {
 
 class BadgeImageFileDownloader {
   #state = BadgeDownloaderState.Idle;
-  #queue = new PQueue({ concurrency: 3 });
+  readonly #queue = new PQueue({ concurrency: 3 });
 
   public async checkForFilesToDownload(): Promise<void> {
     switch (this.#state) {
@@ -90,7 +94,7 @@ function getUrlsToDownload(): Array<string> {
 }
 
 async function downloadBadgeImageFile(url: string): Promise<string> {
-  await waitForOnline({ server: { isOnline }, timeout: 1 * MINUTE });
+  await waitForOnline({ server: { isOnline, onOnline }, timeout: 1 * MINUTE });
 
   const imageFileData = await getBadgeImageFile(url);
   const localPath = await writeNewBadgeImageFileData(imageFileData);

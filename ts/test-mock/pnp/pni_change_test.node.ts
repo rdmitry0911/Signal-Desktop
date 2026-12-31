@@ -6,17 +6,19 @@ import { assert } from 'chai';
 import { ServiceIdKind, StorageState, Proto } from '@signalapp/mock-server';
 import type { PrimaryDevice } from '@signalapp/mock-server';
 import createDebug from 'debug';
+import { expect } from 'playwright/test';
 
-import * as durations from '../../util/durations/index.std.js';
-import { generatePni } from '../../types/ServiceId.std.js';
-import { toPniObject } from '../../util/ServiceId.node.js';
-import { Bootstrap } from '../bootstrap.node.js';
-import type { App } from '../bootstrap.node.js';
+import * as durations from '../../util/durations/index.std.ts';
+import { toPniObject } from '../../util/ServiceId.node.ts';
+import { Bootstrap } from '../bootstrap.node.ts';
+import type { App } from '../bootstrap.node.ts';
 import {
   expectSystemMessages,
+  sendComposerMessage,
   typeIntoInput,
   waitForEnabledComposer,
-} from '../helpers.node.js';
+} from '../helpers.node.ts';
+import { generatePni } from '../../test-helpers/serviceIdUtils.std.ts';
 
 export const debug = createDebug('mock:test:pni-change');
 
@@ -86,21 +88,17 @@ describe('pnp/PNI Change', function (this: Mocha.Suite) {
       const leftPane = window.locator('#LeftPane');
 
       await leftPane
-        .locator(
-          `[data-testid="${contactA.device.getServiceIdByKind(
-            ServiceIdKind.PNI
-          )}"]`
-        )
+        .locator(`[data-testid="${contactA.device.checkedPni}"]`)
         .click();
 
-      await window.locator('.module-conversation-hero').waitFor();
+      await window.getByTestId('conversation-hero').waitFor();
     }
 
     debug('Verify starting state');
     {
       // No messages
       const messages = window.locator('.module-message__text');
-      assert.strictEqual(await messages.count(), 0, 'message count');
+      await expect(messages).toHaveCount(0);
       await expectSystemMessages(window, [
         // none
       ]);
@@ -108,10 +106,7 @@ describe('pnp/PNI Change', function (this: Mocha.Suite) {
 
     debug('Send message to contactA');
     {
-      const compositionInput = await waitForEnabledComposer(window);
-
-      await typeIntoInput(compositionInput, 'message to contactA', '');
-      await compositionInput.press('Enter');
+      await sendComposerMessage(window, 'message to contactA');
     }
 
     debug('Wait for the message to contactA');
@@ -144,7 +139,7 @@ describe('pnp/PNI Change', function (this: Mocha.Suite) {
             return item.record.contact.pniBinary?.length
               ? timingSafeEqual(
                   item.record.contact.pniBinary,
-                  contactA.device.pniRawUuid
+                  contactA.device.checkedPniRawUuid
                 )
               : false;
           })
@@ -174,7 +169,7 @@ describe('pnp/PNI Change', function (this: Mocha.Suite) {
     {
       // One sent message
       const messages = window.locator('.module-message__text');
-      assert.strictEqual(await messages.count(), 1, 'message count');
+      await expect(messages).toHaveCount(1);
 
       // Only a PhoneNumberDiscovery notification
       await expectSystemMessages(window, [/.* belongs to ContactA/]);
@@ -191,21 +186,17 @@ describe('pnp/PNI Change', function (this: Mocha.Suite) {
       const leftPane = window.locator('#LeftPane');
 
       await leftPane
-        .locator(
-          `[data-testid="${contactA.device.getServiceIdByKind(
-            ServiceIdKind.PNI
-          )}"]`
-        )
+        .locator(`[data-testid="${contactA.device.checkedPni}"]`)
         .click();
 
-      await window.locator('.module-conversation-hero').waitFor();
+      await window.getByTestId('conversation-hero').waitFor();
     }
 
     debug('Verify starting state');
     {
       // No messages
       const messages = window.locator('.module-message__text');
-      assert.strictEqual(await messages.count(), 0, 'message count');
+      await expect(messages).toHaveCount(0);
 
       await expectSystemMessages(window, [
         // 'You accepted the message request'
@@ -214,10 +205,7 @@ describe('pnp/PNI Change', function (this: Mocha.Suite) {
 
     debug('Send message to contactA');
     {
-      const compositionInput = await waitForEnabledComposer(window);
-
-      await typeIntoInput(compositionInput, 'message to contactA', '');
-      await compositionInput.press('Enter');
+      await sendComposerMessage(window, 'message to contactA');
     }
 
     debug('Wait for the message to contactA');
@@ -248,7 +236,7 @@ describe('pnp/PNI Change', function (this: Mocha.Suite) {
             return item.record.contact.pniBinary?.length
               ? timingSafeEqual(
                   item.record.contact.pniBinary,
-                  contactA.device.pniRawUuid
+                  contactA.device.checkedPniRawUuid
                 )
               : false;
           })
@@ -258,7 +246,7 @@ describe('pnp/PNI Change', function (this: Mocha.Suite) {
               identityState: Proto.ContactRecord.IdentityState.DEFAULT,
               whitelisted: true,
               e164: contactA.device.number,
-              pniBinary: contactB.device.pniRawUuid,
+              pniBinary: contactB.device.checkedPniRawUuid,
 
               // Key change - different identity key
               identityKey: contactB.publicKey.serialize(),
@@ -280,12 +268,12 @@ describe('pnp/PNI Change', function (this: Mocha.Suite) {
     {
       // One sent message
       const messages = window.locator('.module-message__text');
-      assert.strictEqual(await messages.count(), 1, 'message count');
+      await expect(messages).toHaveCount(1);
 
       // Two notifications - the safety number change and PhoneNumberDiscovery
       await expectSystemMessages(window, [
         /.* belongs to ContactA/,
-        /Safety Number has changed/,
+        /Safety Number with ContactA/,
       ]);
     }
   });
@@ -300,21 +288,17 @@ describe('pnp/PNI Change', function (this: Mocha.Suite) {
       const leftPane = window.locator('#LeftPane');
 
       await leftPane
-        .locator(
-          `[data-testid="${contactA.device.getServiceIdByKind(
-            ServiceIdKind.PNI
-          )}"]`
-        )
+        .locator(`[data-testid="${contactA.device.checkedPni}"]`)
         .click();
 
-      await window.locator('.module-conversation-hero').waitFor();
+      await window.getByTestId('conversation-hero').waitFor();
     }
 
     debug('Verify starting state');
     {
       // No messages
       const messages = window.locator('.module-message__text');
-      assert.strictEqual(await messages.count(), 0, 'message count');
+      await expect(messages).toHaveCount(0);
 
       await expectSystemMessages(window, [
         // none
@@ -323,10 +307,7 @@ describe('pnp/PNI Change', function (this: Mocha.Suite) {
 
     debug('Send message to contactA');
     {
-      const compositionInput = await waitForEnabledComposer(window);
-
-      await typeIntoInput(compositionInput, 'message to contactA', '');
-      await compositionInput.press('Enter');
+      await sendComposerMessage(window, 'message to contactA');
     }
 
     debug('Wait for the message to contactA');
@@ -357,7 +338,7 @@ describe('pnp/PNI Change', function (this: Mocha.Suite) {
             return item.record.contact.pniBinary?.length
               ? timingSafeEqual(
                   item.record.contact.pniBinary,
-                  contactA.device.pniRawUuid
+                  contactA.device.checkedPniRawUuid
                 )
               : false;
           })
@@ -367,7 +348,7 @@ describe('pnp/PNI Change', function (this: Mocha.Suite) {
               identityState: Proto.ContactRecord.IdentityState.DEFAULT,
               whitelisted: true,
               e164: contactA.device.number,
-              pniBinary: contactB.device.pniRawUuid,
+              pniBinary: contactB.device.checkedPniRawUuid,
 
               // Note: No identityKey key provided here!
             },
@@ -393,10 +374,9 @@ describe('pnp/PNI Change', function (this: Mocha.Suite) {
 
       // We get a safety number change warning, because we get a different identity key!
       await window
-        .locator('.module-SafetyNumberChangeDialog__confirm-dialog')
-        .waitFor();
-
-      await window.locator('.module-Button--primary').click();
+        .getByRole('dialog', { name: 'Safety Number Changes' })
+        .getByRole('button', { name: 'Send anyway' })
+        .click();
     }
 
     debug('Wait for the message to contactB');
@@ -419,12 +399,12 @@ describe('pnp/PNI Change', function (this: Mocha.Suite) {
     {
       // First message and second message
       const messages = window.locator('.module-message__text');
-      assert.strictEqual(await messages.count(), 2, 'message count');
+      await expect(messages).toHaveCount(2);
 
       // Three notifications - accepted, the safety number change and PhoneNumberDiscovery
       await expectSystemMessages(window, [
         /.* belongs to ContactA/,
-        /Safety Number has changed/,
+        /Safety Number with ContactA/,
       ]);
     }
   });
@@ -439,21 +419,17 @@ describe('pnp/PNI Change', function (this: Mocha.Suite) {
       const leftPane = window.locator('#LeftPane');
 
       await leftPane
-        .locator(
-          `[data-testid="${contactA.device.getServiceIdByKind(
-            ServiceIdKind.PNI
-          )}"]`
-        )
+        .locator(`[data-testid="${contactA.device.checkedPni}"]`)
         .click();
 
-      await window.locator('.module-conversation-hero').waitFor();
+      await window.getByTestId('conversation-hero').waitFor();
     }
 
     debug('Verify starting state');
     {
       // No messages
       const messages = window.locator('.module-message__text');
-      assert.strictEqual(await messages.count(), 0, 'message count');
+      await expect(messages).toHaveCount(0);
       await expectSystemMessages(window, [
         // none
       ]);
@@ -461,10 +437,7 @@ describe('pnp/PNI Change', function (this: Mocha.Suite) {
 
     debug('Send message to contactA');
     {
-      const compositionInput = await waitForEnabledComposer(window);
-
-      await typeIntoInput(compositionInput, 'message to contactA', '');
-      await compositionInput.press('Enter');
+      await sendComposerMessage(window, 'message to contactA');
     }
 
     debug('Wait for the message to contactA');
@@ -495,7 +468,7 @@ describe('pnp/PNI Change', function (this: Mocha.Suite) {
             return item.record.contact.pniBinary?.length
               ? timingSafeEqual(
                   item.record.contact.pniBinary,
-                  contactA.device.pniRawUuid
+                  contactA.device.checkedPniRawUuid
                 )
               : false;
           })
@@ -505,7 +478,7 @@ describe('pnp/PNI Change', function (this: Mocha.Suite) {
               identityState: Proto.ContactRecord.IdentityState.DEFAULT,
               whitelisted: true,
               e164: contactA.device.number,
-              pniBinary: contactB.device.pniRawUuid,
+              pniBinary: contactB.device.checkedPniRawUuid,
 
               // Note: No identityKey key provided here!
             },
@@ -534,7 +507,7 @@ describe('pnp/PNI Change', function (this: Mocha.Suite) {
             return item.record.contact.pniBinary?.length
               ? timingSafeEqual(
                   item.record.contact.pniBinary,
-                  contactB.device.pniRawUuid
+                  contactB.device.checkedPniRawUuid
                 )
               : false;
           })
@@ -544,7 +517,7 @@ describe('pnp/PNI Change', function (this: Mocha.Suite) {
               identityState: Proto.ContactRecord.IdentityState.DEFAULT,
               whitelisted: true,
               e164: contactA.device.number,
-              pniBinary: contactA.device.pniRawUuid,
+              pniBinary: contactA.device.checkedPniRawUuid,
             },
             ServiceIdKind.PNI
           )
@@ -561,10 +534,7 @@ describe('pnp/PNI Change', function (this: Mocha.Suite) {
 
     debug('Send message to contactA');
     {
-      const compositionInput = await waitForEnabledComposer(window);
-
-      await typeIntoInput(compositionInput, 'second message to contactA', '');
-      await compositionInput.press('Enter');
+      await sendComposerMessage(window, 'second message to contactA');
     }
 
     debug('Wait for the message to contactA');
@@ -587,7 +557,7 @@ describe('pnp/PNI Change', function (this: Mocha.Suite) {
     {
       // First message and second message
       const messages = window.locator('.module-message__text');
-      assert.strictEqual(await messages.count(), 2, 'message count');
+      await expect(messages).toHaveCount(2);
 
       // Only a PhoneNumberDiscovery notification
       await expectSystemMessages(window, [/.* belongs to ContactA/]);

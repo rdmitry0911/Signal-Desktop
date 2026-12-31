@@ -1,5 +1,6 @@
-// Copyright 2026 Rinq Contributors
+// Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
+// Copyright 2026 Rinq Contributors
 
 /**
  * G2b-3a — `ProvisioningCipher` decrypt + direct
@@ -98,22 +99,17 @@
 
 import * as crypto from 'node:crypto';
 
-import {
-  IdentityKeyPair,
-  KEMKeyPair,
-  PrivateKey,
-  PublicKey,
-} from '@signalapp/libsignal-client';
+import type { IdentityKeyPair } from '@signalapp/libsignal-client';
+import { KEMKeyPair, PrivateKey } from '@signalapp/libsignal-client';
 
 import ProvisioningCipher, {
   type ProvisionDecryptResult,
-} from '../../textsecure/ProvisioningCipher.node.js';
-import { SignalService as Proto } from '../../protobuf/index.std.js';
+} from '../../textsecure/ProvisioningCipher.node.ts';
 
 import {
   registerPrimaryDevice,
   type RegisteredPrimaryDevice,
-} from './registerPrimaryDevice.node.js';
+} from './registerPrimaryDevice.node.ts';
 import {
   buildProvisionMessage,
   encryptProvisionEnvelope,
@@ -122,7 +118,7 @@ import {
   requestLinkDeviceToken,
   type LinkDeviceToken,
   type SyntheticSecondary,
-} from './sendProvisionEnvelope.node.js';
+} from './sendProvisionEnvelope.node.ts';
 
 const DEFAULT_FIXTURE_URL = 'http://localhost:8080';
 const DEFAULT_TEST_NUMBER = '+15555550100';
@@ -192,12 +188,11 @@ export async function completeDeviceLinkingFlow(
   // `publicKeySerialized` / `privateKey` outputs — the cipher's
   // public key is what we hand to `encryptProvisionEnvelope`.
   const cipher = new ProvisioningCipher();
-  const cipherPublicKey: PublicKey = cipher.getPublicKey();
+  const cipherPublicKey = cipher.getPublicKey();
   const cipherPublicKeyBytes = cipherPublicKey.serialize();
 
-  const secondary: SyntheticSecondary = await openSyntheticSecondary(
-    fixtureUrl
-  );
+  const secondary: SyntheticSecondary =
+    await openSyntheticSecondary(fixtureUrl);
   try {
     const destination = await secondary.destinationAddressPromise;
     const linkDeviceToken = await requestLinkDeviceToken(fixtureUrl, primary);
@@ -210,12 +205,7 @@ export async function completeDeviceLinkingFlow(
       provisionMessageBytes,
       cipherPublicKeyBytes
     );
-    await putProvisionEnvelope(
-      fixtureUrl,
-      primary,
-      destination,
-      envelopeBytes
-    );
+    await putProvisionEnvelope(fixtureUrl, primary, destination, envelopeBytes);
 
     // Pipe the forwarded envelope through the production
     // ProvisioningCipher. The cipher's internal keypair (set up by
@@ -223,14 +213,10 @@ export async function completeDeviceLinkingFlow(
     // so `decrypt` recovers the ProvisionMessage as the spec
     // expects.
     const forwardedEnvelopeBytes = await secondary.envelopePromise;
-    const envelopeProto = Proto.ProvisionEnvelope.decode(
-      forwardedEnvelopeBytes
-    );
-    const decryptedEnvelope = cipher.decrypt(envelopeProto);
+    const decryptedEnvelope = cipher.decryptEnvelope(forwardedEnvelopeBytes);
 
     if (
-      decryptedEnvelope.provisioningCode !==
-      linkDeviceToken.verificationCode
+      decryptedEnvelope.provisioningCode !== linkDeviceToken.verificationCode
     ) {
       throw new Error(
         `decrypted provisioningCode (${decryptedEnvelope.provisioningCode}) ` +
@@ -247,7 +233,7 @@ export async function completeDeviceLinkingFlow(
     // `ts/types/ServiceId.std.ts`. The server's
     // AccountIdentityResponse returns the bare UUID, so strip the
     // tag prefix before comparing.
-    const decryptedPniBare = decryptedEnvelope.pni.replace(/^PNI:/, '');
+    const decryptedPniBare = decryptedEnvelope.pni?.replace(/^PNI:/, '');
     if (decryptedPniBare !== primary.pni) {
       throw new Error(
         `decrypted pni (${decryptedPniBare}) != primary.pni (${primary.pni})`
@@ -281,8 +267,7 @@ export async function completeDeviceLinkingFlow(
       verificationCode: linkDeviceToken.verificationCode,
       aciIdentityKeyPair,
       pniIdentityKeyPair,
-      deviceName:
-        options.secondaryDeviceName ?? SECONDARY_DEVICE_NAME_DEFAULT,
+      deviceName: options.secondaryDeviceName ?? SECONDARY_DEVICE_NAME_DEFAULT,
     });
 
     const linkResponse = await putDeviceLink(
@@ -314,17 +299,17 @@ export async function completeDeviceLinkingFlow(
     // Java-fixture-side check beyond trusting the immediate
     // LinkDeviceResponse, and is the auditor's required
     // "server/account state … device count grew to 2" assertion.
-    const postLinkDevices = await fetchAccountDevices(
-      fixtureUrl,
-      primary
-    );
+    const postLinkDevices = await fetchAccountDevices(fixtureUrl, primary);
     if (postLinkDevices.length !== 2) {
       throw new Error(
         `GET /v1/devices expected 2 entries, got ${postLinkDevices.length}: ` +
           JSON.stringify(postLinkDevices.map(d => d.id))
       );
     }
-    const sortedIds = postLinkDevices.map(d => d.id).slice().sort((a, b) => a - b);
+    const sortedIds = postLinkDevices
+      .map(d => d.id)
+      .slice()
+      .sort((a, b) => a - b);
     if (sortedIds[0] !== 1 || sortedIds[1] !== 2) {
       throw new Error(
         `GET /v1/devices expected ids [1,2], got [${sortedIds.join(',')}]`
@@ -395,7 +380,7 @@ function keyPairFromDecrypted(
   // (Signal-Desktop's `KeyPairType = client.IdentityKeyPair`). Cast
   // through `unknown` because the typedef intentionally narrows to
   // `KeyPairType` to keep call sites portable.
-  return decryptedKeyPair as unknown as IdentityKeyPair;
+  return decryptedKeyPair;
 }
 
 type LinkDeviceRequestBody = Readonly<{
@@ -409,8 +394,16 @@ type LinkDeviceRequestBody = Readonly<{
   };
   aciSignedPreKey: { keyId: number; publicKey: string; signature: string };
   pniSignedPreKey: { keyId: number; publicKey: string; signature: string };
-  aciPqLastResortPreKey: { keyId: number; publicKey: string; signature: string };
-  pniPqLastResortPreKey: { keyId: number; publicKey: string; signature: string };
+  aciPqLastResortPreKey: {
+    keyId: number;
+    publicKey: string;
+    signature: string;
+  };
+  pniPqLastResortPreKey: {
+    keyId: number;
+    publicKey: string;
+    signature: string;
+  };
 }>;
 
 function buildLinkDeviceRequestBody(args: {
@@ -520,9 +513,7 @@ async function putDeviceLink(
     typeof parsed.pni !== 'string' ||
     typeof parsed.deviceId !== 'number'
   ) {
-    throw new Error(
-      `PUT /v1/devices/link: malformed response body: ${text}`
-    );
+    throw new Error(`PUT /v1/devices/link: malformed response body: ${text}`);
   }
   return parsed;
 }

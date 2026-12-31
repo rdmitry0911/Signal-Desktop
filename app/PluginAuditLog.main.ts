@@ -45,8 +45,8 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
-import { createLogger } from '../ts/logging/log.std.js';
-import { getBaseUserDataPath } from '../ts/util/rinqProfileSelection.node.js';
+import { createLogger } from '../ts/logging/log.std.ts';
+import { getBaseUserDataPath } from '../ts/util/rinqProfileSelection.node.ts';
 
 const log = createLogger('PluginAuditLog');
 
@@ -84,7 +84,7 @@ const MAX_BYTES = 10 * 1024 * 1024;
 const KEEP_BYTES = 5 * 1024 * 1024;
 
 export class PluginAuditLog {
-  #path: string;
+  readonly #path: string;
 
   constructor(path?: string) {
     if (path) {

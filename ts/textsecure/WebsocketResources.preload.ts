@@ -1,7 +1,7 @@
 // Copyright 2020 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
+// oxlint-disable max-classes-per-file
 
-/* eslint-disable max-classes-per-file */
 /*
  * WebSocket-Resources
  *
@@ -16,19 +16,16 @@
  *    verb: 'PUT',
  *    path: '/v1/messages',
  *    headers: ['content-type:application/json'],
- *    body: Buffer.from('{ some: "json" }'),
+ *    body: Bytes.fromString('{ some: "json" }'),
  * });
  *
  * 1. https://github.com/signalapp/WebSocket-Resources
  *
  */
 
-/* eslint-disable @typescript-eslint/no-namespace */
-/* eslint-disable @typescript-eslint/brace-style */
-
 import pTimeout from 'p-timeout';
 import { Response } from 'node-fetch';
-import { z } from 'zod';
+import type { BodyInit } from 'node-fetch';
 
 import type { LibSignalError, Net } from '@signalapp/libsignal-client';
 import { ErrorCode } from '@signalapp/libsignal-client';
@@ -39,161 +36,71 @@ import type {
   ConnectionEventsListener,
   UnauthenticatedChatConnection,
 } from '@signalapp/libsignal-client/dist/net/Chat.js';
-import type { EventHandler } from './EventTarget.std.js';
-import EventTarget from './EventTarget.std.js';
+import type { EventHandler } from './EventTarget.std.ts';
+import EventTarget from './EventTarget.std.ts';
 
-import * as durations from '../util/durations/index.std.js';
-import { drop } from '../util/drop.std.js';
-import { isOlderThan } from '../util/timestamp.std.js';
-import * as Errors from '../types/errors.std.js';
-import { createLogger } from '../logging/log.std.js';
-import * as Timers from '../Timers.preload.js';
+import * as durations from '../util/durations/index.std.ts';
+import { drop } from '../util/drop.std.ts';
+import * as Errors from '../types/errors.std.ts';
+import { createLogger } from '../logging/log.std.ts';
 
-import { AbortableProcess } from '../util/AbortableProcess.std.js';
+import { AbortableProcess } from '../util/AbortableProcess.std.ts';
 import type { WebAPICredentials } from './Types.d.ts';
-import { NORMAL_DISCONNECT_CODE } from './SocketManager.preload.js';
-import { parseUnknown } from '../util/schemas.std.js';
-import { parseServerAlertsFromHeader } from '../util/handleServerAlerts.preload.js';
-import type { ServerAlert } from '../types/ServerAlert.std.js';
+import { NORMAL_DISCONNECT_CODE } from './SocketManager.preload.ts';
+import { parseServerAlertsFromHeader } from '../util/handleServerAlerts.dom.ts';
+import type { ServerAlert } from '../types/ServerAlert.std.ts';
 
 const log = createLogger('WebsocketResources');
 
-const AGGREGATED_STATS_KEY = 'websocketStats';
-
-export enum IpVersion {
+enum IpVersion {
   IPv4 = 'ipv4',
   IPv6 = 'ipv6',
-}
-
-const AggregatedStatsSchema = z.object({
-  connectionFailures: z.number(),
-  requestsCompared: z.number(),
-  ipVersionMismatches: z.number(),
-  healthcheckFailures: z.number(),
-  healthcheckBadStatus: z.number(),
-  lastToastTimestamp: z.number(),
-});
-
-export type AggregatedStats = z.infer<typeof AggregatedStatsSchema>;
-
-// eslint-disable-next-line @typescript-eslint/no-redeclare
-export namespace AggregatedStats {
-  export function loadOrCreateEmpty(name: string): AggregatedStats {
-    const key = localStorageKey(name);
-    try {
-      const json = localStorage.getItem(key);
-      return json != null
-        ? parseUnknown(AggregatedStatsSchema, JSON.parse(json) as unknown)
-        : createEmpty();
-    } catch (error) {
-      log.warn(
-        `Could not load [${key}] from local storage. Possibly, attempting to load for the first time`,
-        Errors.toLogFormat(error)
-      );
-      return createEmpty();
-    }
-  }
-
-  export function store(stats: AggregatedStats, name: string): void {
-    const key = localStorageKey(name);
-    try {
-      const json = JSON.stringify(stats);
-      localStorage.setItem(key, json);
-    } catch (error) {
-      log.warn(
-        `Failed to store key [${key}] to the local storage`,
-        Errors.toLogFormat(error)
-      );
-    }
-  }
-
-  export function add(a: AggregatedStats, b: AggregatedStats): AggregatedStats {
-    return {
-      requestsCompared: a.requestsCompared + b.requestsCompared,
-      connectionFailures: a.connectionFailures + b.connectionFailures,
-      healthcheckFailures: a.healthcheckFailures + b.healthcheckFailures,
-      ipVersionMismatches: a.ipVersionMismatches + b.ipVersionMismatches,
-      healthcheckBadStatus: a.healthcheckBadStatus + b.healthcheckBadStatus,
-      lastToastTimestamp: Math.max(a.lastToastTimestamp, b.lastToastTimestamp),
-    };
-  }
-
-  export function createEmpty(): AggregatedStats {
-    return {
-      requestsCompared: 0,
-      connectionFailures: 0,
-      ipVersionMismatches: 0,
-      healthcheckFailures: 0,
-      healthcheckBadStatus: 0,
-      lastToastTimestamp: 0,
-    };
-  }
-
-  export function shouldReportError(stats: AggregatedStats): boolean {
-    const timeSinceLastToast = Date.now() - stats.lastToastTimestamp;
-    if (timeSinceLastToast < durations.DAY || stats.requestsCompared < 1000) {
-      return false;
-    }
-    const totalFailuresSinceLastToast =
-      stats.healthcheckBadStatus +
-      stats.healthcheckFailures +
-      stats.connectionFailures;
-    return totalFailuresSinceLastToast > 20;
-  }
-
-  export function localStorageKey(name: string): string {
-    return `${AGGREGATED_STATS_KEY}.${name}`;
-  }
 }
 
 export enum ServerRequestType {
   ApiMessage = '/api/v1/message',
   ApiEmptyQueue = '/api/v1/queue/empty',
-  ProvisioningMessage = '/v1/message',
-  ProvisioningAddress = '/v1/address',
-  Unknown = 'unknown',
 }
 
 export class IncomingWebSocketRequest {
+  public readonly requestType: ServerRequestType;
+  public readonly body: Uint8Array<ArrayBuffer> | undefined;
+  public readonly timestamp: number | undefined;
+  readonly #ack: Pick<ChatServerMessageAck, 'send'> | undefined;
+
   constructor(
-    readonly requestType: ServerRequestType,
-    readonly body: Uint8Array | undefined,
-    readonly timestamp: number | undefined,
-    private readonly ack: Pick<ChatServerMessageAck, 'send'> | undefined
-  ) {}
+    requestType: ServerRequestType,
+    body: Uint8Array<ArrayBuffer> | undefined,
+    timestamp: number | undefined,
+    ack: Pick<ChatServerMessageAck, 'send'> | undefined
+  ) {
+    this.requestType = requestType;
+    this.body = body;
+    this.timestamp = timestamp;
+    this.#ack = ack;
+  }
 
   respond(status: number, _message: string): void {
-    this.ack?.send(status);
+    this.#ack?.send(status);
   }
 }
 
 export type SendRequestOptions = Readonly<{
   verb: string;
   path: string;
-  body?: Uint8Array;
+  body?: Uint8Array<ArrayBuffer>;
   timeout?: number;
   headers?: ReadonlyArray<[string, string]>;
 }>;
 
-export type SendRequestResult = Readonly<{
-  status: number;
-  message: string;
-  response?: Uint8Array;
-  headers: ReadonlyArray<string>;
-}>;
-
-export type WebSocketResourceOptions = {
-  name: string;
-  handleRequest?: (request: IncomingWebSocketRequest) => void;
-  keepalive?: KeepAliveOptionsType;
-};
-
 export class CloseEvent extends Event {
-  constructor(
-    public readonly code: number,
-    public readonly reason: string
-  ) {
+  public readonly code: number;
+  public readonly reason: string;
+
+  constructor(code: number, reason: string) {
     super('close');
+    this.code = code;
+    this.reason = reason;
   }
 }
 
@@ -203,19 +110,19 @@ type ChatConnection<Kind extends ChatKind> = Kind extends 'auth'
   ? AuthenticatedChatConnection
   : UnauthenticatedChatConnection;
 
-// eslint-disable-next-line no-restricted-syntax
+// oxlint-disable-next-line typescript/consistent-type-definitions
 export interface IWebSocketResource {
-  sendRequest(options: SendRequestOptions): Promise<Response>;
+  sendRequest: (options: SendRequestOptions) => Promise<Response>;
 
-  addEventListener(name: 'close', handler: (ev: CloseEvent) => void): void;
+  addEventListener: (name: 'close', handler: (ev: CloseEvent) => void) => void;
 
-  forceKeepAlive(timeout?: number): void;
+  forceKeepAlive: (timeout?: number) => void;
 
-  shutdown(): void;
+  shutdown: () => void;
 
-  close(code?: number, reason?: string): void;
+  close: (code?: number, reason?: string) => void;
 
-  localPort(): number | undefined;
+  localPort: () => number | undefined;
 }
 
 export type IChatConnection<Chat extends ChatKind> = IWebSocketResource & {
@@ -273,12 +180,14 @@ export function connectAuthenticated({
   userLanguages,
   keepalive,
   onReceivedAlerts,
+  onServerTimestamp,
 }: {
   libsignalNet: Net.Net;
   name: string;
   credentials: WebAPICredentials;
   handler: (request: IncomingWebSocketRequest) => void;
   onReceivedAlerts: (alerts: Array<ServerAlert>) => void;
+  onServerTimestamp: (timestamp: number) => void;
   receiveStories: boolean;
   userLanguages: ReadonlyArray<string>;
   keepalive: KeepAliveOptionsType;
@@ -287,7 +196,7 @@ export function connectAuthenticated({
   const listener: WebSocketResourceHandler<'auth'> & ChatServiceListener = {
     resource: undefined,
     onIncomingMessage(
-      envelope: Uint8Array,
+      envelope: Uint8Array<ArrayBuffer>,
       timestamp: number,
       ack: ChatServerMessageAck
     ): void {
@@ -323,6 +232,9 @@ export function connectAuthenticated({
     },
     onReceivedAlerts(alerts: Array<string>): void {
       onReceivedAlerts(alerts.map(parseServerAlertsFromHeader).flat());
+    },
+    onServerTimestamp(timestamp: number): void {
+      onServerTimestamp(timestamp);
     },
   };
   return connect(
@@ -367,7 +279,7 @@ function connect<Chat extends ChatKind>(
         resource.close(3000, 'aborted');
         throw new Error('Aborted');
       }
-      // eslint-disable-next-line no-param-reassign
+      // oxlint-disable-next-line no-param-reassign
       resourceHolder.resource = resource;
       return resource;
     } catch (error) {
@@ -392,10 +304,15 @@ function connect<Chat extends ChatKind>(
   );
 }
 
-export class WebSocketResource<Chat extends ChatKind>
+class WebSocketResource<Chat extends ChatKind>
   extends EventTarget
   implements IChatConnection<Chat>
 {
+  readonly #chatService: ChatConnection<Chat>;
+  readonly #socketIpVersion: IpVersion;
+  readonly #localPortNumber: number;
+  readonly #logId: string;
+
   // The reason that the connection was closed, if it was closed.
   //
   // When setting this to anything other than `undefined`, the "close" event
@@ -406,28 +323,30 @@ export class WebSocketResource<Chat extends ChatKind>
   // - Server uses /v1/keepalive requests to do some consistency checks
   // - external events (like waking from sleep) can prompt us to do a shorter keepalive
   // So at least for now, we want to keep this mechanism around too.
-  #keepalive: KeepAlive;
+  readonly #keepalive: KeepAliveSender;
 
   constructor(
-    private readonly chatService: ChatConnection<Chat>,
-    private readonly socketIpVersion: IpVersion,
-    private readonly localPortNumber: number,
-    private readonly logId: string,
+    chatService: ChatConnection<Chat>,
+    socketIpVersion: IpVersion,
+    localPortNumber: number,
+    logId: string,
     keepalive: KeepAliveOptionsType
   ) {
     super();
+    this.#chatService = chatService;
+    this.#socketIpVersion = socketIpVersion;
+    this.#localPortNumber = localPortNumber;
+    this.#logId = logId;
 
-    this.#keepalive = new KeepAlive(this, this.logId, keepalive);
-    this.#keepalive.reset();
-    this.addEventListener('close', () => this.#keepalive?.stop());
+    this.#keepalive = new KeepAliveSender(this, this.#logId, keepalive);
   }
 
   public localPort(): number {
-    return this.localPortNumber;
+    return this.#localPortNumber;
   }
 
   public ipVersion(): IpVersion {
-    return this.socketIpVersion;
+    return this.#socketIpVersion;
   }
 
   public override addEventListener(
@@ -441,12 +360,12 @@ export class WebSocketResource<Chat extends ChatKind>
 
   public close(code = NORMAL_DISCONNECT_CODE, reason?: string): void {
     if (this.#closedReasonCode !== undefined) {
-      log.info(`${this.logId}.close: Already closed! ${code}/${reason}`);
+      log.info(`${this.#logId}.close: Already closed! ${code}/${reason}`);
       return;
     }
 
     this.#closedReasonCode = code;
-    drop(this.chatService.disconnect());
+    drop(this.#chatService.disconnect());
 
     // Since we set `closedReasonCode`, we must dispatch the close event.
     this.dispatchEvent(new CloseEvent(code, reason || 'no reason provided'));
@@ -463,12 +382,12 @@ export class WebSocketResource<Chat extends ChatKind>
         // request and an error on the connection. It's likely benign but in
         // case it's not, make sure we know about it.
         log.info(
-          `${this.logId}: onConnectionInterrupted called after resource is closed: ${cause.message}`
+          `${this.#logId}: onConnectionInterrupted called after resource is closed: ${cause.message}`
         );
       }
       return;
     }
-    log.warn(`${this.logId}: connection closed`);
+    log.warn(`${this.#logId}: connection closed`);
 
     // This is a workaround to map libsignal error codes to close codes that
     // SocketManager's existing clients expect.
@@ -499,20 +418,27 @@ export class WebSocketResource<Chat extends ChatKind>
   }
 
   get libsignalWebsocket(): ChatConnection<Chat> {
-    return this.chatService;
+    return this.#chatService;
   }
 
   public async sendRequestGetDebugInfo(
     options: SendRequestOptions
   ): Promise<Response> {
-    const response = await this.chatService.fetch({
+    const response = await this.#chatService.fetch({
       verb: options.verb,
       path: options.path,
       headers: options.headers ? options.headers : [],
       body: options.body,
       timeoutMillis: options.timeout,
     });
-    return new Response(response.body, {
+    let init: BodyInit | undefined;
+    if (response.body != null) {
+      // node-fetch's BodyInit type only allows Buffer
+      // oxlint-disable-next-line no-restricted-globals
+      init = Buffer.from(response.body);
+    }
+
+    return new Response(init, {
       status: response.status,
       statusText: response.message,
       headers: [...response.headers],
@@ -520,16 +446,9 @@ export class WebSocketResource<Chat extends ChatKind>
   }
 }
 
-export type KeepAliveOptionsType = {
+type KeepAliveOptionsType = {
   path?: string;
 };
-
-// 30 seconds + 5 seconds for closing the socket above.
-const KEEPALIVE_INTERVAL_MS = 30 * durations.SECOND;
-
-// If the machine was in suspended mode for more than 5 minutes - trigger
-// immediate disconnect.
-const STALE_THRESHOLD_MS = 5 * durations.MINUTE;
 
 // If we don't receive a response to keepalive request within 30 seconds -
 // close the socket.
@@ -549,7 +468,7 @@ const LOG_KEEPALIVE_AFTER_MS = 500;
  * intervals.
  */
 class KeepAliveSender {
-  #path: string;
+  readonly #path: string;
 
   protected wsr: IWebSocketResource;
 
@@ -575,7 +494,7 @@ class KeepAliveSender {
           verb: 'GET',
           path: this.#path,
         }),
-        timeout
+        { milliseconds: timeout }
       );
 
       if (status < 200 || status >= 300) {
@@ -603,71 +522,5 @@ class KeepAliveSender {
     }
 
     return true;
-  }
-}
-
-/**
- * Manages a timer that checks if a particular {@link IWebSocketResource} is
- * still alive.
- *
- * Some kinds of resource are expected to manage their own liveness checks. If you want to
- * manually send keepalive requests to such resources, use the base class
- * {@link KeepAliveSender}.
- */
-class KeepAlive extends KeepAliveSender {
-  #keepAliveTimer: Timers.Timeout | undefined;
-  #lastAliveAt: number = Date.now();
-
-  constructor(
-    websocketResource: IWebSocketResource,
-    name: string,
-    opts: KeepAliveOptionsType = {}
-  ) {
-    super(websocketResource, name, opts);
-  }
-
-  public stop(): void {
-    this.#clearTimers();
-  }
-
-  public override async send(timeout = KEEPALIVE_TIMEOUT_MS): Promise<boolean> {
-    this.#clearTimers();
-
-    const isStale = isOlderThan(this.#lastAliveAt, STALE_THRESHOLD_MS);
-    if (isStale) {
-      log.info(`${this.logId}.send: disconnecting due to stale state`);
-      this.wsr.close(
-        UNEXPECTED_DISCONNECT_CODE,
-        `Last keepalive request was too far in the past: ${this.#lastAliveAt}`
-      );
-      return false;
-    }
-
-    const isAlive = await super.send(timeout);
-    if (!isAlive) {
-      return false;
-    }
-
-    // Successful response on time
-    this.reset();
-    return true;
-  }
-
-  public reset(): void {
-    this.#lastAliveAt = Date.now();
-
-    this.#clearTimers();
-
-    this.#keepAliveTimer = Timers.setTimeout(
-      () => this.send(),
-      KEEPALIVE_INTERVAL_MS
-    );
-  }
-
-  #clearTimers(): void {
-    if (this.#keepAliveTimer) {
-      Timers.clearTimeout(this.#keepAliveTimer);
-      this.#keepAliveTimer = undefined;
-    }
   }
 }

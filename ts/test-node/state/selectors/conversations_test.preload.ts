@@ -8,12 +8,12 @@ import {
   ComposerStep,
   ConversationVerificationState,
   OneTimeModalState,
-} from '../../../state/ducks/conversationsEnums.std.js';
+} from '../../../state/ducks/conversationsEnums.std.ts';
 import type {
   ConversationLookupType,
   ConversationType,
-} from '../../../state/ducks/conversations.preload.js';
-import { getEmptyState } from '../../../state/ducks/conversations.preload.js';
+} from '../../../state/ducks/conversations.preload.ts';
+import { getEmptyState } from '../../../state/ducks/conversations.preload.ts';
 import {
   _getConversationComparator,
   _getLeftPaneLists,
@@ -41,33 +41,41 @@ import {
   getRecommendedGroupSizeModalState,
   hasGroupCreationError,
   isCreatingGroup,
-} from '../../../state/selectors/conversations.dom.js';
-import { noopAction } from '../../../state/ducks/noop.std.js';
-import type { StateType } from '../../../state/reducer.preload.js';
-import { reducer as rootReducer } from '../../../state/reducer.preload.js';
-import i18n from '../../util/i18n.node.js';
+} from '../../../state/selectors/conversations.dom.ts';
+import { noopAction } from '../../../state/ducks/noop.std.ts';
+import type { StateType } from '../../../state/reducer.preload.ts';
+import { reducer as rootReducer } from '../../../state/reducer.preload.ts';
+import i18n from '../../util/i18n.node.ts';
 import type {
   AciString,
   ServiceIdString,
-} from '../../../types/ServiceId.std.js';
-import { generateAci, getAciFromPrefix } from '../../../types/ServiceId.std.js';
+} from '../../../types/ServiceId.std.ts';
+import type {
+  ChatFolder,
+  ChatFolderId,
+} from '../../../types/ChatFolder.std.ts';
+import { ChatFolderType } from '../../../types/ChatFolder.std.ts';
 import {
   getDefaultConversation,
   getDefaultGroup,
   getDefaultConversationWithServiceId,
-} from '../../../test-helpers/getDefaultConversation.std.js';
+} from '../../../test-helpers/getDefaultConversation.std.ts';
 import {
   defaultStartDirectConversationComposerState,
   defaultChooseGroupMembersComposerState,
   defaultSetGroupMetadataComposerState,
-} from '../../../test-helpers/defaultComposerStates.std.js';
+} from '../../../test-helpers/defaultComposerStates.std.ts';
+import {
+  generateAci,
+  getAciFromPrefix,
+} from '../../../test-helpers/serviceIdUtils.std.ts';
 
 describe('both/state/selectors/conversations-extra', () => {
   const SERVICE_ID_1 = generateAci();
   const SERVICE_ID_2 = generateAci();
 
   const getEmptyRootState = (): StateType => {
-    return rootReducer(undefined, noopAction());
+    return rootReducer(undefined, noopAction('getEmptyRootState'));
   };
 
   function makeConversation(id: string): ConversationType {
@@ -1269,16 +1277,140 @@ describe('both/state/selectors/conversations-extra', () => {
           stableSelectedConversationIdInChatFolder: null,
         });
 
-      assert.strictEqual(conversations[0].name, 'First!');
-      assert.strictEqual(conversations[1].name, 'Á');
-      assert.strictEqual(conversations[2].name, 'B');
-      assert.strictEqual(conversations[3].name, 'C');
-      assert.strictEqual(conversations[4].name, 'No timestamp');
+      assert.strictEqual(conversations[0]?.name, 'First!');
+      assert.strictEqual(conversations[1]?.name, 'Á');
+      assert.strictEqual(conversations[2]?.name, 'B');
+      assert.strictEqual(conversations[3]?.name, 'C');
+      assert.strictEqual(conversations[4]?.name, 'No timestamp');
       assert.strictEqual(conversations.length, 5);
 
       assert.strictEqual(archivedConversations.length, 0);
 
       assert.strictEqual(pinnedConversations.length, 0);
+    });
+
+    it('shows archived conversations regardless of chat folder selection', () => {
+      const conversationLookup: ConversationLookupType = {
+        archivedDirect: getDefaultConversation({
+          id: 'archivedDirect',
+          e164: '+18005551111',
+          name: 'Archived Direct',
+          timestamp: 10,
+          inboxPosition: 10,
+          phoneNumber: 'notused',
+          isArchived: true,
+          isPinned: false,
+          markedUnread: false,
+
+          type: 'direct',
+          isMe: false,
+          lastUpdated: Date.now(),
+          title: 'Archived Direct',
+          unreadCount: 0,
+          isSelected: false,
+          typingContactIdTimestamps: {},
+
+          acceptedMessageRequest: true,
+          activeAt: Date.now(),
+        }),
+        archivedGroup: getDefaultGroup({
+          id: 'archivedGroup',
+          name: 'Archived Group',
+          title: 'Archived Group',
+          timestamp: 20,
+          inboxPosition: 20,
+          isArchived: true,
+          isPinned: false,
+          markedUnread: false,
+          isMe: false,
+          lastUpdated: Date.now(),
+          unreadCount: 0,
+          isSelected: false,
+          typingContactIdTimestamps: {},
+          acceptedMessageRequest: true,
+          activeAt: Date.now(),
+        }),
+        inboxDirect: getDefaultConversation({
+          id: 'inboxDirect',
+          e164: '+18005552222',
+          name: 'Inbox Direct',
+          timestamp: 30,
+          inboxPosition: 30,
+          phoneNumber: 'notused',
+          isArchived: false,
+          isPinned: false,
+          markedUnread: false,
+
+          type: 'direct',
+          isMe: false,
+          lastUpdated: Date.now(),
+          title: 'Inbox Direct',
+          unreadCount: 0,
+          isSelected: false,
+          typingContactIdTimestamps: {},
+
+          acceptedMessageRequest: true,
+          activeAt: Date.now(),
+        }),
+        inboxGroup: getDefaultGroup({
+          id: 'inboxGroup',
+          name: 'Inbox Group',
+          title: 'Inbox Group',
+          timestamp: 40,
+          inboxPosition: 40,
+          isArchived: false,
+          isPinned: false,
+          markedUnread: false,
+          isMe: false,
+          lastUpdated: Date.now(),
+          unreadCount: 0,
+          isSelected: false,
+          typingContactIdTimestamps: {},
+          acceptedMessageRequest: true,
+          activeAt: Date.now(),
+        }),
+      };
+
+      const conversationComparator = _getConversationComparator();
+
+      // Selected chat folder that only includes direct chats
+      const selectedChatFolder: ChatFolder = {
+        id: 'custom-folder' as ChatFolderId,
+        folderType: ChatFolderType.CUSTOM,
+        showOnlyUnread: false,
+        showMutedChats: true,
+        includeAllIndividualChats: true,
+        includeAllGroupChats: false,
+        includedConversationIds: [],
+        excludedConversationIds: [],
+        name: '1:1 chats',
+        position: 0,
+        deletedAtTimestampMs: 0,
+        storageID: null,
+        storageVersion: null,
+        storageUnknownFields: null,
+        storageNeedsSync: false,
+      };
+
+      const { archivedConversations, conversations } = _getLeftPaneLists({
+        conversationLookup,
+        conversationComparator,
+        selectedConversationId: undefined,
+        pinnedConversationIds: null,
+        selectedChatFolder,
+        stableSelectedConversationIdInChatFolder: null,
+      });
+
+      // Archived conversations should include both direct and group,
+      // regardless of folder filtering
+      assert.strictEqual(archivedConversations.length, 2);
+      const archivedNames = new Set(archivedConversations.map(c => c.name));
+      assert.isTrue(archivedNames.has('Archived Direct'));
+      assert.isTrue(archivedNames.has('Archived Group'));
+
+      // Inbox conversations should only show direct chats (respecting folder)
+      assert.strictEqual(conversations.length, 1);
+      assert.strictEqual(conversations[0]?.name, 'Inbox Direct');
     });
 
     describe('given pinned conversations', () => {
@@ -1364,9 +1496,9 @@ describe('both/state/selectors/conversations-extra', () => {
             stableSelectedConversationIdInChatFolder: null,
           });
 
-        assert.strictEqual(pinnedConversations[0].name, 'Pin One');
-        assert.strictEqual(pinnedConversations[1].name, 'Pin Two');
-        assert.strictEqual(pinnedConversations[2].name, 'Pin Three');
+        assert.strictEqual(pinnedConversations[0]?.name, 'Pin One');
+        assert.strictEqual(pinnedConversations[1]?.name, 'Pin Two');
+        assert.strictEqual(pinnedConversations[2]?.name, 'Pin Three');
 
         assert.strictEqual(archivedConversations.length, 0);
 
@@ -1495,12 +1627,12 @@ describe('both/state/selectors/conversations-extra', () => {
             stableSelectedConversationIdInChatFolder: null,
           });
 
-        assert.strictEqual(pinnedConversations[0].name, 'Pin One');
-        assert.strictEqual(pinnedConversations[1].name, 'Pin Two');
-        assert.strictEqual(pinnedConversations[2].name, 'Pin Three');
+        assert.strictEqual(pinnedConversations[0]?.name, 'Pin One');
+        assert.strictEqual(pinnedConversations[1]?.name, 'Pin Two');
+        assert.strictEqual(pinnedConversations[2]?.name, 'Pin Three');
         assert.strictEqual(pinnedConversations.length, 3);
 
-        assert.strictEqual(archivedConversations[0].name, 'Pin Four');
+        assert.strictEqual(archivedConversations[0]?.name, 'Pin Four');
         assert.strictEqual(archivedConversations.length, 1);
 
         assert.strictEqual(conversations.length, 0);
@@ -1685,7 +1817,7 @@ describe('both/state/selectors/conversations-extra', () => {
           role: 0,
           joinedAtVersion: 0,
         },
-      ];
+      ] as const;
       const group: ConversationType = {
         ...makeGroup('group'),
         membersV2,

@@ -1,5 +1,6 @@
-// Copyright 2026 Rinq Contributors
+// Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
+// Copyright 2026 Rinq Contributors
 
 /**
  * G2b-1 — Primary-device registration helper against the local
@@ -146,11 +147,11 @@ export type RegisteredPrimaryDevice = Readonly<{
   /** PNI registration ID baked into the account-attributes block. */
   pniRegistrationId: number;
   /** Serialized ACI identity keypair so cycle 2 can sign provisioning data. */
-  aciIdentityKeyPairSerialized: Uint8Array;
+  aciIdentityKeyPairSerialized: Uint8Array<ArrayBuffer>;
   /** Serialized PNI identity keypair so cycle 2 can sign provisioning data. */
-  pniIdentityKeyPairSerialized: Uint8Array;
+  pniIdentityKeyPairSerialized: Uint8Array<ArrayBuffer>;
   /** 32-byte profile key used to derive the unidentified-access key. */
-  profileKey: Uint8Array;
+  profileKey: Uint8Array<ArrayBuffer>;
   /** Raw response so callers can read entitlements / storageCapable / etc. */
   identityResponse: AccountIdentityResponse;
 }>;
@@ -345,12 +346,16 @@ function generateSignedKEMPreKey(identityKeyPair: IdentityKeyPair): {
   };
 }
 
-function deriveAccessKey(profileKey: Buffer): Buffer {
+function deriveAccessKey(profileKey: Buffer<ArrayBuffer>): Buffer<ArrayBuffer> {
   // AES-256-GCM with zero-IV and 16-byte zero plaintext, per
   // `@signalapp/mock-server/src/crypto.js#deriveAccessKey` and the
   // matching libsignal-protocol-java reference. The plaintext+IV pair
   // is fixed by the protocol; only the profileKey varies.
-  const cipher = crypto.createCipheriv('aes-256-gcm', profileKey, Buffer.alloc(12));
+  const cipher = crypto.createCipheriv(
+    'aes-256-gcm',
+    profileKey,
+    Buffer.alloc(12)
+  );
   return Buffer.concat([cipher.update(Buffer.alloc(16)), cipher.final()]);
 }
 
@@ -374,7 +379,7 @@ function generatePassword(): string {
   return crypto.randomBytes(18).toString('base64url');
 }
 
-function base64(bytes: Uint8Array | Buffer): string {
+function base64(bytes: Uint8Array<ArrayBuffer> | Buffer<ArrayBuffer>): string {
   return Buffer.from(bytes).toString('base64');
 }
 
@@ -436,8 +441,7 @@ async function jsonRequest<T>(
     return JSON.parse(text) as T;
   } catch (err) {
     throw new Error(
-      `${method} ${options.path}: response body is not valid JSON: ` +
-        `${text}`
+      `${method} ${options.path}: response body is not valid JSON: ` + text
     );
   }
 }

@@ -1,29 +1,27 @@
 // Copyright 2024 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
-import { BackupLevel } from '@signalapp/libsignal-client/zkgroup.js';
 
+import { isAudio } from '../../../types/MIME.std.ts';
+import type { AttachmentType } from '../../../types/Attachment.std.ts';
+import { doesAttachmentExist } from '../../../util/migrations.preload.ts';
+import { DurationInSeconds } from '../../../util/durations/index.std.ts';
 import {
-  APPLICATION_OCTET_STREAM,
-  stringToMIMEType,
-} from '../../../types/MIME.std.js';
-import type { AttachmentType } from '../../../types/Attachment.std.js';
-import { doesAttachmentExist } from '../../../util/migrations.preload.js';
-import {
+  getValidBlurHash,
   hasRequiredInformationForLocalBackup,
   hasRequiredInformationForRemoteBackup,
-  hasRequiredInformationToDownloadFromTransitTier,
-} from '../../../util/Attachment.std.js';
-import { Backups, SignalService } from '../../../protobuf/index.std.js';
-import * as Bytes from '../../../Bytes.std.js';
+  isDownloadableFromTransitTier,
+} from '../../../util/Attachment.std.ts';
+import { Backups, SignalService } from '../../../protobuf/index.std.ts';
+import * as Bytes from '../../../Bytes.std.ts';
 import {
   getSafeLongFromTimestamp,
   getTimestampFromLong,
-} from '../../../util/timestampLongUtils.std.js';
-import { strictAssert } from '../../../util/assert.std.js';
+} from '../../../util/timestampLongUtils.std.ts';
+import { strictAssert } from '../../../util/assert.std.ts';
 import type {
   CoreAttachmentBackupJobType,
   CoreAttachmentLocalBackupJobType,
-} from '../../../types/AttachmentBackup.std.js';
+} from '../../../types/AttachmentBackup.std.ts';
 import {
   type GetBackupCdnInfoType,
   getMediaIdFromMediaName,
@@ -32,21 +30,26 @@ import {
   type BackupCdnInfoType,
   getLocalBackupFileNameForAttachment,
   getLocalBackupFileName,
-} from './mediaId.preload.js';
-import { missingCaseError } from '../../../util/missingCaseError.std.js';
-import { bytesToUuid } from '../../../util/uuidToBytes.std.js';
-import { createName } from '../../../util/attachmentPath.node.js';
-import { generateAttachmentKeys } from '../../../AttachmentCrypto.node.js';
-import { getAttachmentLocalBackupPathFromSnapshotDir } from './localBackup.node.js';
+  getPlaintextExportFileNameForAttachment,
+} from './mediaId.preload.ts';
+import { missingCaseError } from '../../../util/missingCaseError.std.ts';
+import { bytesToUuid } from '../../../util/uuidToBytes.std.ts';
+import { createName } from '../../../util/attachmentPath.node.ts';
+import { replaceUnicodeV2 } from '../../../util/Attachment.std.ts';
+import { generateAttachmentKeys } from '../../../AttachmentCrypto.node.ts';
+import { getAttachmentLocalBackupPathFromSnapshotDir } from './localBackup.node.ts';
 import {
   isValidAttachmentKey,
   isValidDigest,
   isValidPlaintextHash,
-} from '../../../types/Crypto.std.js';
-import type { BackupExportOptions, BackupImportOptions } from '../types.std.js';
-import { isTestOrMockEnvironment } from '../../../environment.std.js';
-import { toNumber } from '../../../util/toNumber.std.js';
-import { isKnownProtoEnumMember } from '../../../util/isKnownProtoEnumMember.std.js';
+} from '../../../types/Crypto.std.ts';
+import type { BackupImportOptions } from '../types.std.ts';
+import type { BackupContentPolicy } from '../policy.std.ts';
+import { isTestOrMockEnvironment } from '../../../environment.std.ts';
+import { toNumber } from '../../../util/toNumber.std.ts';
+import { getContentTypeOrOctetStream } from '../../../util/getContentTypeOrOctetStream.std.ts';
+import { isKnownProtoEnumMember } from '../../../util/isKnownProtoEnumMember.std.ts';
+import { isValidDuration } from '../../../util/isValidDuration.std.ts';
 
 export function convertFilePointerToAttachment(
   filePointer: Backups.FilePointer,
@@ -62,24 +65,30 @@ export function convertFilePointerToAttachment(
     blurHash,
     incrementalMac,
     incrementalMacChunkSize,
+    audioWaveform,
+    audioDurationSeconds,
     locatorInfo,
   } = filePointer;
   const doCreateName = testDependencies?._createName ?? createName;
 
-  const commonProps: AttachmentType = {
+  const commonProps: AttachmentType = replaceUnicodeV2({
     size: 0,
-    contentType: contentType
-      ? stringToMIMEType(contentType)
-      : APPLICATION_OCTET_STREAM,
+    contentType: getContentTypeOrOctetStream(contentType),
     width: width ?? undefined,
     height: height ?? undefined,
     fileName: fileName ?? undefined,
     caption: caption ?? undefined,
-    blurHash: blurHash ?? undefined,
+    blurHash: getValidBlurHash(blurHash),
     incrementalMac: undefined,
     chunkSize: undefined,
+    audioWaveform: Bytes.isNotEmpty(audioWaveform)
+      ? Array.from(audioWaveform)
+      : undefined,
+    duration: isValidDuration(audioDurationSeconds)
+      ? DurationInSeconds.fromSeconds(audioDurationSeconds)
+      : undefined,
     downloadPath: doCreateName(),
-  };
+  });
 
   if (Bytes.isNotEmpty(incrementalMac) && incrementalMacChunkSize) {
     commonProps.incrementalMac = Bytes.toBase64(incrementalMac);
@@ -209,12 +218,12 @@ export function convertBackupMessageAttachmentToAttachment(
 export async function getFilePointerForAttachment({
   attachment: rawAttachment,
   getBackupCdnInfo,
-  backupOptions,
+  policy,
   messageReceivedAt,
 }: {
   attachment: Readonly<AttachmentType>;
   getBackupCdnInfo: GetBackupCdnInfoType;
-  backupOptions: BackupExportOptions;
+  policy: BackupContentPolicy;
   messageReceivedAt: number;
 }): Promise<{
   filePointer: Backups.FilePointer.Params;
@@ -231,6 +240,13 @@ export async function getFilePointerForAttachment({
     blurHash: attachment.blurHash ?? null,
     incrementalMac: null,
     incrementalMacChunkSize: null,
+    audioWaveform: attachment.audioWaveform?.length
+      ? new Uint8Array(attachment.audioWaveform)
+      : null,
+    audioDurationSeconds:
+      isAudio(attachment.contentType) && isValidDuration(attachment.duration)
+        ? attachment.duration
+        : null,
     locatorInfo: null,
   };
 
@@ -259,12 +275,13 @@ export async function getFilePointerForAttachment({
     ? await getBackupCdnInfo(remoteMediaId.string)
     : { isInBackupTier: false };
 
+  const isPlaintextExport = policy.attachmentTarget === 'local-plaintext';
   const isLocalBackup =
-    backupOptions.type === 'local-encrypted' ||
-    backupOptions.type === 'plaintext-export';
+    policy.attachmentTarget === 'local-encrypted' ||
+    policy.attachmentTarget === 'local-plaintext';
   filePointer.locatorInfo = getLocatorInfoForAttachment({
     attachment,
-    backupOptions,
+    policy,
     isOnDisk: isAttachmentOnDisk,
     backupTierInfo: remoteBackupStatus,
   });
@@ -277,8 +294,10 @@ export async function getFilePointerForAttachment({
       return {
         filePointer,
         backupJob: {
-          isPlaintextExport: backupOptions.type === 'plaintext-export',
-          mediaName: getLocalBackupFileNameForAttachment(attachment),
+          isPlaintextExport,
+          mediaName: isPlaintextExport
+            ? getPlaintextExportFileNameForAttachment(attachment)
+            : getLocalBackupFileNameForAttachment(attachment),
           type: 'local',
           data: {
             contentType: attachment.contentType,
@@ -294,10 +313,6 @@ export async function getFilePointerForAttachment({
       filePointer,
       backupJob: undefined,
     };
-  }
-
-  if (backupOptions.level !== BackupLevel.Paid) {
-    return { filePointer, backupJob: undefined };
   }
 
   if (remoteBackupStatus.isInBackupTier) {
@@ -372,30 +387,29 @@ function maybeFixupAttachment(attachment: AttachmentType): AttachmentType {
 }
 function getLocatorInfoForAttachment({
   attachment,
-  backupOptions,
+  policy,
   isOnDisk,
   backupTierInfo,
 }: {
   attachment: AttachmentType;
-  backupOptions: BackupExportOptions;
+  policy: BackupContentPolicy;
   isOnDisk: boolean;
   backupTierInfo: BackupCdnInfoType;
 }): Backups.FilePointer.LocatorInfo.Params {
   const isLocalBackup =
-    backupOptions.type === 'local-encrypted' ||
-    backupOptions.type === 'plaintext-export';
+    policy.attachmentTarget === 'local-encrypted' ||
+    policy.attachmentTarget === 'local-plaintext';
 
   const shouldBeLocallyBackedUp =
     isLocalBackup &&
     isOnDisk &&
     hasRequiredInformationForLocalBackup(attachment);
 
-  const isDownloadableFromTransitTier =
-    hasRequiredInformationToDownloadFromTransitTier(attachment);
+  const canDownloadFromTransitTier = isDownloadableFromTransitTier(attachment);
 
   if (
     !shouldBeLocallyBackedUp &&
-    !isDownloadableFromTransitTier &&
+    !canDownloadFromTransitTier &&
     !hasRequiredInformationForRemoteBackup(attachment)
   ) {
     return {
@@ -423,15 +437,10 @@ function getLocatorInfoForAttachment({
     integrityCheck = null;
   }
 
-  let mediaTierCdnNumber: Backups.FilePointer.LocatorInfo.Params['mediaTierCdnNumber'];
-
-  if (backupTierInfo.isInBackupTier && backupTierInfo.cdnNumber != null) {
-    mediaTierCdnNumber = backupTierInfo.cdnNumber;
-  } else if (backupOptions.type === 'cross-client-integration-test') {
-    mediaTierCdnNumber = attachment.backupCdnNumber ?? null;
-  } else {
-    mediaTierCdnNumber = null;
-  }
+  const mediaTierCdnNumber =
+    backupTierInfo.isInBackupTier && backupTierInfo.cdnNumber != null
+      ? backupTierInfo.cdnNumber
+      : null;
 
   return {
     size: attachment.size,
@@ -440,7 +449,7 @@ function getLocatorInfoForAttachment({
       : null,
     integrityCheck,
 
-    ...(isDownloadableFromTransitTier
+    ...(canDownloadFromTransitTier
       ? {
           transitCdnKey: attachment.cdnKey,
           transitCdnNumber: attachment.cdnNumber,

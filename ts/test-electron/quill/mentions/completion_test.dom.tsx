@@ -9,17 +9,17 @@ import type Quill from '@signalapp/quill-cjs';
 import type Keyboard from '@signalapp/quill-cjs/modules/keyboard.js';
 
 import type { MutableRefObject } from 'react';
-import type { MentionCompletionOptions } from '../../../quill/mentions/completion.dom.js';
-import { MentionCompletion } from '../../../quill/mentions/completion.dom.js';
-import type { ConversationType } from '../../../state/ducks/conversations.preload.js';
+import type { MentionCompletionOptions } from '../../../quill/mentions/completion.dom.tsx';
+import { MentionCompletion } from '../../../quill/mentions/completion.dom.tsx';
+import type { ConversationType } from '../../../state/ducks/conversations.preload.ts';
 import {
   MemberRepository,
   _toMembers,
-} from '../../../quill/memberRepository.std.js';
-import type { MemberType } from '../../../quill/memberRepository.std.js';
-import { ThemeType } from '../../../types/Util.std.js';
-import { getDefaultConversationWithServiceId } from '../../../test-helpers/getDefaultConversation.std.js';
-import { setupI18n } from '../../../util/setupI18n.dom.js';
+} from '../../../quill/memberRepository.std.ts';
+import type { MemberType } from '../../../quill/memberRepository.std.ts';
+import { ThemeType } from '../../../types/Util.std.ts';
+import { getDefaultConversationWithServiceId } from '../../../test-helpers/getDefaultConversation.std.ts';
+import { setupI18n } from '../../../util/setupI18n.dom.tsx';
 
 type MiniLeafBlot = {
   value: () => string;
@@ -76,9 +76,10 @@ const members = _toMembers(conversations);
 describe('MentionCompletion', () => {
   let mockQuill: Omit<
     Partial<{ [K in keyof Quill]: SinonStub }>,
-    'keyboard'
+    'keyboard' | 'root'
   > & {
     keyboard: Partial<{ [K in keyof Keyboard]: SinonStub }>;
+    root: HTMLElement;
   };
   let mentionCompletion: MentionCompletion;
 
@@ -88,6 +89,7 @@ describe('MentionCompletion', () => {
     };
 
     const options: MentionCompletionOptions = {
+      getAnchorElement: () => document.createElement('div'),
       getPreferredBadge: () => undefined,
       i18n: setupI18n('en', {}),
       ourConversationId: me.id,
@@ -102,6 +104,7 @@ describe('MentionCompletion', () => {
       getSelection: sinon.stub(),
       keyboard: { addBinding: sinon.stub() },
       on: sinon.stub(),
+      root: document.createElement('div'),
       setSelection: sinon.stub(),
       updateContents: sinon.stub(),
     };

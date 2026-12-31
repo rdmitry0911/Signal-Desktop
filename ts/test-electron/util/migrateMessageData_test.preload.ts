@@ -1,15 +1,15 @@
 // Copyright 2024 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import assert from 'node:assert';
+import { assert } from 'chai';
 import { v7 as uuid } from 'uuid';
-import { _migrateMessageData as migrateMessageData } from '../../messages/migrateMessageData.preload.js';
-import type { MessageAttributesType } from '../../model-types.d.ts';
-import { DataReader, DataWriter } from '../../sql/Client.preload.js';
-import { generateAci } from '../../types/ServiceId.std.js';
-import { postSaveUpdates } from '../../util/cleanup.preload.js';
-import { upgradeMessageSchema } from '../../util/migrations.preload.js';
-import { itemStorage } from '../../textsecure/Storage.preload.js';
+import { _migrateMessageData as migrateMessageData } from '../../messages/migrateMessageData.preload.ts';
+import type { MessageAttributesType } from '../../model-types.std.ts';
+import { DataReader, DataWriter } from '../../sql/Client.dom.ts';
+import { postSaveUpdates } from '../../util/cleanup.preload.ts';
+import { upgradeMessageSchema } from '../../util/migrations.preload.ts';
+import { itemStorage } from '../../textsecure/Storage.dom.ts';
+import { generateAci } from '../../test-helpers/serviceIdUtils.std.ts';
 
 function composeMessage(timestamp: number): MessageAttributesType {
   return {
@@ -31,12 +31,16 @@ describe('utils/migrateMessageData', async () => {
   });
   after(async () => {
     await DataWriter.removeAll();
-    await itemStorage.fetch();
+    await itemStorage.fetch({ DataReader, DataWriter });
   });
   it('increments attempts for messages which fail to save', async () => {
-    const messages = new Array(5)
-      .fill(null)
-      .map((_, idx) => composeMessage(idx + 1));
+    const messages = [
+      composeMessage(1),
+      composeMessage(2),
+      composeMessage(3),
+      composeMessage(4),
+      composeMessage(5),
+    ] as const;
 
     const CANNOT_UPGRADE_MESSAGE_ID = messages[1].id;
     const CANNOT_SAVE_MESSAGE_ID = messages[2].id;
@@ -75,11 +79,11 @@ describe('utils/migrateMessageData', async () => {
         DataWriter.incrementMessagesMigrationAttempts,
     });
 
-    assert.equal(result.done, true);
-    assert.equal(result.numProcessed, 5);
-    assert.equal(result.numSucceeded, 3);
-    assert.equal(result.numFailedSave, 1);
-    assert.equal(result.numFailedUpgrade, 1);
+    assert.strictEqual(result.done, true);
+    assert.strictEqual(result.numProcessed, 5);
+    assert.strictEqual(result.numSucceeded, 3);
+    assert.strictEqual(result.numFailedSave, 1);
+    assert.strictEqual(result.numFailedUpgrade, 1);
 
     const upgradedMessages = await DataReader._getAllMessages();
     for (const message of upgradedMessages) {
@@ -87,11 +91,11 @@ describe('utils/migrateMessageData', async () => {
         message.id === CANNOT_SAVE_MESSAGE_ID ||
         message.id === CANNOT_UPGRADE_MESSAGE_ID
       ) {
-        assert.equal(message.schemaMigrationAttempts, 1);
-        assert.equal(message.schemaVersion, 1);
+        assert.strictEqual(message.schemaMigrationAttempts, 1);
+        assert.strictEqual(message.schemaVersion, 1);
       } else {
-        assert.equal(message.schemaMigrationAttempts ?? 0, 0);
-        assert.equal((message.schemaVersion ?? 0) > 1, true);
+        assert.strictEqual(message.schemaMigrationAttempts ?? 0, 0);
+        assert.strictEqual((message.schemaVersion ?? 0) > 1, true);
       }
     }
   });

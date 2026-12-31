@@ -1,8 +1,6 @@
 // Copyright 2020 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
-
-/* eslint-disable no-bitwise */
-/* eslint-disable max-classes-per-file */
+// oxlint-disable max-classes-per-file
 
 import { z } from 'zod';
 import PQueue from 'p-queue';
@@ -18,97 +16,101 @@ import type { RequireExactlyOne } from 'type-fest';
 import {
   GLOBAL_ZONE,
   signalProtocolStore,
-} from '../SignalProtocolStore.preload.js';
-import { DataWriter } from '../sql/Client.preload.js';
-import type { ConversationModel } from '../models/conversations.preload.js';
-import { assertDev, strictAssert } from '../util/assert.std.js';
-import { parseIntOrThrow } from '../util/parseIntOrThrow.std.js';
-import { uuidToBytes } from '../util/uuidToBytes.std.js';
-import { Address } from '../types/Address.std.js';
-import { QualifiedAddress } from '../types/QualifiedAddress.std.js';
-import type { StoryMessageRecipientsType } from '../types/Stories.std.js';
-import { SenderKeys } from '../LibSignalStores.preload.js';
+} from '../SignalProtocolStore.preload.ts';
+import { DataWriter } from '../sql/Client.dom.ts';
+import type { ConversationModel } from '../models/conversations.preload.ts';
+import { assertDev, strictAssert } from '../util/assert.std.ts';
+import { parseIntOrThrow } from '../util/parseIntOrThrow.std.ts';
+import { uuidToBytes } from '../util/uuidToBytes.std.ts';
+import { Address } from '../types/Address.std.ts';
+import { QualifiedAddress } from '../types/QualifiedAddress.std.ts';
+import type { StoryMessageRecipientsType } from '../types/Stories.std.ts';
+import { SenderKeys } from '../LibSignalStores.node.ts';
 import type {
   TextAttachmentType,
   UploadedAttachmentType,
-} from '../types/Attachment.std.js';
-import type { AciString, ServiceIdString } from '../types/ServiceId.std.js';
+} from '../types/Attachment.std.ts';
+import type { AciString, ServiceIdString } from '../types/ServiceId.std.ts';
 import {
   ServiceIdKind,
   serviceIdSchema,
   isPniString,
-} from '../types/ServiceId.std.js';
+} from '../types/ServiceId.std.ts';
 import {
   toAciObject,
   toPniObject,
   toServiceIdObject,
-} from '../util/ServiceId.node.js';
-import createTaskWithTimeout from './TaskWithTimeout.std.js';
+} from '../util/ServiceId.node.ts';
+import { runTaskWithTimeout } from './TaskWithTimeout.std.ts';
 import type { CallbackResultType } from './Types.d.ts';
 import type {
   SerializedCertificateType,
   SendLogCallbackType,
-} from './OutgoingMessage.preload.js';
-import OutgoingMessage from './OutgoingMessage.preload.js';
-import * as Bytes from '../Bytes.std.js';
-import { getRandomBytes } from '../Crypto.node.js';
-import { SendMessageProtoError, NoSenderKeyError } from './Errors.std.js';
-import { BodyRange } from '../types/BodyRange.std.js';
-import type { RawBodyRange } from '../types/BodyRange.std.js';
-import type { StoryContextType } from '../types/Util.std.js';
-import { concat, isEmpty } from '../util/iterables.std.js';
-import type { SendTypesType } from '../util/handleMessageSend.preload.js';
+} from './OutgoingMessage.preload.ts';
+import OutgoingMessage from './OutgoingMessage.preload.ts';
+import * as Bytes from '../Bytes.std.ts';
+import { getRandomBytes } from '../Crypto.node.ts';
+import { SendMessageProtoError, NoSenderKeyError } from './Errors.std.ts';
+import { BodyRange } from '../types/BodyRange.std.ts';
+import type { RawBodyRange } from '../types/BodyRange.std.ts';
+import type { StoryContextType } from '../types/Util.std.ts';
+import { concat, isEmpty } from '../util/iterables.std.ts';
+import type { SendTypesType } from '../util/handleMessageSend.dom.ts';
 import {
   shouldSaveProto,
   sendTypesEnum,
-} from '../util/handleMessageSend.preload.js';
-import type { DurationInSeconds } from '../util/durations/index.std.js';
-import { SignalService as Proto } from '../protobuf/index.std.js';
-import { createLogger } from '../logging/log.std.js';
-import type { EmbeddedContactWithUploadedAvatar } from '../types/EmbeddedContact.std.js';
+} from '../util/handleMessageSend.dom.ts';
+import type { DurationInSeconds } from '../util/durations/index.std.ts';
+import { SignalService as Proto } from '../protobuf/index.std.ts';
+import { createLogger } from '../logging/log.std.ts';
+import type { EmbeddedContactWithUploadedAvatar } from '../types/EmbeddedContact.std.ts';
 import {
   numberToPhoneType,
   numberToEmailType,
   numberToAddressType,
-} from '../types/EmbeddedContact.std.js';
-import { missingCaseError } from '../util/missingCaseError.std.js';
-import { drop } from '../util/drop.std.js';
+} from '../types/EmbeddedContact.std.ts';
+import { missingCaseError } from '../util/missingCaseError.std.ts';
+import { drop } from '../util/drop.std.ts';
 import type {
   ConversationIdentifier,
   DeleteForMeSyncEventData,
   DeleteMessageSyncTarget,
   AddressableMessage,
-} from './messageReceiverEvents.std.js';
-import { getConversationFromTarget } from '../util/syncIdentifiers.preload.js';
+} from './messageReceiverEvents.std.ts';
+import { getConversationFromTarget } from '../util/syncIdentifiers.dom.ts';
 import type {
   CallDetails,
   CallHistoryDetails,
-} from '../types/CallDisposition.std.js';
+} from '../types/CallDisposition.std.ts';
 import {
   AdhocCallStatus,
   DirectCallStatus,
   GroupCallStatus,
   CallMode,
-} from '../types/CallDisposition.std.js';
+} from '../types/CallDisposition.std.ts';
 import {
   getBytesForPeerId,
   getCallIdForProto,
   getProtoForCallHistory,
-} from '../util/callDisposition.preload.js';
-import { MAX_MESSAGE_COUNT } from '../util/deleteForMe.types.std.js';
-import { isProtoBinaryEncodingEnabled } from '../util/isProtoBinaryEncodingEnabled.dom.js';
-import type { GroupSendToken } from '../types/GroupSendEndorsements.std.js';
-import type { OutgoingPollVote, PollCreateType } from '../types/Polls.dom.js';
-import { itemStorage } from './Storage.preload.js';
-import { accountManager } from './AccountManager.preload.js';
+} from '../util/callDisposition.preload.ts';
+import { MAX_MESSAGE_COUNT } from '../util/deleteForMe.types.std.ts';
+import type { GroupSendToken } from '../types/GroupSendEndorsements.std.ts';
+import type { OutgoingPollVote, PollCreateType } from '../types/Polls.dom.ts';
+import { itemStorage } from './Storage.dom.ts';
+import { accountManager } from './AccountManager.preload.ts';
 import type {
   SendPinMessageType,
   SendUnpinMessageType,
-} from '../types/PinnedMessage.std.js';
+} from '../types/PinnedMessage.std.ts';
+import type { Emoji } from '@signalapp/emoji';
+import type { BlockedNumber } from '../types/StorageKeys.std.ts';
+import { isAciString } from '../util/isAciString.std.ts';
+import { GroupId } from '@signalapp/types';
 
 const log = createLogger('SendMessage');
 
 const MAX_EMBEDDED_GROUP_CHANGE_BYTES = 2048;
+const MAX_INCREMENTAL_MAC_ATTACHMENTS = 10;
 
 export type SendIdentifierData =
   | {
@@ -140,6 +142,7 @@ export type OutgoingQuoteAttachmentType = Readonly<{
 export type OutgoingQuoteType = Readonly<{
   isGiftBadge?: boolean;
   id?: number;
+  groupId: GroupId | null;
   authorAci?: AciString;
   text?: string;
   attachments: ReadonlyArray<OutgoingQuoteAttachmentType>;
@@ -161,9 +164,12 @@ export type OutgoingTextAttachmentType = Omit<TextAttachmentType, 'preview'> & {
 };
 
 export type GroupV2InfoType = {
-  groupChange?: Uint8Array;
-  masterKey: Uint8Array;
+  groupChange?: Uint8Array<ArrayBuffer>;
+  masterKey: Uint8Array<ArrayBuffer>;
   revision: number;
+  p2pGroupChangeOptions?: {
+    deleteData?: Proto.GroupContextV2.DeleteData.Params;
+  };
   members: ReadonlyArray<ServiceIdString>;
 };
 
@@ -175,12 +181,12 @@ export type OutgoingStickerType = Readonly<{
   packId: string;
   packKey: string;
   stickerId: number;
-  emoji?: string;
+  emoji?: Emoji.Variant;
   data: Readonly<UploadedAttachmentType>;
 }>;
 
 export type ReactionType = {
-  emoji?: string;
+  emoji?: Emoji.Variant;
   remove?: boolean;
   targetAuthorAci?: AciString;
   targetTimestamp?: number;
@@ -221,7 +227,7 @@ export type SharedMessageOptionsType = Readonly<{
   pinMessage?: SendPinMessageType;
   pollCreate?: PollCreateType;
   preview?: ReadonlyArray<OutgoingLinkPreviewType>;
-  profileKey?: Uint8Array;
+  profileKey?: Uint8Array<ArrayBuffer>;
   quote?: OutgoingQuoteType;
   reaction?: ReactionType;
   sticker?: OutgoingStickerType;
@@ -285,7 +291,7 @@ class Message {
 
   preview?: ReadonlyArray<OutgoingLinkPreviewType>;
 
-  profileKey?: Uint8Array;
+  profileKey?: Uint8Array<ArrayBuffer>;
 
   quote?: OutgoingQuoteType;
 
@@ -368,20 +374,12 @@ class Message {
         throw new Error('Invalid message flags');
       }
     }
-    if (this.isEndSession()) {
-      if (this.body != null || this.attachments.length !== 0) {
-        throw new Error('Invalid end session message');
-      }
-    } else if (
+    if (
       typeof this.timestamp !== 'number' ||
       (this.body && typeof this.body !== 'string')
     ) {
       throw new Error('Invalid message body');
     }
-  }
-
-  isEndSession() {
-    return (this.flags || 0) & Proto.DataMessage.Flags.END_SESSION;
   }
 
   toProto(): Proto.DataMessage.Params {
@@ -390,6 +388,13 @@ class Message {
     }
 
     let requiredProtocolVersion = 0;
+
+    if (this.isViewOnce) {
+      requiredProtocolVersion = Math.max(
+        requiredProtocolVersion,
+        Proto.DataMessage.ProtocolVersion.VIEW_ONCE_VIDEO
+      );
+    }
 
     if (this.body) {
       const mentionCount = this.bodyRanges
@@ -486,7 +491,7 @@ class Message {
           if (contactEntry.avatar?.avatar) {
             avatar = {
               avatar: contactEntry.avatar.avatar,
-              isProfile: Boolean(contactEntry.avatar.isProfile),
+              isProfile: contactEntry.avatar.isProfile,
             };
           }
 
@@ -495,6 +500,11 @@ class Message {
             organization = contactEntry.organization;
           }
 
+          const hasNickname = Boolean(
+            contactEntry.nickname?.familyName ||
+            contactEntry.nickname?.givenName
+          );
+
           return {
             name,
             email,
@@ -502,6 +512,16 @@ class Message {
             address,
             avatar,
             organization,
+            aciBinary: isAciString(contactEntry.aci)
+              ? toAciObject(contactEntry.aci).getServiceIdBinary()
+              : null,
+            note: contactEntry.note || null,
+            nickname: hasNickname
+              ? {
+                  given: contactEntry.nickname?.givenName || null,
+                  family: contactEntry.nickname?.familyName || null,
+                }
+              : null,
           };
         }
       );
@@ -514,13 +534,11 @@ class Message {
           ? Proto.DataMessage.Quote.Type.GIFT_BADGE
           : Proto.DataMessage.Quote.Type.NORMAL,
         id: this.quote.id === undefined ? null : BigInt(this.quote.id),
-        authorAciBinary:
-          this.quote.authorAci && isProtoBinaryEncodingEnabled()
-            ? toAciObject(this.quote.authorAci).getRawUuidBytes()
-            : null,
-        authorAci: isProtoBinaryEncodingEnabled()
-          ? null
-          : (this.quote.authorAci ?? null),
+        authorAciBinary: this.quote.authorAci
+          ? toAciObject(this.quote.authorAci).getRawUuidBytes()
+          : null,
+        groupId: this.quote.groupId ? GroupId.encode(this.quote.groupId) : null,
+        authorAci: null,
         text: this.quote.text ?? null,
         attachments: this.quote.attachments.map(attachment => {
           return {
@@ -575,13 +593,10 @@ class Message {
     if (this.storyContext) {
       storyContext = {
         sentTimestamp: BigInt(this.storyContext.timestamp),
-        authorAciBinary:
-          this.storyContext.authorAci && isProtoBinaryEncodingEnabled()
-            ? toAciObject(this.storyContext.authorAci).getRawUuidBytes()
-            : null,
-        authorAci: isProtoBinaryEncodingEnabled()
-          ? null
-          : (this.storyContext.authorAci ?? null),
+        authorAciBinary: this.storyContext.authorAci
+          ? toAciObject(this.storyContext.authorAci).getRawUuidBytes()
+          : null,
+        authorAci: null,
       };
     }
 
@@ -589,7 +604,7 @@ class Message {
     if (this.pollCreate) {
       pollCreate = {
         question: this.pollCreate.question,
-        allowMultiple: Boolean(this.pollCreate.allowMultiple),
+        allowMultiple: this.pollCreate.allowMultiple,
         options: this.pollCreate.options.slice(),
       };
       requiredProtocolVersion = Math.max(
@@ -627,9 +642,22 @@ class Message {
       };
     }
 
+    let incrementalMacsIncluded = 0;
     const dataMessage: Proto.DataMessage.Params = {
       timestamp: BigInt(this.timestamp),
-      attachments: this.attachments.slice(),
+      attachments: this.attachments.map(attachment => {
+        if (attachment.incrementalMac != null) {
+          if (incrementalMacsIncluded >= MAX_INCREMENTAL_MAC_ATTACHMENTS) {
+            log.warn(
+              `message.toProto${this.timestamp}: Dropping incremental mac`
+            );
+            return { ...attachment, incrementalMac: null, chunkSize: null };
+          }
+          incrementalMacsIncluded += 1;
+        }
+
+        return attachment;
+      }),
       flags: this.flags ?? 0,
       body: this.body ?? null,
       bodyRanges: this.bodyRanges?.map(toBodyRange) ?? null,
@@ -642,6 +670,11 @@ class Message {
               this.groupV2.groupChange.byteLength <
                 MAX_EMBEDDED_GROUP_CHANGE_BYTES
                 ? this.groupV2.groupChange
+                : null,
+            deleteData:
+              this.groupV2.p2pGroupChangeOptions != null &&
+              this.groupV2.p2pGroupChangeOptions.deleteData != null
+                ? this.groupV2.p2pGroupChangeOptions.deleteData
                 : null,
           }
         : null,
@@ -658,13 +691,10 @@ class Message {
         ? ({
             emoji: this.reaction.emoji ?? null,
             remove: Boolean(this.reaction.remove),
-            targetAuthorAciBinary:
-              this.reaction.targetAuthorAci && isProtoBinaryEncodingEnabled()
-                ? toAciObject(this.reaction.targetAuthorAci).getRawUuidBytes()
-                : null,
-            targetAuthorAci: isProtoBinaryEncodingEnabled()
-              ? null
-              : (this.reaction.targetAuthorAci ?? null),
+            targetAuthorAciBinary: this.reaction.targetAuthorAci
+              ? toAciObject(this.reaction.targetAuthorAci).getRawUuidBytes()
+              : null,
+            targetAuthorAci: null,
             targetSentTimestamp:
               this.reaction.targetTimestamp == null
                 ? null
@@ -736,7 +766,7 @@ export function addPniSignatureMessageToProto({
       `adding pni signature for ${conversation.idForLogging()}`
   );
 
-  // eslint-disable-next-line no-param-reassign
+  // oxlint-disable-next-line no-param-reassign
   proto.pniSignatureMessage = {
     pni: toPniObject(pniSignatureMessage.pni).getRawUuidBytes(),
     signature: pniSignatureMessage.signature,
@@ -760,25 +790,22 @@ export class MessageSender {
       serviceId,
       'private'
     );
-    this.pendingMessages[id] =
-      this.pendingMessages[id] || new PQueue({ concurrency: 1 });
+    this.pendingMessages[id] ??= new PQueue({ concurrency: 1 });
 
     const queue = this.pendingMessages[id];
 
-    const taskWithTimeout = createTaskWithTimeout(
-      runJob,
-      `queueJobForServiceId ${serviceId} ${id}`
+    return queue.add(() =>
+      runTaskWithTimeout(runJob, `queueJobForServiceId ${serviceId} ${id}`)
     );
-
-    return queue.add(taskWithTimeout);
   }
 
   // Attachment upload functions
 
-  static getRandomPadding(): Uint8Array {
+  static getRandomPadding(): Uint8Array<ArrayBuffer> {
     // Generate a random int from 1 and 512
     const buffer = getRandomBytes(2);
-    const paddingLength = (new Uint16Array(buffer)[0] & 0x1ff) + 1;
+    // oxlint-disable-next-line typescript/no-non-null-assertion, no-bitwise
+    const paddingLength = (new Uint16Array(buffer)[0]! & 0x1ff) + 1;
 
     // Generate a random padding buffer of the chosen size
     return getRandomBytes(paddingLength);
@@ -812,9 +839,7 @@ export class MessageSender {
 
     return {
       text: attachmentAttrs.text ?? null,
-      textStyle: attachmentAttrs.textStyle
-        ? Number(attachmentAttrs.textStyle)
-        : 0,
+      textStyle: attachmentAttrs.textStyle ?? 0,
 
       textForegroundColor: attachmentAttrs.textForegroundColor ?? null,
       textBackgroundColor: attachmentAttrs.textBackgroundColor ?? null,
@@ -835,7 +860,7 @@ export class MessageSender {
 
   async getDataOrEditMessage(
     options: Readonly<MessageOptionsType>
-  ): Promise<Uint8Array> {
+  ): Promise<Uint8Array<ArrayBuffer>> {
     const message = await this.getHydratedMessage(options);
     const dataMessage = message.toProto();
 
@@ -863,6 +888,7 @@ export class MessageSender {
             masterKey: groupV2.masterKey,
             revision: groupV2.revision,
             groupChange: null,
+            deleteData: null,
           }
         : null,
       expireTimer: expireTimer ?? null,
@@ -908,7 +934,7 @@ export class MessageSender {
     expireTimer,
     expireTimerVersion,
     pollVote,
-  }: PollVoteBuildOptions): Promise<Uint8Array> {
+  }: PollVoteBuildOptions): Promise<Uint8Array<ArrayBuffer>> {
     const proto = this.createDataMessageProtoForPollVote({
       groupV2,
       timestamp,
@@ -960,6 +986,7 @@ export class MessageSender {
             masterKey: groupV2.masterKey,
             revision: groupV2.revision,
             groupChange: null,
+            deleteData: null,
           }
         : null,
       expireTimer: expireTimer ?? null,
@@ -1030,7 +1057,7 @@ export class MessageSender {
     bodyRanges?: Array<RawBodyRange>;
     fileAttachment?: UploadedAttachmentType;
     groupV2?: GroupV2InfoType;
-    profileKey: Uint8Array;
+    profileKey: Uint8Array<ArrayBuffer>;
     textAttachment?: OutgoingTextAttachmentType;
   }): Promise<Proto.StoryMessage.Params> {
     let attachment: Proto.StoryMessage.Params['attachment'];
@@ -1053,6 +1080,7 @@ export class MessageSender {
             masterKey: groupV2.masterKey,
             revision: groupV2.revision,
             groupChange: groupV2.groupChange ?? null,
+            deleteData: null,
           }
         : null,
       bodyRanges: fileAttachment
@@ -1122,7 +1150,7 @@ export class MessageSender {
   getTypingContentMessage(
     options: Readonly<{
       recipientId?: ServiceIdString;
-      groupId?: Uint8Array;
+      groupId?: Uint8Array<ArrayBuffer>;
       groupMembers: ReadonlyArray<ServiceIdString>;
       isTyping: boolean;
       timestamp?: number;
@@ -1202,8 +1230,12 @@ export class MessageSender {
 
     const blockedIdentifiers = new Set(
       concat(
-        itemStorage.blocked.getBlockedServiceIds(),
-        itemStorage.blocked.getBlockedNumbers()
+        Array.from(itemStorage.blocked.getBlockedServiceIds().values()).map(
+          item => item.serviceId
+        ),
+        Array.from(itemStorage.blocked.getBlockedNumbers().values()).map(
+          item => item.e164
+        )
       )
     );
 
@@ -1504,8 +1536,8 @@ export class MessageSender {
     storyMessage,
     storyMessageRecipients,
   }: Readonly<{
-    encodedDataMessage?: Uint8Array;
-    encodedEditMessage?: Uint8Array;
+    encodedDataMessage?: Uint8Array<ArrayBuffer>;
+    encodedEditMessage?: Uint8Array<ArrayBuffer>;
     timestamp: number;
     destinationE164: string | undefined;
     destinationServiceId: ServiceIdString | undefined;
@@ -1526,7 +1558,12 @@ export class MessageSender {
       editMessage = Proto.EditMessage.decode(encodedEditMessage);
       message = null;
     } else if (encodedDataMessage) {
-      message = Proto.DataMessage.decode(encodedDataMessage);
+      const dataMessage = Proto.DataMessage.decode(encodedDataMessage);
+      // Our other devices can't view our own view-once media, so don't send them
+      //   the attachments. This matches iOS and Android.
+      message = dataMessage.isViewOnce
+        ? { ...dataMessage, attachments: [] }
+        : dataMessage;
       editMessage = null;
     } else {
       message = null;
@@ -1546,7 +1583,7 @@ export class MessageSender {
         ): Promise<Proto.SyncMessage.Sent.UnidentifiedDeliveryStatus.Params> => {
           const conv = window.ConversationController.get(conversationId);
           const serviceId = conv?.getServiceId();
-          let destinationPniIdentityKey: Uint8Array | null = null;
+          let destinationPniIdentityKey: Uint8Array<ArrayBuffer> | null = null;
           if (conv) {
             if (isPniString(serviceId)) {
               const pniIdentityKey =
@@ -1558,17 +1595,10 @@ export class MessageSender {
           }
           return {
             unidentified: conversationIdsWithSealedSender.has(conversationId),
-            ...(isProtoBinaryEncodingEnabled()
-              ? {
-                  destinationServiceId: null,
-                  destinationServiceIdBinary: serviceId
-                    ? toServiceIdObject(serviceId).getServiceIdBinary()
-                    : null,
-                }
-              : {
-                  destinationServiceId: serviceId ?? null,
-                  destinationServiceIdBinary: null,
-                }),
+            destinationServiceId: null,
+            destinationServiceIdBinary: serviceId
+              ? toServiceIdObject(serviceId).getServiceIdBinary()
+              : null,
             destinationPniIdentityKey,
           };
         },
@@ -1581,17 +1611,10 @@ export class MessageSender {
         sent: {
           timestamp: BigInt(timestamp),
           destinationE164: destinationE164 ?? null,
-          ...(isProtoBinaryEncodingEnabled()
-            ? {
-                destinationServiceId: null,
-                destinationServiceIdBinary: destinationServiceId
-                  ? toServiceIdObject(destinationServiceId).getServiceIdBinary()
-                  : null,
-              }
-            : {
-                destinationServiceId: destinationServiceId ?? null,
-                destinationServiceIdBinary: null,
-              }),
+          destinationServiceId: null,
+          destinationServiceIdBinary: destinationServiceId
+            ? toServiceIdObject(destinationServiceId).getServiceIdBinary()
+            : null,
           expirationStartTimestamp: expirationStartTimestamp
             ? BigInt(expirationStartTimestamp)
             : null,
@@ -1602,21 +1625,12 @@ export class MessageSender {
                 recipient
               ): Proto.SyncMessage.Sent.StoryMessageRecipient.Params => {
                 return {
-                  ...(isProtoBinaryEncodingEnabled()
-                    ? {
-                        destinationServiceId: null,
-                        destinationServiceIdBinary:
-                          recipient.destinationServiceId
-                            ? toServiceIdObject(
-                                recipient.destinationServiceId
-                              ).getServiceIdBinary()
-                            : null,
-                      }
-                    : {
-                        destinationServiceId:
-                          recipient.destinationServiceId ?? null,
-                        destinationServiceIdBinary: null,
-                      }),
+                  destinationServiceId: null,
+                  destinationServiceIdBinary: recipient.destinationServiceId
+                    ? toServiceIdObject(
+                        recipient.destinationServiceId
+                      ).getServiceIdBinary()
+                    : null,
                   isAllowedToReply: recipient.isAllowedToReply,
                   distributionListIds: recipient.distributionListIds,
                 };
@@ -1708,6 +1722,42 @@ export class MessageSender {
     };
   }
 
+  static getConfigurationSyncMessage(): SingleProtoJobData {
+    const myAci = itemStorage.user.getCheckedAci();
+
+    const configuration: Proto.SyncMessage.Configuration = {
+      readReceipts: itemStorage.get('read-receipt-setting') ?? null,
+      unidentifiedDeliveryIndicators:
+        itemStorage.get('unidentifiedDeliveryIndicators') ?? null,
+      typingIndicators: itemStorage.get('typingIndicators') ?? null,
+      linkPreviews: itemStorage.get('linkPreviews') ?? null,
+      $unknown: [],
+    };
+
+    const syncMessage = this.padSyncMessage({
+      content: {
+        configuration,
+      },
+    });
+
+    return {
+      contentHint: ContentHint.Resendable,
+      serviceId: myAci,
+      isSyncMessage: true,
+      protoBase64: Bytes.toBase64(
+        Proto.Content.encode({
+          content: {
+            syncMessage,
+          },
+          pniSignatureMessage: null,
+          senderKeyDistributionMessage: null,
+        })
+      ),
+      type: 'configurationSync',
+      urgent: false,
+    };
+  }
+
   static getRequestContactSyncMessage(): SingleProtoJobData {
     const myAci = itemStorage.user.getCheckedAci();
 
@@ -1735,6 +1785,42 @@ export class MessageSender {
         })
       ),
       type: 'contactSyncRequest',
+      urgent: true,
+    };
+  }
+
+  static getContactSyncMessage(
+    pointer: Proto.AttachmentPointer,
+    complete: boolean
+  ): SingleProtoJobData {
+    const myAci = itemStorage.user.getCheckedAci();
+
+    const contacts: Proto.SyncMessage.Contacts = {
+      blob: pointer,
+      complete,
+      $unknown: [],
+    };
+
+    const syncMessage = this.padSyncMessage({
+      content: {
+        contacts,
+      },
+    });
+
+    return {
+      contentHint: ContentHint.Resendable,
+      serviceId: myAci,
+      isSyncMessage: true,
+      protoBase64: Bytes.toBase64(
+        Proto.Content.encode({
+          content: {
+            syncMessage,
+          },
+          pniSignatureMessage: null,
+          senderKeyDistributionMessage: null,
+        })
+      ),
+      type: 'contactSync',
       urgent: true,
     };
   }
@@ -1832,6 +1918,42 @@ export class MessageSender {
     };
   }
 
+  static getKeysSyncMessage(): SingleProtoJobData {
+    const myAci = itemStorage.user.getCheckedAci();
+
+    const masterKeyBase64 = itemStorage.get('masterKey');
+
+    const keys: Proto.SyncMessage.Keys = {
+      master: masterKeyBase64 ? Bytes.fromBase64(masterKeyBase64) : null,
+      accountEntropyPool: itemStorage.get('accountEntropyPool') ?? null,
+      mediaRootBackupKey: itemStorage.get('backupMediaRootKey') ?? null,
+      $unknown: [],
+    };
+
+    const syncMessage = this.padSyncMessage({
+      content: {
+        keys,
+      },
+    });
+
+    return {
+      contentHint: ContentHint.Resendable,
+      serviceId: myAci,
+      isSyncMessage: true,
+      protoBase64: Bytes.toBase64(
+        Proto.Content.encode({
+          content: {
+            syncMessage,
+          },
+          pniSignatureMessage: null,
+          senderKeyDistributionMessage: null,
+        })
+      ),
+      type: 'keySync',
+      urgent: true,
+    };
+  }
+
   static getDeleteForMeSyncMessage(
     data: DeleteForMeSyncEventData
   ): SingleProtoJobData {
@@ -1848,10 +1970,7 @@ export class MessageSender {
         new Array<Proto.SyncMessage.DeleteForMe.AttachmentDelete.Params>(),
     } satisfies Proto.SyncMessage.DeleteForMe.Params;
 
-    const messageDeletes: Map<
-      string,
-      Array<DeleteMessageSyncTarget>
-    > = new Map();
+    const messageDeletes = new Map<string, Array<DeleteMessageSyncTarget>>();
 
     data.forEach(item => {
       if (item.type === 'delete-message') {
@@ -1955,6 +2074,62 @@ export class MessageSender {
     };
   }
 
+  static getUsernameChangeSyncMessage(): SingleProtoJobData {
+    const myAci = itemStorage.user.getCheckedAci();
+
+    const syncMessage = this.padSyncMessage({
+      content: {
+        usernameChange: {},
+      },
+    });
+
+    return {
+      contentHint: ContentHint.Resendable,
+      serviceId: myAci,
+      isSyncMessage: true,
+      protoBase64: Bytes.toBase64(
+        Proto.Content.encode({
+          content: {
+            syncMessage,
+          },
+          pniSignatureMessage: null,
+          senderKeyDistributionMessage: null,
+        })
+      ),
+      type: 'usernameChangeSync',
+      urgent: false,
+    };
+  }
+
+  static getDeviceNameChangeSyncMessage(deviceId: number): SingleProtoJobData {
+    const myAci = itemStorage.user.getCheckedAci();
+
+    const syncMessage = this.padSyncMessage({
+      content: {
+        deviceNameChange: {
+          deviceId,
+        },
+      },
+    });
+
+    return {
+      contentHint: ContentHint.Resendable,
+      serviceId: myAci,
+      isSyncMessage: true,
+      protoBase64: Bytes.toBase64(
+        Proto.Content.encode({
+          content: {
+            syncMessage,
+          },
+          pniSignatureMessage: null,
+          senderKeyDistributionMessage: null,
+        })
+      ),
+      type: 'deviceNameChangeSync',
+      urgent: false,
+    };
+  }
+
   static getAttachmentBackfillSyncMessage(
     targetConversation: ConversationIdentifier,
     targetMessage: AddressableMessage
@@ -1984,7 +2159,44 @@ export class MessageSender {
         })
       ),
       type: 'attachmentBackfillRequestSync',
-      urgent: false,
+      urgent: true,
+    };
+  }
+
+  static getAttachmentBackfillResponseSyncMessage(
+    targetConversation: ConversationIdentifier,
+    targetMessage: AddressableMessage,
+    data: NonNullable<
+      Proto.SyncMessage.AttachmentBackfillResponse.Params['data']
+    >
+  ): SingleProtoJobData {
+    const myAci = itemStorage.user.getCheckedAci();
+
+    const syncMessage = this.padSyncMessage({
+      content: {
+        attachmentBackfillResponse: {
+          targetMessage: toAddressableMessage(targetMessage),
+          targetConversation: toConversationIdentifier(targetConversation),
+          data,
+        },
+      },
+    });
+
+    return {
+      contentHint: ContentHint.Resendable,
+      serviceId: myAci,
+      isSyncMessage: true,
+      protoBase64: Bytes.toBase64(
+        Proto.Content.encode({
+          content: {
+            syncMessage,
+          },
+          pniSignatureMessage: null,
+          senderKeyDistributionMessage: null,
+        })
+      ),
+      type: 'attachmentBackfillResponseSync',
+      urgent: true,
     };
   }
 
@@ -2076,21 +2288,13 @@ export class MessageSender {
 
     const read = new Array<Proto.SyncMessage.Read.Params>();
     for (const r of reads) {
-      if (isProtoBinaryEncodingEnabled()) {
-        read.push({
-          timestamp: BigInt(r.timestamp),
-          senderAci: null,
-          senderAciBinary: r.senderAci
-            ? toAciObject(r.senderAci).getRawUuidBytes()
-            : null,
-        });
-      } else {
-        read.push({
-          timestamp: BigInt(r.timestamp),
-          senderAci: r.senderAci ?? null,
-          senderAciBinary: null,
-        });
-      }
+      read.push({
+        timestamp: BigInt(r.timestamp),
+        senderAci: null,
+        senderAciBinary: r.senderAci
+          ? toAciObject(r.senderAci).getRawUuidBytes()
+          : null,
+      });
     }
 
     const syncMessage = MessageSender.padSyncMessage({
@@ -2123,22 +2327,13 @@ export class MessageSender {
     const myAci = itemStorage.user.getCheckedAci();
 
     const viewed = views.map(
-      ({ senderAci, timestamp }): Proto.SyncMessage.Viewed.Params => {
-        if (isProtoBinaryEncodingEnabled()) {
-          return {
-            timestamp: BigInt(timestamp),
-            senderAci: null,
-            senderAciBinary: senderAci
-              ? toAciObject(senderAci).getRawUuidBytes()
-              : null,
-          };
-        }
-        return {
-          timestamp: BigInt(timestamp),
-          senderAci: senderAci ?? null,
-          senderAciBinary: null,
-        };
-      }
+      ({ senderAci, timestamp }): Proto.SyncMessage.Viewed.Params => ({
+        timestamp: BigInt(timestamp),
+        senderAci: null,
+        senderAciBinary: senderAci
+          ? toAciObject(senderAci).getRawUuidBytes()
+          : null,
+      })
     );
 
     const syncMessage = MessageSender.padSyncMessage({
@@ -2174,7 +2369,8 @@ export class MessageSender {
         `syncViewOnceOpen: ${viewOnceOpens.length} opens provided. Can only handle one.`
       );
     }
-    const { senderAci, timestamp } = viewOnceOpens[0];
+    // oxlint-disable-next-line typescript/no-non-null-assertion
+    const { senderAci, timestamp } = viewOnceOpens[0]!;
 
     if (!senderAci) {
       throw new Error('syncViewOnceOpen: Missing senderAci');
@@ -2185,13 +2381,8 @@ export class MessageSender {
     const viewOnceOpen: Proto.SyncMessage.ViewOnceOpen.Params = {
       timestamp: BigInt(timestamp),
       senderAci: null,
-      senderAciBinary: null,
+      senderAciBinary: toAciObject(senderAci).getRawUuidBytes(),
     };
-    if (isProtoBinaryEncodingEnabled()) {
-      viewOnceOpen.senderAciBinary = toAciObject(senderAci).getRawUuidBytes();
-    } else {
-      viewOnceOpen.senderAci = senderAci;
-    }
 
     const syncMessage = MessageSender.padSyncMessage({
       content: {
@@ -2217,26 +2408,40 @@ export class MessageSender {
 
   static getBlockSync(
     options: Readonly<{
-      e164s: Array<string>;
-      acis: Array<AciString>;
-      groupIds: Array<Uint8Array>;
+      e164s: ReadonlyArray<BlockedNumber>;
+      acis: ReadonlyArray<{
+        blockedAt: number | undefined;
+        aci: AciString;
+      }>;
+      groupIds: ReadonlyArray<{
+        blockedAt: number | undefined;
+        groupId: Uint8Array<ArrayBuffer>;
+      }>;
     }>
   ): SingleProtoJobData {
     const myAci = itemStorage.user.getCheckedAci();
 
     const blocked: Proto.SyncMessage.Blocked.Params = {
-      numbers: options.e164s,
-      acisBinary: null,
+      numbers: options.e164s.map(item => item.e164),
+      blockedE164s: options.e164s.map(item => ({
+        timestamp: item.blockedAt ? BigInt(item.blockedAt) : null,
+        e164: item.e164,
+      })),
+      acisBinary: options.acis.map(item =>
+        toAciObject(item.aci).getRawUuidBytes()
+      ),
       acis: null,
-      groupIds: options.groupIds,
+      blockedAcis: options.acis.map(item => ({
+        timestamp: item.blockedAt ? BigInt(item.blockedAt) : null,
+        aci: item.aci,
+        aciBinary: toAciObject(item.aci).getRawUuidBytes(),
+      })),
+      groupIds: options.groupIds.map(item => item.groupId),
+      blockedGroups: options.groupIds.map(item => ({
+        timestamp: item.blockedAt ? BigInt(item.blockedAt) : null,
+        groupId: item.groupId,
+      })),
     };
-    if (isProtoBinaryEncodingEnabled()) {
-      blocked.acisBinary = options.acis.map(aci =>
-        toAciObject(aci).getRawUuidBytes()
-      );
-    } else {
-      blocked.acis = options.acis;
-    }
 
     const syncMessage = MessageSender.padSyncMessage({
       content: {
@@ -2265,7 +2470,7 @@ export class MessageSender {
   static getMessageRequestResponseSync(
     options: Readonly<{
       threadAci?: AciString;
-      groupId?: Uint8Array;
+      groupId?: Uint8Array<ArrayBuffer>;
       type: number;
     }>
   ): SingleProtoJobData {
@@ -2275,19 +2480,13 @@ export class MessageSender {
       {
         type: options.type,
         groupId: options.groupId ? options.groupId : null,
-        threadAciBinary: null,
+        threadAciBinary:
+          options.threadAci !== undefined
+            ? toAciObject(options.threadAci).getRawUuidBytes()
+            : null,
         threadAci: null,
       };
 
-    if (options.threadAci !== undefined) {
-      if (isProtoBinaryEncodingEnabled()) {
-        messageRequestResponse.threadAciBinary = toAciObject(
-          options.threadAci
-        ).getRawUuidBytes();
-      } else {
-        messageRequestResponse.threadAci = options.threadAci;
-      }
-    }
     const syncMessage = MessageSender.padSyncMessage({
       content: {
         messageRequestResponse,
@@ -2360,7 +2559,7 @@ export class MessageSender {
     destinationE164: string | undefined,
     destinationAci: AciString | undefined,
     state: number,
-    identityKey: Readonly<Uint8Array>
+    identityKey: Readonly<Uint8Array<ArrayBuffer>>
   ): SingleProtoJobData {
     const myAci = itemStorage.user.getCheckedAci();
 
@@ -2373,16 +2572,10 @@ export class MessageSender {
       identityKey,
       nullMessage: MessageSender.getRandomPadding(),
       destinationAci: null,
-      destinationAciBinary: null,
+      destinationAciBinary: destinationAci
+        ? toAciObject(destinationAci).getRawUuidBytes()
+        : null,
     };
-    if (destinationAci) {
-      if (isProtoBinaryEncodingEnabled()) {
-        verified.destinationAciBinary =
-          toAciObject(destinationAci).getRawUuidBytes();
-      } else {
-        verified.destinationAci = destinationAci;
-      }
-    }
 
     const syncMessage = MessageSender.padSyncMessage({
       content: {
@@ -2538,7 +2731,7 @@ export class MessageSender {
 
   static getNullMessage(
     options: Readonly<{
-      padding?: Uint8Array;
+      padding?: Uint8Array<ArrayBuffer>;
     }> = {}
   ): Proto.Content.Params {
     return {
@@ -2568,7 +2761,7 @@ export class MessageSender {
   }: Readonly<{
     contentHint: number;
     messageId?: string;
-    proto: Uint8Array;
+    proto: Uint8Array<ArrayBuffer>;
     sendType: SendTypesType;
     timestamp: number;
     urgent: boolean;
@@ -2581,7 +2774,7 @@ export class MessageSender {
       deviceIds,
     }: {
       serviceId: ServiceIdString;
-      deviceIds: Array<number>;
+      deviceIds: ReadonlyArray<number>;
     }) => {
       if (!shouldSaveProto(sendType)) {
         return;
@@ -2637,7 +2830,7 @@ export class MessageSender {
     recipients,
     sendLogCallback,
     story,
-    timestamp = Date.now(),
+    timestamp,
     urgent,
   }: Readonly<{
     contentHint: number;
@@ -2650,9 +2843,11 @@ export class MessageSender {
     timestamp: number;
     urgent: boolean;
   }>): Promise<CallbackResultType> {
-    const myE164 = itemStorage.user.getNumber();
+    const myE164 = itemStorage.user.getOptionalNumber();
     const myAci = itemStorage.user.getAci();
-    const serviceIds = recipients.filter(id => id !== myE164 && id !== myAci);
+    const serviceIds = recipients.filter(id => {
+      return (myE164 == null || id !== myE164) && id !== myAci;
+    });
 
     if (serviceIds.length === 0) {
       const dataMessage = proto.content?.dataMessage
@@ -2723,6 +2918,7 @@ export class MessageSender {
     const senderKeyDistributionMessage =
       await signalProtocolStore.enqueueSenderKeyJob(address, async () => {
         const senderKeyStore = new SenderKeys({
+          signalProtocolStore,
           ourServiceId: ourAci,
           zone: GLOBAL_ZONE,
         });
@@ -2823,33 +3019,21 @@ function toAddressableMessage(
 
   let author: Proto.AddressableMessage.Params['author'];
   if (message.type === 'aci') {
-    if (isProtoBinaryEncodingEnabled()) {
-      author = {
-        authorServiceIdBinary: toAciObject(
-          message.authorAci
-        ).getServiceIdBinary(),
-      };
-    } else {
-      author = {
-        authorServiceId: message.authorAci,
-      };
-    }
+    author = {
+      authorServiceIdBinary: toAciObject(
+        message.authorAci
+      ).getServiceIdBinary(),
+    };
   } else if (message.type === 'e164') {
     author = {
       authorE164: message.authorE164,
     };
   } else if (message.type === 'pni') {
-    if (isProtoBinaryEncodingEnabled()) {
-      author = {
-        authorServiceIdBinary: toPniObject(
-          message.authorPni
-        ).getServiceIdBinary(),
-      };
-    } else {
-      author = {
-        authorServiceId: message.authorPni,
-      };
-    }
+    author = {
+      authorServiceIdBinary: toPniObject(
+        message.authorPni
+      ).getServiceIdBinary(),
+    };
   } else {
     throw missingCaseError(message);
   }
@@ -2864,34 +3048,20 @@ function toConversationIdentifier(
   conversation: ConversationIdentifier
 ): Proto.ConversationIdentifier.Params {
   if (conversation.type === 'aci') {
-    if (isProtoBinaryEncodingEnabled()) {
-      return {
-        identifier: {
-          threadServiceIdBinary: toAciObject(
-            conversation.aci
-          ).getServiceIdBinary(),
-        },
-      };
-    }
     return {
       identifier: {
-        threadServiceId: conversation.aci,
+        threadServiceIdBinary: toAciObject(
+          conversation.aci
+        ).getServiceIdBinary(),
       },
     };
   }
   if (conversation.type === 'pni') {
-    if (isProtoBinaryEncodingEnabled()) {
-      return {
-        identifier: {
-          threadServiceIdBinary: toPniObject(
-            conversation.pni
-          ).getServiceIdBinary(),
-        },
-      };
-    }
     return {
       identifier: {
-        threadServiceId: conversation.pni,
+        threadServiceIdBinary: toPniObject(
+          conversation.pni
+        ).getServiceIdBinary(),
       },
     };
   }
@@ -2917,15 +3087,9 @@ function toBodyRange(bodyRange: RawBodyRange): Proto.BodyRange.Params {
 
   let associatedValue: Proto.BodyRange.Params['associatedValue'];
   if (BodyRange.isMention(bodyRange)) {
-    if (isProtoBinaryEncodingEnabled()) {
-      associatedValue = {
-        mentionAciBinary: toAciObject(bodyRange.mentionAci).getRawUuidBytes(),
-      };
-    } else {
-      associatedValue = {
-        mentionAci: bodyRange.mentionAci,
-      };
-    }
+    associatedValue = {
+      mentionAciBinary: toAciObject(bodyRange.mentionAci).getRawUuidBytes(),
+    };
   } else if (BodyRange.isFormatting(bodyRange)) {
     associatedValue = {
       style: bodyRange.style,

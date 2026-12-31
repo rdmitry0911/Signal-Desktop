@@ -15,7 +15,7 @@ import { promisify } from 'node:util';
 import {
   PluginSandboxProblem,
   type PluginSandboxProblemInfo,
-} from '../ts/types/PluginSurface.std.js';
+} from '../ts/types/PluginSurface.std.ts';
 
 const CHECK_TIMEOUT_MS = 5000;
 const MAX_DETAIL_LENGTH = 300;

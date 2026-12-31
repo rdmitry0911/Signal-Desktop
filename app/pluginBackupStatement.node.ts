@@ -67,7 +67,7 @@ export async function hashContents(
     done += bytes;
     onProgress(done, total);
   };
-  const lines = new Array<{ name: Buffer; line: string }>();
+  const lines = new Array<{ name: Buffer<ArrayBuffer>; line: string }>();
   const queue = paths.values();
   const work = async () => {
     for (const path of queue) {

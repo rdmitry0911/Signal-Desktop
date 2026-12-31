@@ -8,9 +8,9 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, readdir, realpath, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import type { BackupAccount } from '../ts/types/IsolatedBackup.std.js';
-import { PROFILE, type readIsolatedBackup } from './IsolatedBackup.main.js';
-import { requireSpace } from './pluginFileHandlers.main.js';
+import type { BackupAccount } from '../ts/types/IsolatedBackup.std.ts';
+import { PROFILE, type readIsolatedBackup } from './IsolatedBackup.main.ts';
+import { requireSpace } from './pluginFileHandlers.main.ts';
 
 const WORK_DIRECTORY = 'added-history';
 

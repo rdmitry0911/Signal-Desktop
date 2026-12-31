@@ -1,50 +1,43 @@
 // Copyright 2021 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { ComponentType } from 'react';
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  Fragment,
-} from 'react';
-import { AttachmentList } from './conversation/AttachmentList.dom.js';
-import type { AttachmentForUIType } from '../types/Attachment.std.js';
-import { Button } from './Button.dom.js';
-import { ConfirmationDialog } from './ConfirmationDialog.dom.js';
-import { ContactCheckboxDisabledReason } from './conversationList/ContactCheckbox.dom.js';
-import type { Row } from './ConversationList.dom.js';
-import { ConversationList, RowType } from './ConversationList.dom.js';
-import type { ConversationType } from '../state/ducks/conversations.preload.js';
-import type { PreferredBadgeSelectorType } from '../state/selectors/badges.preload.js';
-import type { LocalizerType, ThemeType } from '../types/Util.std.js';
-import type { SmartCompositionTextAreaProps } from '../state/smart/CompositionTextArea.preload.js';
-import { SearchInput } from './SearchInput.dom.js';
-import { StagedLinkPreview } from './conversation/StagedLinkPreview.dom.js';
-import { filterAndSortConversations } from '../util/filterAndSortConversations.std.js';
+import type { ComponentType, JSX } from 'react';
+import { useCallback, useEffect, useMemo, useState, Fragment } from 'react';
+import classNames from 'classnames';
+import { AttachmentList } from './conversation/AttachmentList.dom.tsx';
+import type { AttachmentForUIType } from '../types/Attachment.std.ts';
+import { ContactCheckboxDisabledReason } from './conversationList/ContactCheckbox.dom.tsx';
+import type { Row } from './ConversationList.dom.tsx';
+import { ConversationList, RowType } from './ConversationList.dom.tsx';
+import type { ConversationType } from '../state/ducks/conversations.preload.ts';
+import type { PreferredBadgeSelectorType } from '../state/selectors/badges.std.ts';
+import type { LocalizerType, ThemeType } from '../types/Util.std.ts';
+import type { SmartCompositionTextAreaProps } from '../state/smart/CompositionTextArea.preload.tsx';
+import { StagedLinkPreview } from './conversation/StagedLinkPreview.dom.tsx';
+import { filterAndSortConversations } from '../util/filterAndSortConversations.std.ts';
 import {
   shouldNeverBeCalled,
   asyncShouldNeverBeCalled,
-} from '../util/shouldNeverBeCalled.std.js';
-import type { LinkPreviewForUIType } from '../types/message/LinkPreviews.std.js';
-import { LinkPreviewSourceType } from '../types/LinkPreview.std.js';
-import { ToastType } from '../types/Toast.dom.js';
-import type { ShowToastAction } from '../state/ducks/toast.preload.js';
-import type { HydratedBodyRangesType } from '../types/BodyRange.std.js';
-import { applyRangesToText } from '../types/BodyRange.std.js';
-import { UserText } from './UserText.dom.js';
-import { Modal } from './Modal.dom.js';
-import { SizeObserver } from '../hooks/useSizeObserver.dom.js';
+} from '../util/shouldNeverBeCalled.std.ts';
+import type { LinkPreviewForUIType } from '../types/message/LinkPreviews.std.ts';
+import { ToastType } from '../types/Toast.std.ts';
+import type { ShowToastAction } from '../state/ducks/toast.dom.ts';
+import type { HydratedBodyRangesType } from '../types/BodyRange.std.ts';
+import { UserText } from './UserText.dom.tsx';
+import { AxoDialog } from '@signalapp/axo/AxoDialog';
+import { AxoSearchField } from '@signalapp/axo/AxoSearchField';
+import { AxoTheme } from '@signalapp/axo/AxoTheme';
+import { tw } from '@signalapp/axo/tw';
+import { SizeObserver } from '../hooks/useSizeObserver.dom.tsx';
 import {
   isDraftEditable,
   isDraftForwardable,
   type MessageForwardDraft,
-} from '../types/ForwardDraft.std.js';
-import { missingCaseError } from '../util/missingCaseError.std.js';
-import { Theme } from '../util/theme.std.js';
-import { EmojiSkinTone } from './fun/data/emojis.std.js';
+} from '../types/ForwardDraft.std.ts';
+import { missingCaseError } from '../util/missingCaseError.std.ts';
+import { Theme, themeClassName } from '../util/theme.std.ts';
+import { Emoji } from '@signalapp/emoji';
+import { AxoConfirmDialog } from '@signalapp/axo/AxoConfirmDialog';
 
 export enum ForwardMessagesModalType {
   Forward,
@@ -63,9 +56,7 @@ export type DataPropsType = {
   i18n: LocalizerType;
   isInFullScreenCall: boolean;
 
-  linkPreviewForSource: (
-    source: LinkPreviewSourceType
-  ) => LinkPreviewForUIType | void;
+  linkPreview: LinkPreviewForUIType | void;
   onClose: () => void;
   onChange: (
     updatedDrafts: ReadonlyArray<MessageForwardDraft>,
@@ -91,7 +82,7 @@ export function ForwardMessagesModal({
   drafts,
   candidateConversations,
   doForwardMessages,
-  linkPreviewForSource,
+  linkPreview,
   getPreferredBadge,
   i18n,
   isInFullScreenCall,
@@ -102,8 +93,7 @@ export function ForwardMessagesModal({
   showToast,
   theme,
   regionCode,
-}: PropsType): React.JSX.Element {
-  const inputRef = useRef<null | HTMLInputElement>(null);
+}: PropsType): JSX.Element {
   const [selectedContacts, setSelectedContacts] = useState<
     Array<ConversationType>
   >([]);
@@ -118,9 +108,7 @@ export function ForwardMessagesModal({
   const lonelyDraft = isLonelyDraft ? drafts[0] : null;
   const isLonelyDraftEditable =
     lonelyDraft != null && isDraftEditable(lonelyDraft);
-  const lonelyLinkPreview = isLonelyDraft
-    ? linkPreviewForSource(LinkPreviewSourceType.ForwardMessageModal)
-    : null;
+  const lonelyLinkPreview = isLonelyDraft ? linkPreview : null;
 
   const hasSelectedMaximumNumberOfContacts =
     selectedContacts.length >= MAX_FORWARD;
@@ -135,7 +123,7 @@ export function ForwardMessagesModal({
   const canForwardMessages =
     hasContactsSelected && drafts.every(isDraftForwardable);
 
-  const forwardMessages = React.useCallback(() => {
+  const forwardMessages = useCallback(() => {
     if (!canForwardMessages) {
       showToast({ toastType: ToastType.CannotForwardEmptyMessage });
       return;
@@ -146,28 +134,7 @@ export function ForwardMessagesModal({
       const previews = lonelyLinkPreview?.domain ? [lonelyLinkPreview] : [];
       doForwardMessages(conversationIds, [{ ...lonelyDraft, previews }]);
     } else {
-      doForwardMessages(
-        conversationIds,
-        drafts.map(draft => {
-          // We don't keep @mention bodyRanges in multi-forward scenarios
-          const result = applyRangesToText(
-            {
-              body: draft.messageBody ?? '',
-              bodyRanges: draft.bodyRanges ?? [],
-            },
-            {
-              replaceMentions: true,
-              replaceSpoilers: false,
-            }
-          );
-
-          return {
-            ...draft,
-            messageBody: result.body,
-            bodyRanges: result.bodyRanges,
-          };
-        })
-      );
+      doForwardMessages(conversationIds, drafts);
     }
   }, [
     drafts,
@@ -264,41 +231,14 @@ export function ForwardMessagesModal({
     };
   };
 
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
-
-  const footer = (
-    <div className="module-ForwardMessageModal__footer">
-      <div>
-        {selectedContacts.map((contact, index) => {
-          return (
-            <Fragment key={contact.id}>
-              <UserText text={contact.title} />
-              {index < selectedContacts.length - 1 ? ', ' : ''}
-            </Fragment>
-          );
-        })}
-      </div>
-      <div>
-        {isEditingMessage || !isLonelyDraftEditable ? (
-          <Button
-            aria-label={i18n('icu:ForwardMessageModal--continue')}
-            className="module-ForwardMessageModal__send-button module-ForwardMessageModal__send-button--forward"
-            aria-disabled={!canForwardMessages}
-            onClick={forwardMessages}
-          />
-        ) : (
-          <Button
-            aria-label={i18n('icu:forwardMessage')}
-            className="module-ForwardMessageModal__send-button module-ForwardMessageModal__send-button--continue"
-            disabled={!hasContactsSelected}
-            onClick={() => setIsEditingMessage(true)}
-          />
-        )}
-      </div>
-    </div>
-  );
+  const selectedContactNames = selectedContacts.map((contact, index) => {
+    return (
+      <Fragment key={contact.id}>
+        <UserText text={contact.title} />
+        {index < selectedContacts.length - 1 ? ', ' : ''}
+      </Fragment>
+    );
+  });
 
   let title: string;
   if (
@@ -312,122 +252,195 @@ export function ForwardMessagesModal({
     throw missingCaseError(type);
   }
 
-  const modalTheme = isInFullScreenCall ? Theme.Dark : undefined;
+  // Legacy children (ConversationList, the composer) need a `.dark-theme`
+  // ancestor; AxoTheme.Override only covers Axo parts
+  const legacyThemeClassName = isInFullScreenCall
+    ? themeClassName(Theme.Dark)
+    : undefined;
+
+  const handleOpenChange = useCallback(
+    (open: boolean) => {
+      if (!open) {
+        onClose();
+      }
+    },
+    [onClose]
+  );
 
   return (
     <>
-      {cannotMessage && (
-        <ConfirmationDialog
-          dialogName="ForwardMessageModal.confirm"
-          cancelText={i18n('icu:Confirmation--confirm')}
-          i18n={i18n}
-          onClose={() => setCannotMessage(false)}
-        >
-          {i18n('icu:GroupV2--cannot-send')}
-        </ConfirmationDialog>
-      )}
-      <Modal
-        modalName="ForwardMessageModal"
-        hasXButton
-        i18n={i18n}
-        onClose={onClose}
-        onBackButtonClick={isEditingMessage ? handleBackOrClose : undefined}
-        moduleClassName="module-ForwardMessageModal"
-        title={title}
-        theme={modalTheme}
-        padded={false}
-        modalFooter={footer}
-        noMouseClose
+      <AxoConfirmDialog.Root
+        open={cannotMessage}
+        onOpenChange={setCannotMessage}
+        // @ts-expect-error ConfirmationDialog migration: Needs title
+        title={null}
+        description={i18n('icu:GroupV2--cannot-send')}
       >
-        {isEditingMessage && lonelyDraft != null ? (
-          <ForwardMessageEditor
-            draft={lonelyDraft}
-            linkPreview={lonelyLinkPreview}
-            onChange={(messageBody, bodyRanges) => {
-              onChange([{ ...lonelyDraft, messageBody, bodyRanges }]);
-            }}
-            onChangeAttachments={attachments => {
-              onChange([{ ...lonelyDraft, attachments }]);
-            }}
-            removeLinkPreview={removeLinkPreview}
-            theme={theme}
-            i18n={i18n}
-            RenderCompositionTextArea={RenderCompositionTextArea}
-            onSubmit={forwardMessages}
-          />
-        ) : (
-          <div className="module-ForwardMessageModal__main-body">
-            <SearchInput
-              disabled={candidateConversations.length === 0}
-              i18n={i18n}
-              placeholder={i18n('icu:contactSearchPlaceholder')}
-              onChange={event => {
-                setSearchTerm(event.target.value);
-              }}
-              ref={inputRef}
-              value={searchTerm}
-            />
-            {candidateConversations.length ? (
-              <SizeObserver>
-                {(ref, size) => (
-                  <div
-                    className="module-ForwardMessageModal__list-wrapper"
-                    ref={ref}
-                  >
-                    <ConversationList
-                      dimensions={size ?? undefined}
-                      getPreferredBadge={getPreferredBadge}
-                      getRow={getRow}
-                      i18n={i18n}
-                      onClickArchiveButton={shouldNeverBeCalled}
-                      onClickContactCheckbox={(
-                        conversationId: string,
-                        disabledReason:
-                          | undefined
-                          | ContactCheckboxDisabledReason
-                      ) => {
-                        if (
-                          disabledReason !==
-                          ContactCheckboxDisabledReason.MaximumContactsSelected
-                        ) {
-                          toggleSelectedConversation(conversationId);
-                        }
-                      }}
-                      lookupConversationWithoutServiceId={
-                        asyncShouldNeverBeCalled
-                      }
-                      showConversation={shouldNeverBeCalled}
-                      showUserNotFoundModal={shouldNeverBeCalled}
-                      setIsFetchingUUID={shouldNeverBeCalled}
-                      onClickClearFilterButton={shouldNeverBeCalled}
-                      onPreloadConversation={shouldNeverBeCalled}
-                      onSelectConversation={shouldNeverBeCalled}
-                      blockConversation={shouldNeverBeCalled}
-                      removeConversation={shouldNeverBeCalled}
-                      onOutgoingAudioCallInConversation={shouldNeverBeCalled}
-                      onOutgoingVideoCallInConversation={shouldNeverBeCalled}
-                      renderMessageSearchResult={() => {
-                        shouldNeverBeCalled();
-                        return <div />;
-                      }}
-                      rowCount={rowCount}
-                      shouldRecomputeRowHeights={false}
-                      showChooseGroupMembers={shouldNeverBeCalled}
-                      showFindByUsername={shouldNeverBeCalled}
-                      showFindByPhoneNumber={shouldNeverBeCalled}
-                      theme={theme}
-                    />
-                  </div>
-                )}
-              </SizeObserver>
-            ) : (
-              <div className="module-ForwardMessageModal__no-candidate-contacts">
-                {i18n('icu:noContactsFound')}
-              </div>
+        <AxoConfirmDialog.Ok />
+      </AxoConfirmDialog.Root>
+      <AxoTheme.Override theme={isInFullScreenCall ? 'force-dark' : 'auto'}>
+        <AxoDialog.Root open onOpenChange={handleOpenChange}>
+          <AxoDialog.Content
+            size="md"
+            escape={
+              hasContactsSelected || isEditingMessage
+                ? 'cancel-is-destructive'
+                : 'cancel-is-noop'
+            }
+          >
+            <AxoDialog.Header>
+              {isEditingMessage && (
+                <AxoDialog.Back onClick={handleBackOrClose} />
+              )}
+              <AxoDialog.Title>{title}</AxoDialog.Title>
+              <AxoDialog.Close />
+            </AxoDialog.Header>
+            {!isEditingMessage && (
+              <AxoDialog.Search>
+                <AxoSearchField.Root
+                  value={searchTerm}
+                  onValueChange={setSearchTerm}
+                  disabled={candidateConversations.length === 0}
+                >
+                  <AxoSearchField.Icon />
+                  <AxoSearchField.Input
+                    placeholder={i18n('icu:contactSearchPlaceholder')}
+                    autoFocus
+                  />
+                  <AxoSearchField.Clear />
+                </AxoSearchField.Root>
+              </AxoDialog.Search>
             )}
-          </div>
-        )}
-      </Modal>
+            <AxoDialog.Body
+              scrollbarWidth="none"
+              // The list and the composer have their own scroll containers
+              padding="deprecated-only-scrollbar-gutter"
+            >
+              <div
+                className={classNames(
+                  'module-ForwardMessageModal',
+                  legacyThemeClassName,
+                  tw('flex h-90 flex-col')
+                )}
+              >
+                {isEditingMessage && lonelyDraft != null ? (
+                  <ForwardMessageEditor
+                    draft={lonelyDraft}
+                    linkPreview={lonelyLinkPreview}
+                    onChange={(messageBody, bodyRanges) => {
+                      onChange([{ ...lonelyDraft, messageBody, bodyRanges }]);
+                    }}
+                    onChangeAttachments={attachments => {
+                      onChange([{ ...lonelyDraft, attachments }]);
+                    }}
+                    removeLinkPreview={removeLinkPreview}
+                    theme={theme}
+                    i18n={i18n}
+                    RenderCompositionTextArea={RenderCompositionTextArea}
+                    onSubmit={forwardMessages}
+                  />
+                ) : (
+                  <>
+                    {candidateConversations.length ? (
+                      <SizeObserver>
+                        {(ref, size) => (
+                          <div
+                            className="module-ForwardMessageModal__list-wrapper"
+                            ref={ref}
+                          >
+                            <ConversationList
+                              dimensions={
+                                size?.hidden === false ? size : undefined
+                              }
+                              getPreferredBadge={getPreferredBadge}
+                              getRow={getRow}
+                              i18n={i18n}
+                              onClickArchiveButton={shouldNeverBeCalled}
+                              onClickContactCheckbox={(
+                                conversationId: string,
+                                disabledReason:
+                                  | undefined
+                                  | ContactCheckboxDisabledReason
+                              ) => {
+                                if (
+                                  disabledReason !==
+                                  ContactCheckboxDisabledReason.MaximumContactsSelected
+                                ) {
+                                  toggleSelectedConversation(conversationId);
+                                }
+                              }}
+                              lookupConversationWithoutServiceId={
+                                asyncShouldNeverBeCalled
+                              }
+                              showConversation={shouldNeverBeCalled}
+                              showUserNotFoundModal={shouldNeverBeCalled}
+                              setIsFetchingUUID={shouldNeverBeCalled}
+                              onClickClearFilterButton={shouldNeverBeCalled}
+                              onPreloadConversation={shouldNeverBeCalled}
+                              onSelectConversation={shouldNeverBeCalled}
+                              blockConversation={shouldNeverBeCalled}
+                              removeConversation={shouldNeverBeCalled}
+                              onOutgoingAudioCallInConversation={
+                                shouldNeverBeCalled
+                              }
+                              onOutgoingVideoCallInConversation={
+                                shouldNeverBeCalled
+                              }
+                              renderMessageSearchResult={() => {
+                                shouldNeverBeCalled();
+                                return <div />;
+                              }}
+                              rowCount={rowCount}
+                              shouldRecomputeRowHeights={false}
+                              resetShouldRecomputeRowHeights={
+                                shouldNeverBeCalled
+                              }
+                              showChooseGroupMembers={shouldNeverBeCalled}
+                              showFindByUsername={shouldNeverBeCalled}
+                              showFindByPhoneNumber={shouldNeverBeCalled}
+                              theme={theme}
+                            />
+                          </div>
+                        )}
+                      </SizeObserver>
+                    ) : (
+                      <div className="module-ForwardMessageModal__no-candidate-contacts">
+                        {i18n('icu:noContactsFound')}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </AxoDialog.Body>
+            <AxoDialog.Footer>
+              <AxoDialog.FooterContent>
+                <span className={legacyThemeClassName}>
+                  {selectedContactNames}
+                </span>
+              </AxoDialog.FooterContent>
+              <AxoDialog.Actions>
+                {isEditingMessage || !isLonelyDraftEditable ? (
+                  <AxoDialog.IconAction
+                    variant="strong-primary"
+                    symbol="send-fill"
+                    label={i18n('icu:ForwardMessageModal--continue')}
+                    disabled={!canForwardMessages}
+                    onClick={forwardMessages}
+                  />
+                ) : (
+                  <AxoDialog.IconAction
+                    variant="strong-primary"
+                    symbol="arrow-[end]"
+                    label={i18n('icu:forwardMessage')}
+                    disabled={!hasContactsSelected}
+                    onClick={() => setIsEditingMessage(true)}
+                  />
+                )}
+              </AxoDialog.Actions>
+            </AxoDialog.Footer>
+          </AxoDialog.Content>
+        </AxoDialog.Root>
+      </AxoTheme.Override>
     </>
   );
 }
@@ -435,7 +448,7 @@ export function ForwardMessagesModal({
 type ForwardMessageEditorProps = Readonly<{
   draft: MessageForwardDraft;
   linkPreview: LinkPreviewForUIType | null | void;
-  removeLinkPreview(): void;
+  removeLinkPreview: () => void;
   RenderCompositionTextArea: ComponentType<SmartCompositionTextAreaProps>;
   onChange: (
     messageText: string,
@@ -460,7 +473,7 @@ function ForwardMessageEditor({
   onChangeAttachments,
   onSubmit,
   theme,
-}: ForwardMessageEditorProps): React.JSX.Element {
+}: ForwardMessageEditorProps): JSX.Element {
   const { attachments } = draft;
   return (
     <div className="module-ForwardMessageModal__main-body">
@@ -499,7 +512,7 @@ function ForwardMessageEditor({
         onChange={onChange}
         onSubmit={onSubmit}
         theme={theme}
-        emojiSkinToneDefault={EmojiSkinTone.None}
+        emojiSkinToneDefault={Emoji.SkinTone.None}
       />
     </div>
   );

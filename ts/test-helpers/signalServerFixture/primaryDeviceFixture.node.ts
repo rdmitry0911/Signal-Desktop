@@ -1,5 +1,6 @@
-// Copyright 2026 Rinq Contributors
+// Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
+// Copyright 2026 Rinq Contributors
 
 /**
  * G2b-4 — `PrimaryDeviceFixture` API surface for the local
@@ -79,8 +80,8 @@
 
 import * as crypto from 'node:crypto';
 
+import type { IdentityKeyPair } from '@signalapp/libsignal-client';
 import {
-  IdentityKeyPair,
   KEMKeyPair,
   type KEMPublicKey,
   type KEMSecretKey,
@@ -94,19 +95,17 @@ import {
   type SecondarySignedPreKeyRecord,
   type SendDataMessageToSecondaryOptions,
   type SendDataMessageToSecondaryResult,
-} from './sendDataMessageToSecondary.node.js';
+} from './sendDataMessageToSecondary.node.ts';
 import {
   receiveQueuedEnvelopes,
   type ReceiveQueuedEnvelopesOptions,
   type ReceiveQueuedEnvelopesResult,
-  type ReceivedEnvelope,
-} from './receiveQueuedEnvelopes.node.js';
+} from './receiveQueuedEnvelopes.node.ts';
 import ProvisioningCipher, {
   type ProvisionDecryptResult,
-} from '../../textsecure/ProvisioningCipher.node.js';
-import { SignalService as Proto } from '../../protobuf/index.std.js';
+} from '../../textsecure/ProvisioningCipher.node.ts';
 
-import type { LinkDeviceToken } from './sendProvisionEnvelope.node.js';
+import type { LinkDeviceToken } from './sendProvisionEnvelope.node.ts';
 import {
   buildProvisionMessage,
   encryptProvisionEnvelope,
@@ -114,17 +113,17 @@ import {
   putProvisionEnvelope,
   requestLinkDeviceToken,
   type SyntheticSecondary,
-} from './sendProvisionEnvelope.node.js';
+} from './sendProvisionEnvelope.node.ts';
 import {
   completeDeviceLinkingFlow,
   type CompleteDeviceLinkingResult,
   type DeviceInfoSummary,
   type LinkDeviceResponse,
-} from './completeDeviceLinking.node.js';
+} from './completeDeviceLinking.node.ts';
 import {
   registerPrimaryDevice,
   type RegisteredPrimaryDevice,
-} from './registerPrimaryDevice.node.js';
+} from './registerPrimaryDevice.node.ts';
 
 const DEFAULT_FIXTURE_URL = 'http://localhost:8080';
 const DEFAULT_TEST_NUMBER = '+15555550100';
@@ -221,7 +220,7 @@ export class PrimaryDeviceFixture {
    * EXACT `provisioning_url` string that was returned to the donor.
    * `completePendingLink()` removes the entry on success or failure.
    */
-  readonly #pendingLinks: Map<string, PendingLink> = new Map();
+  readonly #pendingLinks = new Map<string, PendingLink>();
   /**
    * Linked secondaries keyed by `${aci}.${deviceId}`. Populated
    * by `completePendingLink` so subsequent
@@ -229,7 +228,7 @@ export class PrimaryDeviceFixture {
    * stored prekey/registration material from the lookup key.
    * Cleared by `dispose()`.
    */
-  readonly #linkedSecondaries: Map<string, LinkedSecondaryRecord> = new Map();
+  readonly #linkedSecondaries = new Map<string, LinkedSecondaryRecord>();
 
   constructor(options: PrimaryDeviceFixtureOptions = {}) {
     this.#fixtureUrl = (options.fixtureUrl ?? DEFAULT_FIXTURE_URL).replace(
@@ -310,9 +309,7 @@ export class PrimaryDeviceFixture {
     this.#assertNotDisposed();
     const primary = this.#primary;
     if (primary == null) {
-      throw new Error(
-        'PrimaryDeviceFixture.getDevices: call register() first'
-      );
+      throw new Error('PrimaryDeviceFixture.getDevices: call register() first');
     }
     const url = this.#fixtureUrl + '/v1/devices';
     const auth = Buffer.from(
@@ -448,17 +445,14 @@ export class PrimaryDeviceFixture {
         envelopeBytes
       );
 
-      const forwardedEnvelopeBytes =
-        await pending.secondary.envelopePromise;
-      const envelopeProto = Proto.ProvisionEnvelope.decode(
+      const forwardedEnvelopeBytes = await pending.secondary.envelopePromise;
+      const decryptedEnvelope = pending.cipher.decryptEnvelope(
         forwardedEnvelopeBytes
       );
-      const decryptedEnvelope = pending.cipher.decrypt(envelopeProto);
 
       // Sanity assertions matching G2b-3a's invariants.
       if (
-        decryptedEnvelope.provisioningCode !==
-        linkDeviceToken.verificationCode
+        decryptedEnvelope.provisioningCode !== linkDeviceToken.verificationCode
       ) {
         throw new Error(
           `decrypted provisioningCode (${decryptedEnvelope.provisioningCode}) ` +
@@ -471,7 +465,7 @@ export class PrimaryDeviceFixture {
             `!= primary.aci (${primary.aci})`
         );
       }
-      const decryptedPniBare = decryptedEnvelope.pni.replace(/^PNI:/, '');
+      const decryptedPniBare = decryptedEnvelope.pni?.replace(/^PNI:/, '');
       if (decryptedPniBare !== primary.pni) {
         throw new Error(
           `decrypted pni (${decryptedPniBare}) ` +
@@ -485,8 +479,7 @@ export class PrimaryDeviceFixture {
         );
       }
 
-      const aciIdentityKeyPair =
-        decryptedEnvelope.aciKeyPair as unknown as IdentityKeyPair;
+      const aciIdentityKeyPair = decryptedEnvelope.aciKeyPair;
       const pniIdentityKeyPair =
         decryptedEnvelope.pniKeyPair as unknown as IdentityKeyPair;
       if (pniIdentityKeyPair == null) {
@@ -620,7 +613,10 @@ export class PrimaryDeviceFixture {
           /** Linked secondary explicit override. */
           secondary: LinkedSecondaryRecord;
         })
-      | (Omit<SendDataMessageToSecondaryOptions, 'fixtureUrl' | 'primary' | 'secondary'> & {
+      | (Omit<
+          SendDataMessageToSecondaryOptions,
+          'fixtureUrl' | 'primary' | 'secondary'
+        > & {
           /** When `secondary` is omitted, the fixture uses the
            *  single cached `LinkedSecondaryRecord` it has — errors
            *  if zero or multiple are cached. */
@@ -697,7 +693,8 @@ export class PrimaryDeviceFixture {
 
   #singleLinkedSecondary(): LinkedSecondaryRecord {
     const records = Array.from(this.#linkedSecondaries.values());
-    if (records.length === 0) {
+    const [first] = records;
+    if (first == null) {
       throw new Error(
         'PrimaryDeviceFixture.sendDataMessageToSecondary: no linked ' +
           'secondary cached; call completePendingLink() first or pass an ' +
@@ -711,7 +708,7 @@ export class PrimaryDeviceFixture {
           'argument to disambiguate'
       );
     }
-    return records[0];
+    return first;
   }
 
   /**
@@ -1000,9 +997,7 @@ async function putDeviceLinkRequest(
     typeof parsed.pni !== 'string' ||
     typeof parsed.deviceId !== 'number'
   ) {
-    throw new Error(
-      `PUT /v1/devices/link: malformed response body: ${text}`
-    );
+    throw new Error(`PUT /v1/devices/link: malformed response body: ${text}`);
   }
   return parsed;
 }
@@ -1248,10 +1243,10 @@ async function cliMainMp007S3(): Promise<void> {
       pollIntervalMs: 50,
     });
 
-    if (receiveResult.envelopes.length === 0) {
+    const [first] = receiveResult.envelopes;
+    if (first == null) {
       throw new Error('mp007s3: receive returned zero envelopes');
     }
-    const first = receiveResult.envelopes[0];
 
     process.stdout.write(
       `mp007s3-result: ${JSON.stringify({

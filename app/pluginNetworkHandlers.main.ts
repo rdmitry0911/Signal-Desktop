@@ -9,8 +9,8 @@ import {
   PluginNetworkScope,
   type PluginWindowRequest,
   type PluginWindowResult,
-} from '../ts/types/PluginSurface.std.js';
-import type { PluginDialogs } from './PluginDialogs.main.js';
+} from '../ts/types/PluginSurface.std.ts';
+import type { PluginDialogs } from './PluginDialogs.main.ts';
 import {
   filterResolved,
   formatAddress,
@@ -18,15 +18,15 @@ import {
   getStatedScope,
   parseAddress,
   type NetworkAddress,
-} from './PluginNetwork.node.js';
-import { resolve } from './PluginProxy.node.js';
-import type { PluginRegistry } from './PluginRegistry.node.js';
+} from './PluginNetwork.node.ts';
+import { resolve } from './PluginProxy.node.ts';
+import type { PluginRegistry } from './PluginRegistry.node.ts';
 import {
   ERR_INTERNAL,
   ERR_INVALID_PARAMS,
   RpcError,
   type SignalHandlerMap,
-} from './SPPDispatcher.main.js';
+} from './SPPDispatcher.main.ts';
 
 const MAX_REASON_LENGTH = 200;
 

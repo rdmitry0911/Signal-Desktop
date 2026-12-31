@@ -3,8 +3,8 @@
 
 import { assert } from 'chai';
 
-import { showConfirmationDialog } from '../../util/showConfirmationDialog.dom.js';
-import { sleep } from '../../util/sleep.std.js';
+import { showConfirmationDialog } from '../../util/showConfirmationDialog.dom.tsx';
+import { sleep } from '../../util/sleep.std.ts';
 
 describe('showConfirmationDialog', () => {
   const getButton = (text: string) =>
@@ -22,8 +22,8 @@ describe('showConfirmationDialog', () => {
   const show = (okText: string) =>
     new Promise<string>((resolve, reject) => {
       showConfirmationDialog({
-        dialogName: 'test',
         title: 'Question',
+        description: 'Why it is asked',
         okText,
         resolve: () => resolve(okText),
         reject,

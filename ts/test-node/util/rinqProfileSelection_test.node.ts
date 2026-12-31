@@ -29,7 +29,7 @@ import {
   usesProfiles,
   writePointer,
   writeRemount,
-} from '../../util/rinqProfileSelection.node.js';
+} from '../../util/rinqProfileSelection.node.ts';
 
 describe('rinqProfileSelection', () => {
   let base: string;

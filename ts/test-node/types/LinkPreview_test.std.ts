@@ -9,7 +9,7 @@ import {
   isValidLink,
   shouldLinkifyMessage,
   shouldPreviewHref,
-} from '../../types/LinkPreview.std.js';
+} from '../../types/LinkPreview.std.ts';
 
 describe('Link previews', () => {
   describe('#isValidLink', () => {
@@ -76,6 +76,7 @@ describe('Link previews', () => {
       assert.isTrue(
         shouldPreviewHref('https://signal.org/foo/bar?query=string#hash')
       );
+      assert.isTrue(shouldPreviewHref('https://signal.org/aquí'));
     });
   });
 
@@ -121,7 +122,7 @@ describe('Link previews', () => {
 
       const expected = ['https://github.com/signalapp/Signal-Desktop'];
 
-      const actual = findLinks(text, 45);
+      const actual = findLinks(text, 46);
       assert.deepEqual(expected, actual);
     });
 
@@ -130,7 +131,7 @@ describe('Link previews', () => {
 
       const expected = ['https://github.com/signalapp/Signal-Desktop'];
 
-      const actual = findLinks(text, 45);
+      const actual = findLinks(text, 52);
       assert.deepEqual(expected, actual);
     });
 
@@ -197,42 +198,33 @@ describe('Link previews', () => {
   });
 
   describe('#isLinkSneaky', () => {
-    it('returns true for =', () => {
+    it('returns "yes" for =', () => {
       const link = 'r.id=s.id';
-      assert.strictEqual(isLinkSneaky(link), true);
+      assert.isTrue(isLinkSneaky(link));
     });
 
-    it('returns true for strings with unicode drawing characters', () => {
-      assert.strictEqual(
-        isLinkSneaky('https://example.com/\u2500/stuff'),
-        true
-      );
-      assert.strictEqual(
-        isLinkSneaky('https://example.com/\u2588/stuff'),
-        true
-      );
-      assert.strictEqual(
-        isLinkSneaky('https://example.com/\u25FF/stuff'),
-        true
-      );
+    it('returns "yes" for strings with unicode drawing characters', () => {
+      assert.isTrue(isLinkSneaky('https://example.com/\u2500/stuff'));
+      assert.isTrue(isLinkSneaky('https://example.com/\u2588/stuff'));
+      assert.isTrue(isLinkSneaky('https://example.com/\u25FF/stuff'));
     });
 
-    it('returns true for $', () => {
+    it('returns "yes" for $', () => {
       const link = 'r.id$s.id';
-      assert.strictEqual(isLinkSneaky(link), true);
+      assert.isTrue(isLinkSneaky(link));
     });
 
-    it('returns true for +', () => {
+    it('returns "yes" for +', () => {
       const link = 'r.id+s.id';
-      assert.strictEqual(isLinkSneaky(link), true);
+      assert.isTrue(isLinkSneaky(link));
     });
 
-    it('returns true for ^', () => {
+    it('returns "yes" for ^', () => {
       const link = 'r.id^s.id';
-      assert.strictEqual(isLinkSneaky(link), true);
+      assert.isTrue(isLinkSneaky(link));
     });
 
-    it('returns true for URLs with a length of 4097 or higher', () => {
+    it('returns "yes" for URLs with a length of 4097 or higher', () => {
       const href = `https://example.com/${'a'.repeat(4077)}`;
       assert.lengthOf(href, 4097, 'Test href is not the proper length');
 
@@ -241,7 +233,7 @@ describe('Link previews', () => {
     });
 
     describe('auth', () => {
-      it('returns true for hrefs with auth (or pretend auth)', () => {
+      it('returns "yes" for hrefs with auth (or pretend auth)', () => {
         assert.isTrue(isLinkSneaky('https://user:pass@example.com'));
         assert.isTrue(isLinkSneaky('https://user:@example.com'));
         assert.isTrue(isLinkSneaky('https://:pass@example.com'));
@@ -264,35 +256,35 @@ describe('Link previews', () => {
 
       // It's possible that this should return `false` but we'd need to add special logic
       //   for it.
-      it('returns true for IPv6 addresses', () => {
+      it('returns "yes" for IPv6 addresses', () => {
         assert.isTrue(
           isLinkSneaky('https://[2001:0db8:85a3:0000:0000:8a2e:0370:7334]/path')
         );
         assert.isTrue(isLinkSneaky('https://[::]/path'));
       });
 
-      it('returns true for Latin + Cyrillic domain', () => {
+      it('returns "yes" for Latin + Cyrillic domain', () => {
         const link = 'https://www.aмazon.com';
         const actual = isLinkSneaky(link);
-        assert.strictEqual(actual, true);
+        assert.isTrue(actual);
       });
 
-      it('returns true for Latin + Greek domain', () => {
+      it('returns "yes" for Latin + Greek domain', () => {
         const link = 'https://www.αpple.com';
         const actual = isLinkSneaky(link);
-        assert.strictEqual(actual, true);
+        assert.isTrue(actual);
       });
 
-      it('returns true for ASCII and non-ASCII mix', () => {
+      it('returns "yes" for ASCII and non-ASCII mix', () => {
         const link = 'https://www.аррӏе.com';
         const actual = isLinkSneaky(link);
-        assert.strictEqual(actual, true);
+        assert.isTrue(actual);
       });
 
-      it('returns true for Latin + High Greek domain', () => {
+      it('returns "yes" for Latin + High Greek domain', () => {
         const link = `https://www.apple${String.fromCodePoint(0x101a0)}.com`;
         const actual = isLinkSneaky(link);
-        assert.strictEqual(actual, true);
+        assert.isTrue(actual);
       });
 
       it("returns true if the domain doesn't contain a .", () => {
@@ -301,14 +293,14 @@ describe('Link previews', () => {
         assert.isTrue(isLinkSneaky('https://localhost:3000'));
       });
 
-      it('returns true if the domain has any empty labels', () => {
+      it('returns "yes" if the domain has any empty labels', () => {
         assert.isTrue(isLinkSneaky('https://example.'));
         assert.isTrue(isLinkSneaky('https://example.com.'));
         assert.isTrue(isLinkSneaky('https://.example.com'));
         assert.isTrue(isLinkSneaky('https://..example.com'));
       });
 
-      it('returns true if the domain is longer than 2048 UTF-16 code points', () => {
+      it('returns "yes" if the domain is longer than 2048 UTF-16 code points', () => {
         const domain = `${'a'.repeat(2041)}.example`;
         assert.lengthOf(domain, 2049, 'Test domain is the incorrect length');
         const link = `https://${domain}/foo/bar`;
@@ -335,12 +327,12 @@ describe('Link previews', () => {
         );
       });
 
-      it('returns true if the pathname contains invalid characters', () => {
-        assert.isTrue(isLinkSneaky('https://example.com/hello world'));
-        assert.isTrue(isLinkSneaky('https://example.com/aquí-está'));
-        assert.isTrue(isLinkSneaky('https://example.com/hello\x00world'));
-        assert.isTrue(isLinkSneaky('https://example.com/hello\nworld'));
-        assert.isTrue(isLinkSneaky('https://example.com/hello😈world'));
+      it('returns false if the pathname contains non-URI characters', () => {
+        assert.isFalse(isLinkSneaky('https://example.com/hello world'));
+        assert.isFalse(isLinkSneaky('https://example.com/aquí-está'));
+        assert.isFalse(isLinkSneaky('https://example.com/hello\x00world'));
+        assert.isFalse(isLinkSneaky('https://example.com/hello\nworld'));
+        assert.isFalse(isLinkSneaky('https://example.com/hello😈world'));
       });
     });
 
@@ -365,16 +357,16 @@ describe('Link previews', () => {
         );
       });
 
-      it('returns true if the query string contains invalid characters', () => {
-        assert.isTrue(isLinkSneaky('https://example.com/foo?bar baz'));
-        assert.isTrue(isLinkSneaky('https://example.com/foo?bar baz=qux'));
-        assert.isTrue(isLinkSneaky('https://example.com/foo?bar=baz qux'));
-        assert.isTrue(isLinkSneaky('https://example.com/foo?aquí=está'));
-        assert.isTrue(isLinkSneaky('https://example.com/foo?hello=\x00world'));
-        assert.isTrue(
+      it('returns false if the query string contains non-URI characters', () => {
+        assert.isFalse(isLinkSneaky('https://example.com/foo?bar baz'));
+        assert.isFalse(isLinkSneaky('https://example.com/foo?bar baz=qux'));
+        assert.isFalse(isLinkSneaky('https://example.com/foo?bar=baz qux'));
+        assert.isFalse(isLinkSneaky('https://example.com/foo?aquí=está'));
+        assert.isFalse(isLinkSneaky('https://example.com/foo?hello=\x00world'));
+        assert.isFalse(
           isLinkSneaky('https://example.com/foo?hello=hello\nworld')
         );
-        assert.isTrue(isLinkSneaky('https://example.com/foo?hello=😈world'));
+        assert.isFalse(isLinkSneaky('https://example.com/foo?hello=😈world'));
       });
     });
 
@@ -391,14 +383,14 @@ describe('Link previews', () => {
         );
       });
 
-      it('returns true if the hash contains invalid characters', () => {
-        assert.isTrue(isLinkSneaky('https://example.com/foo#bar baz'));
-        assert.isTrue(isLinkSneaky('https://example.com/foo#bar baz=qux'));
-        assert.isTrue(isLinkSneaky('https://example.com/foo#bar=baz qux'));
-        assert.isTrue(isLinkSneaky('https://example.com/foo#aquí_está'));
-        assert.isTrue(isLinkSneaky('https://example.com/foo#hello\x00world'));
-        assert.isTrue(isLinkSneaky('https://example.com/foo#hello\nworld'));
-        assert.isTrue(isLinkSneaky('https://example.com/foo#hello😈world'));
+      it('returns false if the hash contains non-URI characters', () => {
+        assert.isFalse(isLinkSneaky('https://example.com/foo#bar baz'));
+        assert.isFalse(isLinkSneaky('https://example.com/foo#bar baz=qux'));
+        assert.isFalse(isLinkSneaky('https://example.com/foo#bar=baz qux'));
+        assert.isFalse(isLinkSneaky('https://example.com/foo#aquí_está'));
+        assert.isFalse(isLinkSneaky('https://example.com/foo#hello\x00world'));
+        assert.isFalse(isLinkSneaky('https://example.com/foo#hello\nworld'));
+        assert.isFalse(isLinkSneaky('https://example.com/foo#hello😈world'));
       });
     });
   });

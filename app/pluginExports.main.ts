@@ -9,19 +9,19 @@ import { isAbsolute, join, sep } from 'node:path';
 
 import lodash from 'lodash';
 
-import type { PluginHostProgress } from '../ts/types/PluginSurface.std.js';
+import type { PluginHostProgress } from '../ts/types/PluginSurface.std.ts';
 import {
   getStatementProblem,
   hashContents,
   type ExportedBackup,
-} from './pluginBackupStatement.node.js';
-import type { PluginDirectories } from './PluginState.node.js';
+} from './pluginBackupStatement.node.ts';
+import type { PluginDirectories } from './PluginState.node.ts';
 import {
   ERR_INTERNAL,
   ERR_INVALID_PARAMS,
   RpcError,
   type JsonValue,
-} from './SPPDispatcher.main.js';
+} from './SPPDispatcher.main.ts';
 
 const { throttle } = lodash;
 

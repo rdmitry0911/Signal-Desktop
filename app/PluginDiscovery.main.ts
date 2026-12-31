@@ -12,9 +12,9 @@ import { app } from 'electron';
 import { access, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { createLogger } from '../ts/logging/log.std.js';
-import { getBaseUserDataPath } from '../ts/util/rinqProfileSelection.node.js';
-import { MANIFEST_FILE, SIGNATURE_FILE } from './PluginPackage.node.js';
+import { createLogger } from '../ts/logging/log.std.ts';
+import { getBaseUserDataPath } from '../ts/util/rinqProfileSelection.node.ts';
+import { MANIFEST_FILE, SIGNATURE_FILE } from './PluginPackage.node.ts';
 
 const log = createLogger('PluginDiscovery');
 

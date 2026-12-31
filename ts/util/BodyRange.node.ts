@@ -7,12 +7,14 @@ import {
   BodyRange,
   type RawBodyRange,
   type HydratedBodyRangeType,
-} from '../types/BodyRange.std.js';
-import type { AciString } from '../types/ServiceId.std.js';
-import { createLogger } from '../logging/log.std.js';
-import { isNotNil } from './isNotNil.std.js';
-import { dropNull } from './dropNull.std.js';
-import { fromAciUuidBytesOrString } from './ServiceId.node.js';
+} from '../types/BodyRange.std.ts';
+import type { AciString } from '../types/ServiceId.std.ts';
+import { createLogger } from '../logging/log.std.ts';
+import { isNotNil } from './isNotNil.std.ts';
+import { dropNull } from './dropNull.std.ts';
+import { fromAciUuidBytesOrString } from './ServiceId.node.ts';
+import { isAciString } from './isAciString.std.ts';
+import { isNonSharedUint8Array } from '../Bytes.std.ts';
 
 const { isNumber } = lodash;
 
@@ -55,13 +57,13 @@ export function filterAndClean(
       }
 
       let rawMentionAci: string | undefined;
-      let mentionAciBinary: Uint8Array | undefined;
+      let mentionAciBinary: Uint8Array<ArrayBuffer> | undefined;
       if ('mentionAci' in range) {
         rawMentionAci = dropNull(range.mentionAci);
       }
       if (
         'mentionAciBinary' in range &&
-        range.mentionAciBinary instanceof Uint8Array
+        isNonSharedUint8Array(range.mentionAciBinary)
       ) {
         mentionAciBinary = dropNull(range.mentionAciBinary);
       }
@@ -76,6 +78,11 @@ export function filterAndClean(
       }
 
       if (mentionAci) {
+        if (!isAciString(mentionAci)) {
+          log.warn('filterAndClean: Dropping mention with invalid aci');
+          return undefined;
+        }
+
         countByTypeRecord[MENTION_NAME] += 1;
         if (countByTypeRecord[MENTION_NAME] > MAX_PER_TYPE) {
           return undefined;

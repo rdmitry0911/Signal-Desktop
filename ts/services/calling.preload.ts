@@ -1,17 +1,21 @@
 // Copyright 2020 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { ipcRenderer } from 'electron';
 import type {
   AudioDevice,
+  AudioDeviceList,
   CallId,
+  CallSettings,
   CallSummary,
   DeviceId,
   GroupCallObserver,
+  GroupCallSvcConfig,
+  NonWindowsDefaultAudioDevice,
   PeekInfo,
   UserId,
   VideoFrameSource,
   VideoRequest,
+  WindowsDefaultAudioDevices,
 } from '@signalapp/ringrtc';
 import {
   AnswerMessage,
@@ -41,6 +45,9 @@ import {
   RingUpdate,
   GroupCallKind,
   SpeechEvent,
+  cleanAudioDeviceForLogging,
+  cleanAudioDeviceListForLogging,
+  truncateForLogging,
 } from '@signalapp/ringrtc';
 import * as muteStateChange from '@signalapp/mute-state-change';
 import lodash from 'lodash';
@@ -56,61 +63,64 @@ import { Aci } from '@signalapp/libsignal-client';
 import {
   CanvasVideoRenderer,
   GumVideoCapturer,
-} from '../calling/VideoSupport.preload.js';
+} from '../calling/VideoSupport.preload.ts';
 import type {
   GumVideoCaptureOptions,
   SizeCallbackType,
-} from '../calling/VideoSupport.preload.js';
+} from '../calling/VideoSupport.preload.ts';
 import type {
   ActionsType as CallingReduxActionsType,
   GroupCallParticipantInfoType,
   GroupCallPeekInfoType,
-} from '../state/ducks/calling.preload.js';
-import type { ConversationType } from '../state/ducks/conversations.preload.js';
-import { getConversationCallMode } from '../state/ducks/conversations.preload.js';
-import { isMe } from '../util/whatTypeOfConversation.dom.js';
-import { getAbsoluteTempPath } from '../util/migrations.preload.js';
-import { isKnownProtoEnumMember } from '../util/isKnownProtoEnumMember.std.js';
+} from '../state/ducks/calling.preload.ts';
+import type { ConversationType } from '../state/ducks/conversations.preload.ts';
+import { getConversationCallMode } from '../util/getConversationCallMode.std.ts';
+import { isMe } from '../util/whatTypeOfConversation.dom.ts';
+import { isKnownProtoEnumMember } from '../util/isKnownProtoEnumMember.std.ts';
 import type {
   AvailableIODevicesType,
   IceServerType,
   IceServerCacheType,
   MediaDeviceSettings,
   PresentedSource,
-} from '../types/Calling.std.js';
+  AudioDevicePref,
+} from '../types/Calling.std.ts';
 import {
   CallEndedReason,
   GroupCallConnectionState,
   GroupCallJoinState,
   ScreenShareStatus,
-} from '../types/Calling.std.js';
-import { CallMode, LocalCallEvent } from '../types/CallDisposition.std.js';
+  getDefaultAudioPreference,
+  getEmptyAudioDeviceList,
+} from '../types/Calling.std.ts';
+import { CallMode, LocalCallEvent } from '../types/CallDisposition.std.ts';
 import {
-  findBestMatchingAudioDeviceIndex,
+  findBestMatchingAudioDevice,
   findBestMatchingCameraId,
-} from '../calling/findBestMatchingDevice.std.js';
-import { normalizeAci } from '../util/normalizeAci.std.js';
-import { isAciString } from '../util/isAciString.std.js';
-import * as Errors from '../types/errors.std.js';
-import type { ConversationModel } from '../models/conversations.preload.js';
-import * as Bytes from '../Bytes.std.js';
-import { uuidToBytes, bytesToUuid } from '../util/uuidToBytes.std.js';
-import { drop } from '../util/drop.std.js';
-import { dropNull } from '../util/dropNull.std.js';
-import { getOwn } from '../util/getOwn.std.js';
-import * as durations from '../util/durations/index.std.js';
-import { clearTimeoutIfNecessary } from '../util/clearTimeoutIfNecessary.std.js';
-import { fetchMembershipProof, getMembershipList } from '../groups.preload.js';
+} from '../calling/findBestMatchingDevice.std.ts';
+import { normalizeAci } from '../util/normalizeAci.std.ts';
+import { isAciString } from '../util/isAciString.std.ts';
+import * as Errors from '../types/errors.std.ts';
+import type { ConversationModel } from '../models/conversations.preload.ts';
+import * as Bytes from '../Bytes.std.ts';
+import { uuidToBytes, bytesToUuid } from '../util/uuidToBytes.std.ts';
+import { drop } from '../util/drop.std.ts';
+import { dropNull } from '../util/dropNull.std.ts';
+import { getOwn } from '../util/getOwn.std.ts';
+import * as durations from '../util/durations/index.std.ts';
+import { clearTimeoutIfNecessary } from '../util/clearTimeoutIfNecessary.std.ts';
+import { fetchMembershipProof, getMembershipList } from '../groups.preload.ts';
 import type { ProcessedEnvelope } from '../textsecure/Types.d.ts';
-import type { GetIceServersResultType } from '../textsecure/WebAPI.preload.js';
+import type { GetIceServersResultType } from '../textsecure/WebAPI.preload.ts';
 import {
   callLinkCreateAuth,
   getIceServers,
   makeSfuRequest,
-} from '../textsecure/WebAPI.preload.js';
-import { missingCaseError } from '../util/missingCaseError.std.js';
-import { normalizeGroupCallTimestamp } from '../util/ringrtc/normalizeGroupCallTimestamp.std.js';
-import { requestCameraPermissions } from '../util/callingPermissions.dom.js';
+} from '../textsecure/WebAPI.preload.ts';
+import { missingCaseError } from '../util/missingCaseError.std.ts';
+import { getNotifyWhileMutedForConversation } from '../util/notifyWhileMuted.dom.ts';
+import { normalizeGroupCallTimestamp } from '../util/ringrtc/normalizeGroupCallTimestamp.std.ts';
+import { requestCameraPermissions } from '../util/callingPermissions.dom.ts';
 import {
   AUDIO_LEVEL_INTERVAL_MS,
   REQUESTED_VIDEO_WIDTH,
@@ -121,20 +131,22 @@ import {
   REQUESTED_SCREEN_SHARE_WIDTH,
   REQUESTED_SCREEN_SHARE_HEIGHT,
   REQUESTED_SCREEN_SHARE_FRAMERATE,
-} from '../calling/constants.std.js';
-import { callingMessageToProto } from '../util/callingMessageToProto.node.js';
-import { requestMicrophonePermissions } from '../util/requestMicrophonePermissions.dom.js';
-import { SignalService as Proto } from '../protobuf/index.std.js';
-import { pluginCalls } from './pluginCalls.preload.js';
-import { DataReader, DataWriter } from '../sql/Client.preload.js';
+  SVC_DEFAULT_MODE,
+  SVC_DEFAULT_MODE_FOR_SCREENSHARE,
+} from '../calling/constants.std.ts';
+import { callingMessageToProto } from '../util/callingMessageToProto.node.ts';
+import { requestMicrophonePermissions } from '../util/requestMicrophonePermissions.dom.ts';
+import { SignalService as Proto } from '../protobuf/index.std.ts';
+import { pluginCalls } from './pluginCalls.preload.ts';
+import { DataReader, DataWriter } from '../sql/Client.dom.ts';
 import {
   notificationService,
   NotificationSetting,
   FALLBACK_NOTIFICATION_TITLE,
   shouldSaveNotificationAvatarToDisk,
-} from './notifications.preload.js';
-import { createLogger } from '../logging/log.std.js';
-import { assertDev, strictAssert } from '../util/assert.std.js';
+} from './notifications.dom.ts';
+import { createLogger } from '../logging/log.std.ts';
+import { assertDev, strictAssert } from '../util/assert.std.ts';
 import {
   formatLocalDeviceState,
   formatPeekInfo,
@@ -153,38 +165,43 @@ import {
   updateAdhocCallHistory,
   getCallIdFromEra,
   getCallDetailsForAdhocCall,
-} from '../util/callDisposition.preload.js';
-import { isNormalNumber } from '../util/isNormalNumber.std.js';
-import type { AciString, ServiceIdString } from '../types/ServiceId.std.js';
-import { isServiceIdString, isPniString } from '../types/ServiceId.std.js';
-import { NotificationType } from '../types/notifications.std.js';
-import { isSignalConnection } from '../util/getSignalConnections.preload.js';
-import { toAdminKeyBytes } from '../util/callLinks.std.js';
+  isGroupCallHistoryWithUnknownCreator,
+} from '../util/callDisposition.preload.ts';
+import { isNormalNumber } from '../util/isNormalNumber.std.ts';
+import type { AciString, ServiceIdString } from '../types/ServiceId.std.ts';
+import { isServiceIdString, isPniString } from '../types/ServiceId.std.ts';
+import { NotificationType } from '../types/notifications.std.ts';
+import { isSignalConnection } from '../util/getSignalConnections.dom.ts';
+import { toAdminKeyBytes } from '../util/callLinks.std.ts';
 import {
   getRoomIdFromRootKey,
   callLinkRestrictionsToRingRTC,
   callLinkStateFromRingRTC,
-} from '../util/callLinksRingrtc.node.js';
-import { getCallLinkAuthCredentialPresentation } from '../util/callLinks/zkgroup.preload.js';
+} from '../util/callLinksRingrtc.node.ts';
+import { getCallLinkAuthCredentialPresentation } from '../util/callLinks/zkgroup.preload.ts';
 import {
   conversationJobQueue,
   conversationQueueJobEnum,
-} from '../jobs/conversationJobQueue.preload.js';
-import type { CallLinkType, CallLinkStateType } from '../types/CallLink.std.js';
-import { CallLinkRestrictions } from '../types/CallLink.std.js';
-import { getConversationIdForLogging } from '../util/idForLogging.preload.js';
-import { sendCallLinkUpdateSync } from '../util/sendCallLinkUpdateSync.preload.js';
-import { createIdenticon } from '../util/createIdenticon.preload.js';
-import { getColorForCallLink } from '../util/getColorForCallLink.std.js';
-import OS from '../util/os/osMain.node.js';
-import { sleep } from '../util/sleep.std.js';
-import { signalProtocolStore } from '../SignalProtocolStore.preload.js';
-import { itemStorage } from '../textsecure/Storage.preload.js';
-import { CallQualitySurvey } from '../types/CallQualitySurvey.std.js';
+} from '../jobs/conversationJobQueue.preload.ts';
+import type { CallLinkType, CallLinkStateType } from '../types/CallLink.std.ts';
+import { CallLinkRestrictions } from '../types/CallLink.std.ts';
+import { getConversationIdForLogging } from '../util/idForLogging.dom.ts';
+import { sendCallLinkUpdateSync } from '../util/sendCallLinkUpdateSync.preload.ts';
+import { createIdenticon } from '../util/createIdenticon.preload.tsx';
+import { getColorForCallLink } from '../util/getColorForCallLink.std.ts';
+import { sleep } from '../util/sleep.std.ts';
+import OS from '../util/os/osPreload.dom.ts';
+import { signalProtocolStore } from '../SignalProtocolStore.preload.ts';
+import { itemStorage } from '../textsecure/Storage.dom.ts';
+import { onUserChanged } from '../textsecure/storage/User.std.ts';
+import { CallQualitySurvey } from '../types/CallQualitySurvey.std.ts';
 import {
   isCallFailure,
   shouldShowCallQualitySurvey,
-} from '../util/callQualitySurvey.dom.js';
+} from '../util/callQualitySurvey.std.ts';
+import * as RemoteConfig from '../RemoteConfig.std.ts';
+import { isAlpha, isBeta, isProduction } from '../util/version.std.ts';
+import { parseIntOrThrow } from '../util/parseIntOrThrow.std.ts';
 
 const { i18n } = window.SignalContext;
 
@@ -199,10 +216,10 @@ const {
   cleanExpiredGroupCallRingCancellations,
 } = DataWriter;
 
-const RINGRTC_HTTP_METHOD_TO_OUR_HTTP_METHOD: Map<
+const RINGRTC_HTTP_METHOD_TO_OUR_HTTP_METHOD = new Map<
   HttpMethod,
   'GET' | 'PUT' | 'POST' | 'DELETE'
-> = new Map([
+>([
   [HttpMethod.Get, 'GET'],
   [HttpMethod.Put, 'PUT'],
   [HttpMethod.Post, 'POST'],
@@ -237,7 +254,6 @@ type CallingReduxInterface = Pick<
   | 'groupCallRaisedHandsChange'
   | 'groupCallStateChange'
   | 'joinedAdhocCall'
-  | 'outgoingCall'
   | 'receiveGroupCallReactions'
   | 'receiveIncomingDirectCall'
   | 'receiveIncomingGroupCall'
@@ -255,7 +271,7 @@ type CallingReduxInterface = Pick<
   | 'setMutedBy'
   | 'onObservedRemoteMute'
 > & {
-  areAnyCallsActiveOrRinging(): boolean;
+  areAnyCallsActiveOrRinging: () => boolean;
 };
 
 export type SetPresentingOptionsType = Readonly<{
@@ -272,36 +288,46 @@ function getAlwaysRelayCalls(): boolean {
   return itemStorage.get('always-relay-calls', false);
 }
 
-function getPreferredAudioInputDevice(): AudioDevice | undefined {
-  return itemStorage.get('preferred-audio-input-device');
+function getPreferredAudioInputDevice(): AudioDevicePref {
+  const stored = itemStorage.get('preferred-audio-input-device');
+  if (stored != null) {
+    return stored;
+  }
+  return getDefaultAudioPreference(OS.isWindows());
 }
+
 async function setPreferredAudioInputDevice(
-  device: AudioDevice
+  device: AudioDevicePref
 ): Promise<void> {
   await itemStorage.put('preferred-audio-input-device', device);
 }
 
-function getPreferredAudioOutputDevice(): AudioDevice | undefined {
-  return itemStorage.get('preferred-audio-output-device');
+function getPreferredAudioOutputDevice(): AudioDevicePref {
+  const stored = itemStorage.get('preferred-audio-output-device');
+  if (stored != null) {
+    return stored;
+  }
+  return getDefaultAudioPreference(OS.isWindows());
 }
+
 async function setPreferredAudioOutputDevice(
-  device: AudioDevice
+  device: AudioDevicePref
 ): Promise<void> {
   await itemStorage.put('preferred-audio-output-device', device);
 }
 
-function getPreferredVideoInputDevice(): string | undefined {
-  return itemStorage.get('preferred-video-input-device');
+function getPreferredVideoInputDevice(): string | null {
+  return itemStorage.get('preferred-video-input-device') ?? null;
 }
 async function setPreferredVideoInputDevice(device: string): Promise<void> {
   await itemStorage.put('preferred-video-input-device', device);
 }
 
-function truncateForLogging(name: string | undefined): string | undefined {
-  if (!name || name.length <= 4) {
-    return name;
+function cleanPrefForLogging(pref: AudioDevicePref): string {
+  if (pref.type === 'specificDevice') {
+    return truncateForLogging(pref.device.name);
   }
-  return `${name.slice(0, 2)}...${name.slice(-2)}`;
+  return pref.type;
 }
 
 function cleanForLogging(settings?: MediaDeviceSettings): unknown {
@@ -319,14 +345,14 @@ function cleanForLogging(settings?: MediaDeviceSettings): unknown {
         groupId,
       };
     }),
-    availableMicrophones: settings.availableMicrophones.map(device => {
-      return truncateForLogging(device.name);
-    }),
-    availableSpeakers: settings.availableSpeakers.map(device => {
-      return truncateForLogging(device.name);
-    }),
-    selectedMicrophone: truncateForLogging(settings.selectedMicrophone?.name),
-    selectedSpeaker: truncateForLogging(settings.selectedSpeaker?.name),
+    availableMicrophones: cleanAudioDeviceListForLogging(
+      settings.availableMicrophones
+    ),
+    availableSpeakers: cleanAudioDeviceListForLogging(
+      settings.availableSpeakers
+    ),
+    selectedMicrophone: cleanPrefForLogging(settings.selectedMicrophone),
+    selectedSpeaker: cleanPrefForLogging(settings.selectedSpeaker),
     selectedCamera: settings.selectedCamera,
   };
 }
@@ -339,7 +365,7 @@ function maybeShowCallQualitySurvey(
   const lastFailureSurveyTime =
     itemStorage.get('lastCallQualityFailureSurveyTime') ?? null;
   const cqsTestMode = itemStorage.get('cqsTestMode') ?? false;
-  const ourE164 = itemStorage.user.getNumber();
+  const ourE164 = itemStorage.user.getOptionalNumber();
 
   if (
     !shouldShowCallQualitySurvey({
@@ -484,12 +510,14 @@ async function ensureSystemPermissions({
   hasLocalAudio: boolean;
 }): Promise<void> {
   if (hasLocalAudio) {
+    // oxlint-disable-next-line typescript/await-thenable
     await window.reduxActions.globalModals.ensureSystemMediaPermissions(
       'microphone',
       'call'
     );
   }
   if (hasLocalVideo) {
+    // oxlint-disable-next-line typescript/await-thenable
     await window.reduxActions.globalModals.ensureSystemMediaPermissions(
       'camera',
       'call'
@@ -566,32 +594,38 @@ export type SetLocalPreviewContainerType = {
   sizeCallback: SizeCallbackType | undefined;
 };
 
-export class CallingClass {
+class CallingClass {
   readonly #videoCapturer: GumVideoCapturer;
   readonly videoRenderer: CanvasVideoRenderer;
 
   #localPreviewContainer: HTMLDivElement | undefined;
   #localPreview: HTMLVideoElement | undefined;
   #reduxInterface?: CallingReduxInterface;
+  #_sfuUrl?: string;
 
-  public _sfuUrl?: string;
+  public get sfuUrl(): string | undefined {
+    return itemStorage.get('sfuUrl') ?? this.#_sfuUrl;
+  }
 
   public _iceServerOverride?: GetIceServersResultType | string;
 
   // A cache to limit requests for relay servers.
   #iceServersCache: IceServerCacheType | undefined;
 
-  #lastMediaDeviceSettings?: MediaDeviceSettings;
+  #mediaDeviceSettings?: MediaDeviceSettings;
+  #appliedCameraId: string | undefined;
+  #appliedMicrophoneId: string | undefined;
+  #appliedSpeakerId: string | undefined;
   #deviceReselectionTimer?: NodeJS.Timeout;
   #callsLookup: { [key: string]: Call | GroupCall };
 
-  #cameraEnabled: boolean = false;
+  #cameraEnabled = false;
 
-  #registeredAssets: Map<string, boolean> = new Map();
+  readonly #registeredAssets = new Map<string, boolean>();
 
   // Send our profile key to other participants in call link calls to ensure they
   // can see our profile info. Only send once per aci until the next app start.
-  #sendProfileKeysForAdhocCallCache: Set<AciString>;
+  readonly #sendProfileKeysForAdhocCallCache: Set<AciString>;
 
   constructor() {
     this.#videoCapturer = new GumVideoCapturer();
@@ -607,10 +641,15 @@ export class CallingClass {
       throw new Error('CallingClass.initialize: Invalid uxActions.');
     }
 
-    this._sfuUrl = sfuUrl;
+    this.#_sfuUrl = sfuUrl;
 
+    const smartFlushing = RemoteConfig.getValue(
+      'desktop.calling.smartFlushing'
+    );
     RingRTC.setConfig({
-      field_trials: undefined,
+      field_trials: smartFlushing
+        ? { 'WebRTC-Audio-NetEqSmartFlushing': smartFlushing }
+        : undefined,
     });
 
     pluginCalls.setDialer({
@@ -626,7 +665,11 @@ export class CallingClass {
           CallMessageUrgency.HandleImmediately
         );
       },
-      startCall: id => this.startOutgoingDirectCall(id, true, false),
+      startCall: id =>
+        this.startOutgoingDirectCall(id, {
+          hasLocalAudio: true,
+          hasLocalVideo: false,
+        }),
     });
     RingRTC.handleOutgoingSignaling = this.#handleOutgoingSignaling.bind(this);
     RingRTC.handleIncomingCall = this.#handleIncomingCall.bind(this);
@@ -635,6 +678,10 @@ export class CallingClass {
       this.#handleOutputDeviceChanged.bind(this);
     RingRTC.handleInputDeviceChanged =
       this.#handleInputDeviceChanged.bind(this);
+    RingRTC.handleSettleStartPlayback =
+      this.#handleSettleStartPlayback.bind(this);
+    RingRTC.handleSettleStartRecording =
+      this.#handleSettleStartRecording.bind(this);
     RingRTC.handleRejectedIncomingCallRequest =
       this.#handleRejectedIncomingCallRequest.bind(this);
     RingRTC.handleLogMessage = this.#handleLogMessage.bind(this);
@@ -646,11 +693,11 @@ export class CallingClass {
       this.#handleGroupCallRingUpdate.bind(this);
 
     this.#attemptToGiveOurServiceIdToRingRtc();
-    window.Whisper.events.on('userChanged', () => {
+    onUserChanged(() => {
       this.#attemptToGiveOurServiceIdToRingRtc();
     });
 
-    ipcRenderer.on('stop-screen-share', () => {
+    window.IPC.onStopScreenShare(() => {
       reduxInterface.cancelPresenting();
     });
 
@@ -800,7 +847,16 @@ export class CallingClass {
         );
         enableLocalCameraIfNecessary();
 
-        RingRTC.setMicrophoneWarmupEnabled(hasLocalAudio);
+        drop(
+          (async () => {
+            try {
+              await RingRTC.setMicrophoneWarmupEnabled(hasLocalAudio);
+            } catch {
+              // TODO: DESKTOP-10656: handle this error case
+              log.error('failed to start audio warmup');
+            }
+          })()
+        );
 
         log.info(`${logId}: Returning direct call`);
         return {
@@ -825,10 +881,21 @@ export class CallingClass {
           secretParams: conversation.secretParams,
         });
 
+        log.info(`${logId}: setOutgoingAudioMuted(${!hasLocalAudio})`);
         groupCall.setOutgoingAudioMuted(!hasLocalAudio);
+        log.info(`${logId}: setOutgoingVideoMuted(${!hasLocalVideo})`);
         groupCall.setOutgoingVideoMuted(!hasLocalVideo);
 
-        RingRTC.setMicrophoneWarmupEnabled(hasLocalAudio);
+        drop(
+          (async () => {
+            try {
+              await RingRTC.setMicrophoneWarmupEnabled(hasLocalAudio);
+            } catch {
+              // TODO: DESKTOP-10656: handle this error case
+              log.error('failed to start audio warmup');
+            }
+          })()
+        );
 
         enableLocalCameraIfNecessary();
 
@@ -852,9 +919,21 @@ export class CallingClass {
 
     this.disableLocalVideo();
     this.#stopDeviceReselectionTimer();
-    this.#lastMediaDeviceSettings = undefined;
 
-    RingRTC.setMicrophoneWarmupEnabled(false);
+    drop(
+      (async () => {
+        try {
+          await RingRTC.setMicrophoneWarmupEnabled(false);
+        } catch {
+          // TODO: DESKTOP-10656: handle this error case
+          // RingRTC doesn't yet surface failures stopping a stream, but it
+          // might in future if that is useful
+          // (As of Oct 2026, we would only expect failures here in cases where,
+          //  for example, we had not actually started recording.)
+          log.error('failed to stop audio warmup');
+        }
+      })()
+    );
 
     if (conversationId) {
       this.#getGroupCall(conversationId)?.disconnect();
@@ -863,25 +942,29 @@ export class CallingClass {
 
   async createCallLink(): Promise<CallLinkType> {
     strictAssert(
-      this._sfuUrl,
+      this.sfuUrl,
       'createCallLink() missing SFU URL; not creating call link'
     );
 
-    const sfuUrl = this._sfuUrl;
+    const { sfuUrl } = this;
     const userId = Aci.parseFromServiceIdString(
       itemStorage.user.getCheckedAci()
     );
 
     const rootKey = CallLinkRootKey.generate();
+    const rootKeyBytes: Uint8Array<ArrayBuffer> = rootKey.bytes;
     const roomId = rootKey.deriveRoomId();
-    const roomIdHex = Bytes.toHex(roomId);
+    const roomIdBytes: Uint8Array<ArrayBuffer> = roomId;
+    const roomIdHex = Bytes.toHex(roomIdBytes);
     const logId = `createCallLink(${roomIdHex})`;
 
     log.info(`${logId}: Creating call link`);
 
     const adminKey = CallLinkRootKey.generateAdminPassKey();
+    const adminKeyBytes: Uint8Array<ArrayBuffer> = adminKey;
 
-    const context = CreateCallLinkCredentialRequestContext.forRoomId(roomId);
+    const context =
+      CreateCallLinkCredentialRequestContext.forRoomId(roomIdBytes);
     const requestBase64 = Bytes.toBase64(context.getRequest().serialize());
 
     const { credential: credentialBase64 } =
@@ -900,10 +983,10 @@ export class CallingClass {
       genericServerPublicParams
     );
 
-    const secretParams = CallLinkSecretParams.deriveFromRootKey(rootKey.bytes);
+    const secretParams = CallLinkSecretParams.deriveFromRootKey(rootKeyBytes);
 
     const credentialPresentation = credential
-      .present(roomId, userId, genericServerPublicParams, secretParams)
+      .present(roomIdBytes, userId, genericServerPublicParams, secretParams)
       .serialize();
     const serializedPublicParams = secretParams.getPublicParams().serialize();
 
@@ -924,12 +1007,12 @@ export class CallingClass {
 
     log.info(`${logId}: success`);
     const state = callLinkStateFromRingRTC(result.value);
-    const maybeUpdatedRootKey = result.value.rootKey.toString();
+    const maybeUpdatedRootKey = result.value.rootKey.toUnredactedString();
 
     const callLink: CallLinkType = {
       roomId: roomIdHex,
       rootKey: maybeUpdatedRootKey,
-      adminKey: Bytes.toBase64(adminKey),
+      adminKey: Bytes.toBase64(adminKeyBytes),
       storageNeedsSync: true,
       ...state,
     };
@@ -941,11 +1024,11 @@ export class CallingClass {
 
   async deleteCallLink(callLink: CallLinkType): Promise<void> {
     strictAssert(
-      this._sfuUrl,
+      this.sfuUrl,
       'createCallLink() missing SFU URL; not deleting call link'
     );
 
-    const sfuUrl = this._sfuUrl;
+    const { sfuUrl } = this;
     const logId = `deleteCallLink(${callLink.roomId})`;
     log.info(logId);
 
@@ -978,10 +1061,10 @@ export class CallingClass {
     name: string
   ): Promise<CallLinkStateType> {
     strictAssert(
-      this._sfuUrl,
+      this.sfuUrl,
       'updateCallLinkName() missing SFU URL; not update call link name'
     );
-    const sfuUrl = this._sfuUrl;
+    const { sfuUrl } = this;
     const logId = `updateCallLinkName(${callLink.roomId})`;
 
     log.info(`${logId}: Updating call link name`);
@@ -1016,10 +1099,10 @@ export class CallingClass {
     restrictions: CallLinkRestrictions
   ): Promise<CallLinkStateType> {
     strictAssert(
-      this._sfuUrl,
+      this.sfuUrl,
       'updateCallLinkRestrictions() missing SFU URL; not update call link restrictions'
     );
-    const sfuUrl = this._sfuUrl;
+    const { sfuUrl } = this;
     const logId = `updateCallLinkRestrictions(${callLink.roomId})`;
 
     log.info(`${logId}: Updating call link restrictions`);
@@ -1059,7 +1142,7 @@ export class CallingClass {
   async readCallLink(
     callLinkRootKey: CallLinkRootKey
   ): Promise<CallLinkStateType | null> {
-    if (!this._sfuUrl) {
+    if (!this.sfuUrl) {
       throw new Error('readCallLink() missing SFU URL; not handling call link');
     }
 
@@ -1071,7 +1154,7 @@ export class CallingClass {
       await getCallLinkAuthCredentialPresentation(callLinkRootKey);
 
     const result = await RingRTC.readCallLink(
-      this._sfuUrl,
+      this.sfuUrl,
       authCredentialPresentation.serialize(),
       callLinkRootKey
     );
@@ -1094,7 +1177,7 @@ export class CallingClass {
     preferLocalVideo = true,
   }: Readonly<{
     callLinkRootKey: CallLinkRootKey;
-    adminPasskey: Uint8Array | undefined;
+    adminPasskey: Uint8Array<ArrayBuffer> | undefined;
     hasLocalAudio: boolean;
     preferLocalVideo?: boolean;
   }>): Promise<
@@ -1129,7 +1212,7 @@ export class CallingClass {
     const authCredentialPresentation =
       await getCallLinkAuthCredentialPresentation(callLinkRootKey);
     const serverPublicParams = new ServerPublicParams(
-      Buffer.from(window.getServerPublicParams(), 'base64')
+      Bytes.fromBase64(window.getServerPublicParams())
     );
     const endorsementsPublicKey = serverPublicParams.getEndorsementPublicKey();
 
@@ -1141,11 +1224,21 @@ export class CallingClass {
       endorsementsPublicKey,
     });
 
+    log.info(`${logId}: setOutgoingAudioMuted(${!hasLocalAudio})`);
     groupCall.setOutgoingAudioMuted(!hasLocalAudio);
+    log.info(`${logId}: setOutgoingVideoMuted(${!hasLocalVideo})`);
     groupCall.setOutgoingVideoMuted(!hasLocalVideo);
 
-    RingRTC.setMicrophoneWarmupEnabled(hasLocalAudio);
-
+    drop(
+      (async () => {
+        try {
+          await RingRTC.setMicrophoneWarmupEnabled(hasLocalAudio);
+        } catch {
+          // TODO: DESKTOP-10656: handle this error case
+          log.error('failed to start audio warmup');
+        }
+      })()
+    );
     if (hasLocalVideo) {
       drop(this.enableLocalCamera(CallMode.Group));
     }
@@ -1158,8 +1251,10 @@ export class CallingClass {
 
   async startOutgoingDirectCall(
     conversationId: string,
-    hasLocalAudio: boolean,
-    hasLocalVideo: boolean
+    {
+      hasLocalAudio,
+      hasLocalVideo,
+    }: Readonly<{ hasLocalAudio: boolean; hasLocalVideo: boolean }>
   ): Promise<void> {
     const conversation = window.ConversationController.get(conversationId);
     if (!conversation) {
@@ -1184,26 +1279,6 @@ export class CallingClass {
       return;
     }
 
-    const haveMediaPermissions = await this.#requestPermissions(hasLocalVideo);
-    if (!haveMediaPermissions) {
-      log.info(`${logId}: Permissions were denied, new call not allowed.`);
-      this.stopCallingLobby();
-      return;
-    }
-
-    try {
-      await ensureSystemPermissions({ hasLocalAudio, hasLocalVideo });
-    } catch (error) {
-      log.error(
-        `${logId}: failed to ensure system permissions`,
-        Errors.toLogFormat(error)
-      );
-      this.stopCallingLobby();
-      return;
-    }
-
-    muteStateChange.setIsMuted(!hasLocalAudio);
-
     log.info(`${logId}: Getting call settings`);
     // Check state after awaiting to debounce call button.
     if (RingRTC.call && RingRTC.call.state !== CallState.Ended) {
@@ -1219,6 +1294,27 @@ export class CallingClass {
       this.#localDeviceId
     );
 
+    // NB: It's important that we apply `hasLocalVideo` and `hasLocalAudio` synchronously
+    // to avoid races
+    muteStateChange.setIsMuted(!hasLocalAudio);
+
+    // Set the camera disposition as we transition from the lobby to the outgoing call.
+    this.#cameraEnabled = hasLocalVideo;
+
+    // Set the initial state for outgoing media for the outgoing call.
+    log.info(`${logId}: setOutgoingAudioMuted(${!hasLocalAudio})`);
+    call.setOutgoingAudioMuted(!hasLocalAudio);
+    log.info(`${logId}: setOutgoingVideoMuted(${!hasLocalVideo})`);
+    call.setOutgoingVideoMuted(!hasLocalVideo);
+
+    this.#attachToCall(conversation, call);
+
+    this.#reduxInterface.callStateChange({
+      conversationId: conversation.id,
+      callState: CallState.Prering,
+      acceptedTime: null,
+    });
+
     // Send profile key to conversation recipient since call protos don't include it
     if (!conversation.get('profileSharing')) {
       log.info(`${logId}: Setting profileSharing=true`);
@@ -1229,21 +1325,6 @@ export class CallingClass {
     await conversationJobQueue.add({
       conversationId: conversation.id,
       type: 'ProfileKeyForCall',
-    });
-
-    // Set the camera disposition as we transition from the lobby to the outgoing call.
-    this.#cameraEnabled = hasLocalVideo;
-
-    // Set the initial state for outgoing media for the outgoing call.
-    call.setOutgoingAudioMuted(!hasLocalAudio);
-    call.setOutgoingVideoMuted(!hasLocalVideo);
-
-    this.#attachToCall(conversation, call);
-
-    this.#reduxInterface.outgoingCall({
-      conversationId: conversation.id,
-      hasLocalAudio,
-      hasLocalVideo,
     });
 
     await this.#startDeviceReselectionTimer();
@@ -1257,6 +1338,31 @@ export class CallingClass {
   #getGroupCall(conversationId: string): undefined | GroupCall {
     const call = getOwn(this.#callsLookup, conversationId);
     return call instanceof GroupCall ? call : undefined;
+  }
+
+  public getActiveCallIds(): Set<string> {
+    const callIds = new Set<string>();
+
+    for (const call of Object.values(this.#callsLookup)) {
+      if (call instanceof Call) {
+        callIds.add(call.callId.toString());
+      } else if (call instanceof GroupCall) {
+        const callId = call.getCallId();
+        if (callId != null) {
+          callIds.add(callId.toString());
+        }
+      } else {
+        throw missingCaseError(call);
+      }
+    }
+    return callIds;
+  }
+
+  public isCallActive(conversationId: string): boolean {
+    return (
+      this.#getDirectCall(conversationId) != null ||
+      this.#getGroupCall(conversationId) != null
+    );
   }
 
   #getGroupCallMembers(conversationId: string) {
@@ -1305,7 +1411,9 @@ export class CallingClass {
     await DataWriter.markCallHistoryMissed(staleCallIds);
   }
 
-  public async peekGroupCall(conversationId: string): Promise<PeekInfo> {
+  public async peekGroupCall(
+    conversationId: string
+  ): Promise<PeekInfo | undefined> {
     // This can be undefined in two cases:
     //
     // 1. There is no group call instance. This is "stateless peeking", and is expected
@@ -1320,7 +1428,7 @@ export class CallingClass {
       return statefulPeekInfo;
     }
 
-    if (!this._sfuUrl) {
+    if (!this.sfuUrl) {
       throw new Error('Missing SFU URL; not peeking group call');
     }
 
@@ -1328,6 +1436,11 @@ export class CallingClass {
     if (!conversation) {
       throw new Error('Missing conversation; not peeking group call');
     }
+
+    if (conversation.get('terminated')) {
+      return undefined;
+    }
+
     const publicParams = conversation.get('publicParams');
     const secretParams = conversation.get('secretParams');
     if (!publicParams || !secretParams) {
@@ -1343,7 +1456,7 @@ export class CallingClass {
     const membershipProof = Bytes.fromString(proof);
 
     return RingRTC.peekGroupCall(
-      this._sfuUrl,
+      this.sfuUrl,
       membershipProof,
       this.#getGroupCallMembers(conversationId)
     );
@@ -1365,7 +1478,7 @@ export class CallingClass {
       );
     }
 
-    if (!this._sfuUrl) {
+    if (!this.sfuUrl) {
       throw new Error('Missing SFU URL; not peeking call link call');
     }
 
@@ -1374,7 +1487,7 @@ export class CallingClass {
       await getCallLinkAuthCredentialPresentation(callLinkRootKey);
 
     const result = await RingRTC.peekCallLinkCall(
-      this._sfuUrl,
+      this.sfuUrl,
       authCredentialPresentation.serialize(),
       callLinkRootKey
     );
@@ -1417,7 +1530,7 @@ export class CallingClass {
       return existing;
     }
 
-    if (!this._sfuUrl) {
+    if (!this.sfuUrl) {
       throw new Error('Missing SFU URL; not connecting group call');
     }
 
@@ -1425,16 +1538,28 @@ export class CallingClass {
     log.info(logId);
 
     const groupIdBuffer = Bytes.fromBase64(groupId);
-    const dredDuration = 0;
 
     let isRequestingMembershipProof = false;
+    const config = this.#getRemoteAndOverrideConfigValues();
+
+    const svcConfig: GroupCallSvcConfig | undefined =
+      config.isGroupSvcEnabled === true
+        ? {
+            mode: config.groupSvcMode ?? SVC_DEFAULT_MODE,
+            modeForScreenshare:
+              config.groupSvcModeForScreenshare ??
+              SVC_DEFAULT_MODE_FOR_SCREENSHARE,
+            maxBitrateBps: config.groupMaxBitrate,
+          }
+        : undefined;
 
     const outerGroupCall = RingRTC.getGroupCall(
       groupIdBuffer,
-      this._sfuUrl,
+      this.sfuUrl,
       new Uint8Array(),
       AUDIO_LEVEL_INTERVAL_MS,
-      dredDuration,
+      config.dredDuration,
+      svcConfig,
       {
         ...this.#getGroupCallObserver(conversationId, CallMode.Group),
         async requestMembershipProof(groupCall) {
@@ -1484,8 +1609,8 @@ export class CallingClass {
     roomId: string;
     authCredentialPresentation: CallLinkAuthCredentialPresentation;
     callLinkRootKey: CallLinkRootKey;
-    adminPasskey: Uint8Array | undefined;
-    endorsementsPublicKey: Uint8Array;
+    adminPasskey: Uint8Array<ArrayBuffer> | undefined;
+    endorsementsPublicKey: Uint8Array<ArrayBuffer>;
   }): GroupCall {
     const existing = this.#getGroupCall(roomId);
     if (existing) {
@@ -1501,23 +1626,34 @@ export class CallingClass {
     const logId = `connectCallLinkCall(${roomId}`;
     log.info(logId);
 
-    if (!this._sfuUrl) {
+    if (!this.sfuUrl) {
       throw new Error(
         `${logId}: Missing SFU URL; not connecting group call link call`
       );
     }
+    const config = this.#getRemoteAndOverrideConfigValues();
 
-    const dredDuration = 0;
+    const svcConfig: GroupCallSvcConfig | undefined =
+      config.isGroupSvcEnabled === true
+        ? {
+            mode: config.groupSvcMode ?? SVC_DEFAULT_MODE,
+            modeForScreenshare:
+              config.groupSvcModeForScreenshare ??
+              SVC_DEFAULT_MODE_FOR_SCREENSHARE,
+            maxBitrateBps: config.groupMaxBitrate,
+          }
+        : undefined;
 
     const outerGroupCall = RingRTC.getCallLinkCall(
-      this._sfuUrl,
+      this.sfuUrl,
       endorsementsPublicKey,
       authCredentialPresentation.serialize(),
       callLinkRootKey,
       adminPasskey,
       new Uint8Array(),
       AUDIO_LEVEL_INTERVAL_MS,
-      dredDuration,
+      config.dredDuration,
+      svcConfig,
       this.#getGroupCallObserver(roomId, CallMode.Adhoc)
     );
 
@@ -1582,7 +1718,9 @@ export class CallingClass {
     // Set the camera disposition as we transition from the lobby to the group call.
     this.#cameraEnabled = hasLocalVideo;
 
+    log.info(`${logId}: setOutgoingAudioMuted(${!hasLocalAudio})`);
     groupCall.setOutgoingAudioMuted(!hasLocalAudio);
+    log.info(`${logId}: setOutgoingVideoMuted(${!hasLocalVideo})`);
     groupCall.setOutgoingVideoMuted(!hasLocalVideo);
     drop(this.enableCaptureAndSend(groupCall, undefined, logId));
 
@@ -1863,8 +2001,17 @@ export class CallingClass {
     // If it's just us, warm up
     const call = this.#getGroupCall(peerId);
     if (call?.getRemoteDeviceStates()?.length === 0) {
-      RingRTC.setMicrophoneWarmupEnabled(
-        !call?.getLocalDeviceState()?.audioMuted
+      drop(
+        (async () => {
+          try {
+            await RingRTC.setMicrophoneWarmupEnabled(
+              !call?.getLocalDeviceState()?.audioMuted
+            );
+          } catch {
+            // TODO: DESKTOP-10656: handle this error case
+            log.error('failed to start audio warmup');
+          }
+        })()
       );
     }
   }
@@ -1883,7 +2030,12 @@ export class CallingClass {
     const ourAci = itemStorage.user.getCheckedAci();
     const reason = `sendProfileKeysForAdhocCall(${roomId})`;
     peekInfo.devices.forEach(async device => {
-      const aci = device.userId ? this.#formatUserId(device.userId) : null;
+      let aci: AciString | null = null;
+
+      if (device.userId) {
+        const userIdBytes: Uint8Array<ArrayBuffer> = device.userId;
+        aci = this.#formatUserId(userIdBytes);
+      }
       if (
         !aci ||
         aci === ourAci ||
@@ -1953,7 +2105,7 @@ export class CallingClass {
       await getCallLinkAuthCredentialPresentation(callLinkRootKey);
     const adminPasskey = adminKey ? toAdminKeyBytes(adminKey) : undefined;
     const serverPublicParams = new ServerPublicParams(
-      Buffer.from(window.getServerPublicParams(), 'base64')
+      Bytes.fromBase64(window.getServerPublicParams())
     );
     const endorsementsPublicKey = serverPublicParams.getEndorsementPublicKey();
 
@@ -1969,7 +2121,9 @@ export class CallingClass {
     // Set the camera disposition as we transition from the lobby to the call link call.
     this.#cameraEnabled = hasLocalVideo;
 
+    log.info(`${logId}: setOutgoingAudioMuted(${!hasLocalAudio})`);
     groupCall.setOutgoingAudioMuted(!hasLocalAudio);
+    log.info(`${logId}: setOutgoingVideoMuted(${!hasLocalVideo})`);
     groupCall.setOutgoingVideoMuted(!hasLocalVideo);
     drop(this.enableCaptureAndSend(groupCall));
 
@@ -2153,7 +2307,7 @@ export class CallingClass {
     }
   }
 
-  #formatUserId(userId: Uint8Array): AciString | null {
+  #formatUserId(userId: Uint8Array<ArrayBuffer>): AciString | null {
     const uuid = bytesToUuid(userId);
     if (uuid && isAciString(uuid)) {
       return uuid;
@@ -2168,11 +2322,18 @@ export class CallingClass {
   public formatGroupCallPeekInfoForRedux(
     peekInfo: PeekInfo
   ): GroupCallPeekInfoType {
-    const creatorAci = peekInfo.creator && bytesToUuid(peekInfo.creator);
+    let creatorAci: string | undefined;
+
+    if (peekInfo.creator) {
+      const creatorBytes: Uint8Array<ArrayBuffer> = peekInfo.creator;
+      creatorAci = bytesToUuid(creatorBytes);
+    }
+
     return {
       acis: peekInfo.devices.map(peekDeviceInfo => {
         if (peekDeviceInfo.userId) {
-          const uuid = this.#formatUserId(peekDeviceInfo.userId);
+          const userIdBytes: Uint8Array<ArrayBuffer> = peekDeviceInfo.userId;
+          const uuid = this.#formatUserId(userIdBytes);
           if (uuid) {
             return uuid;
           }
@@ -2187,7 +2348,10 @@ export class CallingClass {
         );
       }),
       pendingAcis: compact(
-        peekInfo.pendingUsers.map(userId => this.#formatUserId(userId))
+        peekInfo.pendingUsers.map(userId => {
+          const userIdBytes: Uint8Array<ArrayBuffer> = userId;
+          return this.#formatUserId(userIdBytes);
+        })
       ),
       creatorAci:
         creatorAci !== undefined
@@ -2233,7 +2397,8 @@ export class CallingClass {
         ? this.formatGroupCallPeekInfoForRedux(peekInfo)
         : undefined,
       remoteParticipants: remoteDeviceStates.map(remoteDeviceState => {
-        let aci = bytesToUuid(remoteDeviceState.userId);
+        const userIdBytes: Uint8Array<ArrayBuffer> = remoteDeviceState.userId;
+        let aci = bytesToUuid(userIdBytes);
         if (!aci) {
           log.error(
             'formatGroupCallForRedux: could not convert remote participant UUID Uint8Array to string; using fallback UUID'
@@ -2389,7 +2554,9 @@ export class CallingClass {
       this.#cameraEnabled = asVideoCall;
 
       // Set the initial state for outgoing media for the incoming call.
+      log.info(`${logId}: setOutgoingAudioMuted(false)`);
       call.setOutgoingAudioMuted(false);
+      log.info(`${logId}: setOutgoingVideoMuted(${!asVideoCall})`);
       call.setOutgoingVideoMuted(!asVideoCall);
 
       RingRTC.accept(callId);
@@ -2462,10 +2629,7 @@ export class CallingClass {
       log.error(`${logId}: Trying to hang up a non-existent call`);
     }
 
-    ipcRenderer.send(
-      'screen-share:status-change',
-      ScreenShareStatus.Disconnected
-    );
+    window.IPC.screenShareStatusChange(ScreenShareStatus.Disconnected);
 
     const entries = Object.entries(this.#callsLookup);
     log.info(`${logId}: ${entries.length} call(s) to hang up...`);
@@ -2476,9 +2640,25 @@ export class CallingClass {
         // Stop media immediately upon hangup.
         this.disableLocalVideo();
         this.videoRenderer.disable();
+
+        log.info(`${logId}: setOutgoingAudioMuted(true)`);
         call.setOutgoingAudioMuted(true);
+        log.info(`${logId}: setOutgoingVideoMuted(true)`);
         call.setOutgoingVideoMuted(true);
-        RingRTC.setMicrophoneWarmupEnabled(false);
+        drop(
+          (async () => {
+            try {
+              await RingRTC.setMicrophoneWarmupEnabled(false);
+            } catch {
+              // TODO: DESKTOP-10656: handle this error case
+              // RingRTC doesn't yet surface failures stopping a stream, but it
+              // might in future if that is useful
+              // (As of Oct 2026, we would only expect failures here in cases where,
+              //  for example, we had not actually started recording.)
+              log.error('failed to stop audio warmup');
+            }
+          })()
+        );
 
         if (
           excludeRinging &&
@@ -2491,9 +2671,24 @@ export class CallingClass {
         }
       } else if (call instanceof GroupCall) {
         // This ensures that we turn off our devices.
+        log.info(`${logId}: setOutgoingAudioMuted(true)`);
         call.setOutgoingAudioMuted(true);
+        log.info(`${logId}: setOutgoingVideoMuted(true)`);
         call.setOutgoingVideoMuted(true);
-        RingRTC.setMicrophoneWarmupEnabled(false);
+        drop(
+          (async () => {
+            try {
+              await RingRTC.setMicrophoneWarmupEnabled(false);
+            } catch {
+              // TODO: DESKTOP-10656: handle this error case
+              // RingRTC doesn't yet surface failures stopping a stream, but it
+              // might in future if that is useful
+              // (As of Oct 2026, we would only expect failures here in cases where,
+              //  for example, we had not actually started recording.)
+              log.error('failed to stop audio warmup');
+            }
+          })()
+        );
         call.disconnect();
       } else {
         throw missingCaseError(call);
@@ -2516,6 +2711,10 @@ export class CallingClass {
     }
   }
 
+  logBookmark(): void {
+    RingRTC.logBookmarkMessage();
+  }
+
   setOutgoingAudio(conversationId: string, enabled: boolean): void {
     const call = getOwn(this.#callsLookup, conversationId);
     if (!call) {
@@ -2529,6 +2728,7 @@ export class CallingClass {
     });
     log.info(`${logId}: set to ${enabled}`);
 
+    log.info(`${logId}: setOutgoingAudioMuted(${!enabled})`);
     if (call instanceof Call) {
       call.setOutgoingAudioMuted(!enabled);
     } else if (call instanceof GroupCall) {
@@ -2542,16 +2742,23 @@ export class CallingClass {
   }
 
   setOutgoingAudioRemoteMuted(conversationId: string, source: number): void {
+    const logId = getLogId({
+      source: 'CallingClass.setOutgoingAudioRemoteMuted',
+      conversationId,
+    });
     const call = getOwn(this.#callsLookup, conversationId);
     if (!call) {
-      log.warn('Trying to remote mute outgoing audio for a non-existent call');
+      log.warn(
+        `${logId}: Trying to remote mute outgoing audio for a non-existent call`
+      );
       return;
     }
 
     if (call instanceof GroupCall) {
+      log.info(`${logId}: setOutgoingAudioMutedRemotely(${source})`);
       call.setOutgoingAudioMutedRemotely(source);
     } else {
-      log.warn('Trying to remote mute outgoing audio on a 1:1 call');
+      log.warn(`${logId}: Trying to remote mute outgoing audio on a 1:1 call`);
     }
 
     // Import: calling `setIsMuted` causes the subscriber in `initialize()` to
@@ -2563,7 +2770,8 @@ export class CallingClass {
 
   async setOutgoingVideo(
     conversationId: string,
-    enabled: boolean
+    enabled: boolean,
+    signal: AbortSignal
   ): Promise<void> {
     const call = getOwn(this.#callsLookup, conversationId);
     if (!call) {
@@ -2573,10 +2781,14 @@ export class CallingClass {
 
     if (enabled) {
       // Make sure we have access to camera
+      // oxlint-disable-next-line typescript/await-thenable
       await window.reduxActions.globalModals.ensureSystemMediaPermissions(
         'camera',
         'call'
       );
+      if (signal.aborted) {
+        return;
+      }
     }
 
     this.#cameraEnabled = enabled;
@@ -2585,6 +2797,9 @@ export class CallingClass {
       if (enabled) {
         // Start sending video from the camera.
         await this.enableCaptureAndSend(call);
+        if (signal.aborted) {
+          return;
+        }
       } else {
         // Stop the camera.
         this.disableLocalVideo();
@@ -2677,10 +2892,10 @@ export class CallingClass {
     }
 
     if (isPresenting) {
-      ipcRenderer.send('show-screen-share', source?.name);
+      window.IPC.showScreenShare(source?.name);
 
       let url: string;
-      let absolutePath: string | undefined;
+      let tempPath: string | undefined;
 
       if (
         call instanceof GroupCall &&
@@ -2695,33 +2910,27 @@ export class CallingClass {
           { saveToDisk }
         );
         url = result.url;
-        absolutePath = result.path
-          ? getAbsoluteTempPath(result.path)
-          : undefined;
+        tempPath = result.path;
       } else {
         const conversation = window.ConversationController.get(conversationId);
         strictAssert(conversation, 'setPresenting: conversation not found');
 
         const result = await conversation.getAvatarOrIdenticon();
         url = result.url;
-        absolutePath = result.absolutePath;
+        tempPath = result.tempPath;
       }
 
-      notificationService.notify({
+      notificationService.rawNotify({
         conversationId,
-        iconPath: absolutePath,
+        iconTempPath: tempPath ?? null,
         iconUrl: url,
-        message: i18n('icu:calling__presenting--notification-body'),
+        body: i18n('icu:calling__presenting--notification-body'),
         type: NotificationType.IsPresenting,
-        sentAt: 0,
         silent: true,
         title: i18n('icu:calling__presenting--notification-title'),
       });
     } else {
-      ipcRenderer.send(
-        'screen-share:status-change',
-        ScreenShareStatus.Disconnected
-      );
+      window.IPC.screenShareStatusChange(ScreenShareStatus.Disconnected);
     }
   }
 
@@ -2776,24 +2985,21 @@ export class CallingClass {
         'showPresentingReconnectingNotification: conversation not found'
       );
 
-      const { url, absolutePath } = await conversation.getAvatarOrIdenticon();
+      const { url, tempPath } = await conversation.getAvatarOrIdenticon();
 
-      notificationService.notify({
+      notificationService.rawNotify({
         conversationId,
-        iconPath: absolutePath,
+        iconTempPath: tempPath ?? null,
         iconUrl: url,
-        message: i18n(
-          'icu:calling__presenting--reconnecting--notification-body'
-        ),
+        body: i18n('icu:calling__presenting--reconnecting--notification-body'),
         type: NotificationType.IsPresenting,
-        sentAt: 0,
         silent: true,
         title: i18n(
           'icu:calling__presenting--reconnecting--notification-title'
         ),
       });
     }
-    ipcRenderer.send('screen-share:status-change', newStatus);
+    window.IPC.screenShareStatusChange(newStatus);
   }
 
   async #startDeviceReselectionTimer(): Promise<void> {
@@ -2812,6 +3018,53 @@ export class CallingClass {
     this.#deviceReselectionTimer = undefined;
   }
 
+  #defaultsEqual(
+    a: WindowsDefaultAudioDevices | NonWindowsDefaultAudioDevice,
+    b: WindowsDefaultAudioDevices | NonWindowsDefaultAudioDevice
+  ): boolean {
+    if (a.isWindows) {
+      if (!b.isWindows) {
+        return false;
+      }
+      const aComms = a.communicationsDevice;
+      const bComms = b.communicationsDevice;
+      if (aComms?.uniqueId !== bComms?.uniqueId) {
+        return false;
+      }
+
+      const aConsole = a.consoleDevice;
+      const bConsole = b.consoleDevice;
+      if (aConsole?.uniqueId !== bConsole?.uniqueId) {
+        return false;
+      }
+    }
+
+    if (!a.isWindows) {
+      if (b.isWindows) {
+        return false;
+      }
+      const aDefault = a.device;
+      const bDefault = b.device;
+      if (aDefault?.uniqueId !== bDefault?.uniqueId) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  #prefsEqual(a: AudioDevicePref, b: AudioDevicePref): boolean {
+    if (a.type === 'specificDevice') {
+      if (b.type !== 'specificDevice') {
+        return false;
+      }
+      // consider the name a cosmetic feature; user may change it.
+      return a.device.uniqueId === b.device.uniqueId;
+    }
+    // Both are defaults
+    return a.type === b.type;
+  }
+
   #mediaDeviceSettingsEqual(
     a?: MediaDeviceSettings,
     b?: MediaDeviceSettings
@@ -2824,37 +3077,68 @@ export class CallingClass {
     }
     if (
       a.availableCameras.length !== b.availableCameras.length ||
-      a.availableMicrophones.length !== b.availableMicrophones.length ||
-      a.availableSpeakers.length !== b.availableSpeakers.length
+      a.availableMicrophones.devices.length !==
+        b.availableMicrophones.devices.length ||
+      a.availableSpeakers.devices.length !== b.availableSpeakers.devices.length
     ) {
       return false;
     }
     for (let i = 0; i < a.availableCameras.length; i += 1) {
+      // oxlint-disable-next-line typescript/no-non-null-assertion
+      const aCamera = a.availableCameras[i]!;
+      // oxlint-disable-next-line typescript/no-non-null-assertion
+      const bCamera = b.availableCameras[i]!;
       if (
-        a.availableCameras[i].deviceId !== b.availableCameras[i].deviceId ||
-        a.availableCameras[i].groupId !== b.availableCameras[i].groupId ||
-        a.availableCameras[i].label !== b.availableCameras[i].label
+        aCamera.deviceId !== bCamera.deviceId ||
+        aCamera.groupId !== bCamera.groupId ||
+        aCamera.label !== bCamera.label
       ) {
         return false;
       }
     }
-    for (let i = 0; i < a.availableMicrophones.length; i += 1) {
+    for (let i = 0; i < a.availableMicrophones.devices.length; i += 1) {
+      // oxlint-disable-next-line typescript/no-non-null-assertion
+      const aMicrophone = a.availableMicrophones.devices[i]!;
+      // oxlint-disable-next-line typescript/no-non-null-assertion
+      const bMicrophone = b.availableMicrophones.devices[i]!;
       if (
-        a.availableMicrophones[i].name !== b.availableMicrophones[i].name ||
-        a.availableMicrophones[i].uniqueId !==
-          b.availableMicrophones[i].uniqueId
+        aMicrophone.name !== bMicrophone.name ||
+        aMicrophone.uniqueId !== bMicrophone.uniqueId
       ) {
         return false;
       }
     }
-    for (let i = 0; i < a.availableSpeakers.length; i += 1) {
+    for (let i = 0; i < a.availableSpeakers.devices.length; i += 1) {
+      // oxlint-disable-next-line typescript/no-non-null-assertion
+      const aSpeaker = a.availableSpeakers.devices[i]!;
+      // oxlint-disable-next-line typescript/no-non-null-assertion
+      const bSpeaker = b.availableSpeakers.devices[i]!;
       if (
-        a.availableSpeakers[i].name !== b.availableSpeakers[i].name ||
-        a.availableSpeakers[i].uniqueId !== b.availableSpeakers[i].uniqueId
+        aSpeaker.name !== bSpeaker.name ||
+        aSpeaker.uniqueId !== bSpeaker.uniqueId
       ) {
         return false;
       }
     }
+
+    if (
+      !this.#defaultsEqual(
+        a.availableMicrophones.defaults,
+        b.availableMicrophones.defaults
+      )
+    ) {
+      return false;
+    }
+
+    if (
+      !this.#defaultsEqual(
+        a.availableSpeakers.defaults,
+        b.availableSpeakers.defaults
+      )
+    ) {
+      return false;
+    }
+
     if (
       (a.selectedCamera && !b.selectedCamera) ||
       (!a.selectedCamera && b.selectedCamera) ||
@@ -2872,18 +3156,10 @@ export class CallingClass {
     ) {
       return false;
     }
-    if (
-      a.selectedMicrophone &&
-      b.selectedMicrophone &&
-      a.selectedMicrophone.index !== b.selectedMicrophone.index
-    ) {
+    if (!this.#prefsEqual(a.selectedMicrophone, b.selectedMicrophone)) {
       return false;
     }
-    if (
-      a.selectedSpeaker &&
-      b.selectedSpeaker &&
-      a.selectedSpeaker.index !== b.selectedSpeaker.index
-    ) {
+    if (!this.#prefsEqual(a.selectedSpeaker, b.selectedSpeaker)) {
       return false;
     }
     return true;
@@ -2891,20 +3167,17 @@ export class CallingClass {
 
   async #maybeUpdateDevices(newSettings: MediaDeviceSettings): Promise<void> {
     if (
-      !this.#mediaDeviceSettingsEqual(
-        this.#lastMediaDeviceSettings,
-        newSettings
-      )
+      !this.#mediaDeviceSettingsEqual(this.#mediaDeviceSettings, newSettings)
     ) {
       log.info(
         'MediaDevice: available devices changed (from->to)',
-        cleanForLogging(this.#lastMediaDeviceSettings),
+        cleanForLogging(this.#mediaDeviceSettings),
         cleanForLogging(newSettings)
       );
 
-      await this.#selectPreferredDevices(newSettings);
-      this.#lastMediaDeviceSettings = newSettings;
+      this.#mediaDeviceSettings = newSettings;
       this.#reduxInterface?.refreshIODevices(newSettings);
+      await this.#selectPreferredDevices(newSettings);
     }
   }
 
@@ -2914,13 +3187,23 @@ export class CallingClass {
   }
 
   async #getAvailableIODevicesWithPrefetchedDevices(
-    prefetchedMicrophones: Array<AudioDevice> | undefined,
-    prefetchedSpeakers: Array<AudioDevice> | undefined
+    prefetchedMicrophones: AudioDeviceList | undefined,
+    prefetchedSpeakers: AudioDeviceList | undefined
   ): Promise<AvailableIODevicesType> {
     const availableCameras = await this.#videoCapturer.enumerateDevices();
-    const availableMicrophones =
+    let availableMicrophones =
       prefetchedMicrophones || RingRTC.getAudioInputs();
-    const availableSpeakers = prefetchedSpeakers || RingRTC.getAudioOutputs();
+    let availableSpeakers = prefetchedSpeakers || RingRTC.getAudioOutputs();
+
+    if (availableMicrophones === undefined) {
+      availableMicrophones = getEmptyAudioDeviceList(OS.isWindows());
+      log.error('Failed to get microphones from RingRTC');
+    }
+
+    if (availableSpeakers === undefined) {
+      availableSpeakers = getEmptyAudioDeviceList(OS.isWindows());
+      log.error('Failed to get speakers from RingRTC');
+    }
 
     return {
       availableCameras,
@@ -2937,8 +3220,8 @@ export class CallingClass {
   }
 
   async #getMediaDeviceSettingsWithPrefetchedDevices(
-    prefetchedMicrophones: Array<AudioDevice> | undefined,
-    prefetchedSpeakers: Array<AudioDevice> | undefined
+    prefetchedMicrophones: AudioDeviceList | undefined,
+    prefetchedSpeakers: AudioDeviceList | undefined
   ): Promise<MediaDeviceSettings> {
     const { availableCameras, availableMicrophones, availableSpeakers } =
       await this.#getAvailableIODevicesWithPrefetchedDevices(
@@ -2946,37 +3229,19 @@ export class CallingClass {
         prefetchedSpeakers
       );
 
-    const preferredMicrophone = getPreferredAudioInputDevice();
-    const selectedMicIndex = findBestMatchingAudioDeviceIndex(
-      {
-        available: availableMicrophones,
-        preferred: preferredMicrophone,
-      },
-      OS.isWindows()
-    );
-    const selectedMicrophone =
-      selectedMicIndex !== undefined
-        ? availableMicrophones[selectedMicIndex]
-        : undefined;
-
-    const preferredSpeaker = getPreferredAudioOutputDevice();
-    const selectedSpeakerIndex = findBestMatchingAudioDeviceIndex(
-      {
-        available: availableSpeakers,
-        preferred: preferredSpeaker,
-      },
-      OS.isWindows()
-    );
-    const selectedSpeaker =
-      selectedSpeakerIndex !== undefined
-        ? availableSpeakers[selectedSpeakerIndex]
-        : undefined;
+    // don't put these through findBestMatchingAudioDevice; we want to keep this
+    // as the AudioDevicePref until we actually need to pass it to RingRTC, so
+    // that we can (for example) display in the UI that the user has selected the
+    // default device, rather than showing that they selected the specific
+    // device that happens to be default now.
+    const selectedMicrophone = getPreferredAudioInputDevice();
+    const selectedSpeaker = getPreferredAudioOutputDevice();
 
     const preferredCamera = getPreferredVideoInputDevice();
-    const selectedCamera = findBestMatchingCameraId(
-      availableCameras,
-      preferredCamera
-    );
+    const selectedCamera = findBestMatchingCameraId({
+      available: availableCameras,
+      preferred: preferredCamera,
+    });
 
     return {
       availableMicrophones,
@@ -2995,27 +3260,100 @@ export class CallingClass {
     );
   }
 
-  setPreferredMicrophone(device: AudioDevice): void {
+  #setAudioInput(device: AudioDevice | null) {
+    if (device == null) {
+      log.error(
+        'MediaDevice: findBestMatchingAudioDevice found no microphones'
+      );
+      this.#appliedMicrophoneId = undefined;
+      return;
+    }
+    this.#appliedMicrophoneId = device.uniqueId;
+
     log.info(
       'MediaDevice: setPreferredMicrophone',
-      device.index,
-      truncateForLogging(device.name)
+      truncateForLogging(device.name),
+      truncateForLogging(device.uniqueId)
     );
-    drop(setPreferredAudioInputDevice(device));
-    RingRTC.setAudioInput(device.index);
+
+    drop(
+      (async () => {
+        try {
+          await RingRTC.setAudioInputById(device.uniqueId);
+        } catch {
+          if (this.#appliedMicrophoneId === device.uniqueId) {
+            this.#appliedMicrophoneId = undefined;
+          }
+          // TODO: DESKTOP-10656: handle this error case
+          log.error('MediaDevice: failed to set audio input');
+        }
+      })()
+    );
   }
 
-  setPreferredSpeaker(device: AudioDevice): void {
+  #setAudioOutput(device: AudioDevice | null) {
+    if (device == null) {
+      log.error('MediaDevice: findBestMatchingAudioDevice found no speakers');
+      this.#appliedSpeakerId = undefined;
+      return;
+    }
+    this.#appliedSpeakerId = device.uniqueId;
+
     log.info(
-      'MediaDevice: setPreferredSpeaker',
-      device.index,
-      truncateForLogging(device.name)
+      'MediaDevice: setSelectedSpeaker',
+      truncateForLogging(device.name),
+      truncateForLogging(device.uniqueId)
     );
-    drop(setPreferredAudioOutputDevice(device));
-    RingRTC.setAudioOutput(device.index);
+
+    drop(
+      (async () => {
+        try {
+          await RingRTC.setAudioOutputById(device.uniqueId);
+        } catch {
+          if (this.#appliedSpeakerId === device.uniqueId) {
+            this.#appliedSpeakerId = undefined;
+          }
+          // TODO: DESKTOP-10656: handle this error case
+          log.error('MediaDevice: failed to set audio output');
+        }
+      })()
+    );
+  }
+
+  setPreferredMicrophone(pref: AudioDevicePref): void {
+    if (this.#mediaDeviceSettings === undefined) {
+      log.error(
+        'MediaDevice: setPreferredMicrophone with missing #mediaDeviceSettings'
+      );
+      return;
+    }
+    drop(setPreferredAudioInputDevice(pref));
+    this.#setAudioInput(
+      findBestMatchingAudioDevice({
+        available: this.#mediaDeviceSettings.availableMicrophones,
+        preferred: pref,
+      })
+    );
+  }
+
+  setSelectedSpeaker(pref: AudioDevicePref): void {
+    if (this.#mediaDeviceSettings === undefined) {
+      log.error(
+        'MediaDevice: setSelectedSpeaker with missing #mediaDeviceSettings'
+      );
+      return;
+    }
+    drop(setPreferredAudioOutputDevice(pref));
+    this.#setAudioOutput(
+      findBestMatchingAudioDevice({
+        available: this.#mediaDeviceSettings.availableSpeakers,
+        preferred: pref,
+      })
+    );
   }
 
   async enableLocalCamera(mode: CallMode): Promise<void> {
+    // oxlint-disable-next-line typescript/await-thenable
     await window.reduxActions.globalModals.ensureSystemMediaPermissions(
       'camera',
       'call'
@@ -3049,10 +3387,22 @@ export class CallingClass {
     this.#videoCapturer.disable();
   }
 
-  async setPreferredCamera(device: string): Promise<void> {
-    log.info('MediaDevice: setPreferredCamera', device);
+  async setSelectedCamera(device: string): Promise<void> {
     drop(setPreferredVideoInputDevice(device));
-    await this.#videoCapturer.setPreferredDevice(device);
+    await this.#setCamera(device);
+  }
+
+  async #setCamera(deviceId: string): Promise<void> {
+    log.info('MediaDevice: selecting camera', deviceId);
+    this.#appliedCameraId = deviceId;
+    try {
+      await this.#videoCapturer.setPreferredDevice(deviceId);
+    } catch (error) {
+      if (this.#appliedCameraId === deviceId) {
+        this.#appliedCameraId = undefined;
+      }
+      log.error('MediaDevice: failed to set camera', Errors.toLogFormat(error));
+    }
   }
 
   async handleCallingMessage(
@@ -3140,24 +3490,32 @@ export class CallingClass {
         Proto.CallMessage.Offer.Type.OFFER_VIDEO_CALL;
 
       const peerId = getPeerIdFromConversation(conversation.attributes);
-      const callDetails = getCallDetailsFromEndedDirectCall(
-        callId.toString(),
+      const eventTimestamp = envelope.timestamp;
+      const callDetails = getCallDetailsFromEndedDirectCall({
+        callId,
         peerId,
-        remoteUserId, // Incoming call
+        ringerId: remoteUserId, // Incoming call
         wasVideoCall,
-        envelope.timestamp
-      );
+        eventTimestamp,
+      });
       const localCallEvent = LocalCallEvent.Missed;
-      const callEvent = getCallEventDetails(
+      const callEvent = getCallEventDetails({
         callDetails,
-        localCallEvent,
-        'CallingClass.handleCallingMessage'
-      );
-      await updateCallHistoryFromLocalEvent(
+        event: localCallEvent,
+        eventSource: 'CallingClass.handleCallingMessage',
+        eventTimestamp,
+      });
+      const {
+        receivedAtCounter,
+        receivedAtDate: receivedAtMS,
+        serverGuid,
+      } = envelope;
+      await updateCallHistoryFromLocalEvent({
         callEvent,
-        envelope.receivedAtCounter,
-        envelope.receivedAtDate
-      );
+        receivedAtCounter,
+        receivedAtMS,
+        serverGuid,
+      });
 
       return;
     }
@@ -3196,35 +3554,31 @@ export class CallingClass {
   }
 
   async #selectPreferredDevices(settings: MediaDeviceSettings): Promise<void> {
-    if (
-      (!this.#lastMediaDeviceSettings && settings.selectedCamera) ||
-      (this.#lastMediaDeviceSettings &&
-        settings.selectedCamera &&
-        this.#lastMediaDeviceSettings.selectedCamera !==
-          settings.selectedCamera)
-    ) {
-      log.info('MediaDevice: selecting camera', settings.selectedCamera);
-      await this.#videoCapturer.setPreferredDevice(settings.selectedCamera);
-    }
-
-    // Assume that the MediaDeviceSettings have been obtained very recently and
-    // the index is still valid (no devices have been plugged in in between).
     if (settings.selectedMicrophone) {
-      log.info(
-        'MediaDevice: selecting microphone',
-        settings.selectedMicrophone.index,
-        truncateForLogging(settings.selectedMicrophone.name)
-      );
-      RingRTC.setAudioInput(settings.selectedMicrophone.index);
+      const microphone = findBestMatchingAudioDevice({
+        available: settings.availableMicrophones,
+        preferred: settings.selectedMicrophone,
+      });
+      if (microphone?.uniqueId !== this.#appliedMicrophoneId) {
+        this.#setAudioInput(microphone);
+      }
     }
 
     if (settings.selectedSpeaker) {
-      log.info(
-        'MediaDevice: selecting speaker',
-        settings.selectedSpeaker.index,
-        truncateForLogging(settings.selectedSpeaker.name)
-      );
-      RingRTC.setAudioOutput(settings.selectedSpeaker.index);
+      const speaker = findBestMatchingAudioDevice({
+        available: settings.availableSpeakers,
+        preferred: settings.selectedSpeaker,
+      });
+      if (speaker?.uniqueId !== this.#appliedSpeakerId) {
+        this.#setAudioOutput(speaker);
+      }
+    }
+
+    const { selectedCamera } = settings;
+    if (!selectedCamera) {
+      this.#appliedCameraId = undefined;
+    } else if (selectedCamera !== this.#appliedCameraId) {
+      await this.#setCamera(selectedCamera);
     }
   }
 
@@ -3232,7 +3586,7 @@ export class CallingClass {
     const microphonePermission = await requestMicrophonePermissions(true);
     if (microphonePermission) {
       if (isVideoCall) {
-        return requestCameraPermissions();
+        return requestCameraPermissions({ forCalling: true });
       }
 
       return true;
@@ -3242,8 +3596,8 @@ export class CallingClass {
   }
 
   async #handleSendCallMessage(
-    recipient: Uint8Array,
-    data: Uint8Array,
+    recipient: Uint8Array<ArrayBuffer>,
+    data: Uint8Array<ArrayBuffer>,
     urgency: CallMessageUrgency
   ): Promise<boolean> {
     const userId = bytesToUuid(recipient);
@@ -3259,10 +3613,10 @@ export class CallingClass {
 
   // Used to send a variety of group call messages, including the initial call message
   async #handleSendCallMessageToGroup(
-    groupIdBytes: Uint8Array,
-    data: Uint8Array,
+    groupIdBytes: Uint8Array<ArrayBuffer>,
+    data: Uint8Array<ArrayBuffer>,
     urgency: CallMessageUrgency,
-    overrideRecipients: Array<Uint8Array> = []
+    overrideRecipients: Array<Uint8Array<ArrayBuffer>> = []
   ): Promise<boolean> {
     const groupId = Bytes.toBase64(groupIdBytes);
     const conversation = window.ConversationController.get(groupId);
@@ -3330,9 +3684,9 @@ export class CallingClass {
   }
 
   async #handleGroupCallRingUpdate(
-    groupIdBytes: Uint8Array,
+    groupIdBytes: Uint8Array<ArrayBuffer>,
     ringId: bigint,
-    ringerBytes: Uint8Array,
+    ringerBytes: Uint8Array<ArrayBuffer>,
     update: RingUpdate
   ): Promise<void> {
     log.info(`handleGroupCallRingUpdate(): got ring update ${update}`);
@@ -3356,6 +3710,7 @@ export class CallingClass {
       this.#reduxInterface?.peekNotConnectedGroupCall({
         callMode: CallMode.Group,
         conversationId: conversation.id,
+        callIdAwaitingPeek: getCallIdFromRing(ringId),
       });
     }
 
@@ -3370,6 +3725,11 @@ export class CallingClass {
       return;
     }
 
+    if (!conversation.getAccepted({ ignoreEmptyConvo: true })) {
+      log.warn(`${logId}: conversation has not been accepted`);
+      return;
+    }
+
     const ourAci = itemStorage.user.getCheckedAci();
 
     if (conversation.get('left') || !conversation.hasMember(ourAci)) {
@@ -3379,6 +3739,11 @@ export class CallingClass {
 
     if (!conversation.hasMember(ringerAci)) {
       log.warn(`${logId}: they left the group`);
+      return;
+    }
+
+    if (conversation.get('terminated')) {
+      log.warn(`${logId}: update to terminated group`);
       return;
     }
 
@@ -3399,6 +3764,13 @@ export class CallingClass {
         RingRTC.cancelGroupRing(groupIdBytes, ringId, null);
       } else if (this.#areAnyCallsActiveOrRinging()) {
         RingRTC.cancelGroupRing(groupIdBytes, ringId, RingCancelReason.Busy);
+      } else if (
+        conversation.isMuted() &&
+        !getNotifyWhileMutedForConversation(conversation.attributes).calls
+      ) {
+        log.info(
+          `${logId}: not notifying for calls while muted. Ignoring ring request`
+        );
       } else if (getIncomingCallNotification()) {
         shouldRing = true;
       } else {
@@ -3428,9 +3800,14 @@ export class CallingClass {
     const localEventFromRing = getLocalCallEventFromRingUpdate(update);
     if (localEventFromRing != null) {
       const callId = getCallIdFromRing(ringId);
-      const callDetails = getCallDetailsFromGroupCallMeta(groupId, {
-        callId,
-        ringerId: ringerAci,
+      const eventTimestamp = Date.now();
+      const callDetails = getCallDetailsFromGroupCallMeta({
+        peerId: groupId,
+        groupCallMeta: {
+          callId,
+          ringerId: ringerAci,
+        },
+        eventTimestamp,
       });
       let localEventForCall;
       if (localEventFromRing === LocalCallEvent.Missed) {
@@ -3440,12 +3817,15 @@ export class CallingClass {
           ? LocalCallEvent.Ringing
           : LocalCallEvent.Started;
       }
-      const callEvent = getCallEventDetails(
+      const callEvent = getCallEventDetails({
         callDetails,
-        localEventForCall,
-        'CallingClass.handleGroupCallRingUpdate'
-      );
-      await updateCallHistoryFromLocalEvent(callEvent, null, null);
+        event: localEventForCall,
+        eventSource: 'CallingClass.handleGroupCallRingUpdate',
+        eventTimestamp,
+      });
+      await updateCallHistoryFromLocalEvent({
+        callEvent,
+      });
     }
   }
 
@@ -3524,6 +3904,31 @@ export class CallingClass {
       log.warn(`${logId}: ${conversation.idForLogging()} is blocked`);
       return false;
     }
+
+    if (
+      conversation.isMuted() &&
+      !getNotifyWhileMutedForConversation(conversation.attributes).calls
+    ) {
+      log.info(`${logId}: not notifying for calls while muted, ignoring`);
+
+      const eventTimestamp = Date.now();
+      const callEvent = getCallEventDetails({
+        callDetails: getCallDetailsFromDirectCall({
+          peerId: getPeerIdFromConversation(conversation.attributes),
+          call,
+          eventTimestamp,
+        }),
+        event: LocalCallEvent.Missed,
+        eventSource: 'CallingClass.handleIncomingCall',
+        eventTimestamp,
+      });
+      await updateCallHistoryFromLocalEvent({
+        callEvent,
+      });
+
+      return false;
+    }
+
     try {
       // The peer must be 'trusted' before accepting a call from them.
       // This is mostly the safety number check, unverified meaning that they were
@@ -3534,13 +3939,21 @@ export class CallingClass {
 
         const localCallEvent = LocalCallEvent.Missed;
         const peerId = getPeerIdFromConversation(conversation.attributes);
-        const callDetails = getCallDetailsFromDirectCall(peerId, call);
-        const callEvent = getCallEventDetails(
+        const eventTimestamp = Date.now();
+        const callDetails = getCallDetailsFromDirectCall({
+          peerId,
+          call,
+          eventTimestamp,
+        });
+        const callEvent = getCallEventDetails({
           callDetails,
-          localCallEvent,
-          'CallingClass.handleIncomingCall'
-        );
-        await updateCallHistoryFromLocalEvent(callEvent, null, null);
+          event: localCallEvent,
+          eventSource: 'CallingClass.handleIncomingCall',
+          eventTimestamp,
+        });
+        await updateCallHistoryFromLocalEvent({
+          callEvent,
+        });
 
         return false;
       }
@@ -3571,13 +3984,13 @@ export class CallingClass {
   }
 
   async #handleRejectedIncomingCallRequest(
-    callIdValue: CallId,
+    callId: CallId,
     remoteUserId: UserId,
     callRejectReason: CallRejectReason,
     ageInSeconds: number,
     wasVideoCall: boolean,
     receivedAtCounter: number | undefined,
-    receivedAtMS: number | undefined = undefined
+    receivedAtMS?: number
   ) {
     const conversation = window.ConversationController.get(remoteUserId);
     if (!conversation) {
@@ -3591,21 +4004,11 @@ export class CallingClass {
     });
     log.info(logId);
 
-    if (callRejectReason === CallRejectReason.ReceivedOfferWhileActive) {
-      // This is a special case where we won't update our local call, because we have
-      // an ongoing active call. The ended call would stomp on the active call.
-      log.info(
-        `${logId}: Got offer while active for conversation ${conversation?.idForLogging()}`
-      );
-      return;
-    }
-
     // Attempt to translate the rejection reason to its CallEndedReason
     // counterpart.
     const callEndedReason =
       this.#convertRingRtcCallRejectReason(callRejectReason);
 
-    const callId = callIdValue.toString();
     const peerId = getPeerIdFromConversation(conversation.attributes);
 
     // This is extra defensive, just in case RingRTC passes us a bad value. (It probably
@@ -3614,39 +4017,48 @@ export class CallingClass {
       isNormalNumber(ageInSeconds) && ageInSeconds >= 0
         ? ageInSeconds * durations.SECOND
         : 0;
-    const timestamp = Date.now() - ageInMilliseconds;
+    const eventTimestamp = Date.now() - ageInMilliseconds;
 
-    const callDetails = getCallDetailsFromEndedDirectCall(
+    const callDetails = getCallDetailsFromEndedDirectCall({
       callId,
       peerId,
-      remoteUserId,
+      ringerId: remoteUserId,
       wasVideoCall,
-      timestamp
-    );
-
-    // We classify all of the call rejection events as 'Missed'.
-    const callEvent = getCallEventDetails(
-      callDetails,
-      LocalCallEvent.Missed,
-      'CallingClass.handleRejectedIncomingCallRequest'
-    );
-
-    if (!this.#reduxInterface) {
-      log.error(`${logId}: Unable to update redux for call`);
-    }
-
-    this.#reduxInterface?.callStateChange({
-      acceptedTime: null,
-      callEndedReason,
-      callState: CallState.Ended,
-      conversationId: conversation.id,
+      eventTimestamp,
     });
 
-    await updateCallHistoryFromLocalEvent(
+    // We classify all of the call rejection events as 'Missed'.
+    const callEvent = getCallEventDetails({
+      callDetails,
+      event: LocalCallEvent.Missed,
+      eventSource: 'CallingClass.handleRejectedIncomingCallRequest',
+      eventTimestamp,
+    });
+
+    if (callRejectReason === CallRejectReason.ReceivedOfferWhileActive) {
+      // This is a special case where we won't update our local call, because we have
+      // an ongoing active call. The ended call would stomp on the active call.
+      log.info(
+        `${logId}: Got offer while active for conversation ${conversation?.idForLogging()}`
+      );
+    } else {
+      if (!this.#reduxInterface) {
+        log.error(`${logId}: Unable to update redux for call`);
+      }
+
+      this.#reduxInterface?.callStateChange({
+        acceptedTime: null,
+        callEndedReason,
+        callState: CallState.Ended,
+        conversationId: conversation.id,
+      });
+    }
+
+    await updateCallHistoryFromLocalEvent({
       callEvent,
-      receivedAtCounter ?? null,
-      receivedAtMS ?? null
-    );
+      receivedAtCounter,
+      receivedAtMS,
+    });
   }
 
   #attachToCall(conversation: ConversationModel, call: Call): void {
@@ -3667,17 +4079,17 @@ export class CallingClass {
     let acceptedTime: number | null = null;
 
     pluginCalls.onStateChanged(call, conversationId);
-    // eslint-disable-next-line no-param-reassign
+    // oxlint-disable-next-line no-param-reassign
     call.handleStateChanged = async () => {
       pluginCalls.onStateChanged(call, conversationId);
       if (call.state === CallState.Accepted) {
-        acceptedTime = acceptedTime ?? Date.now();
+        acceptedTime ??= Date.now();
 
         // Start rendering received video frames.
         this.videoRenderer.enable(call);
         if (this.#cameraEnabled) {
           // Start sending video from the camera (if not already).
-          await this.enableCaptureAndSend(call);
+          drop(this.enableCaptureAndSend(call));
         }
       }
       if (call.state === CallState.Ended) {
@@ -3686,7 +4098,6 @@ export class CallingClass {
         this.videoRenderer.disable();
 
         this.#stopDeviceReselectionTimer();
-        this.#lastMediaDeviceSettings = undefined;
         delete this.#callsLookup[conversationId];
       }
 
@@ -3701,13 +4112,21 @@ export class CallingClass {
       );
       if (localCallEvent != null) {
         const peerId = getPeerIdFromConversation(conversation.attributes);
-        const callDetails = getCallDetailsFromDirectCall(peerId, call);
-        const callEvent = getCallEventDetails(
+        const eventTimestamp = Date.now();
+        const callDetails = getCallDetailsFromDirectCall({
+          peerId,
+          call,
+          eventTimestamp,
+        });
+        const callEvent = getCallEventDetails({
           callDetails,
-          localCallEvent,
-          'call.handleStateChanged'
-        );
-        await updateCallHistoryFromLocalEvent(callEvent, null, null);
+          event: localCallEvent,
+          eventSource: 'call.handleStateChanged',
+          eventTimestamp,
+        });
+        await updateCallHistoryFromLocalEvent({
+          callEvent,
+        });
       }
 
       if (
@@ -3729,14 +4148,14 @@ export class CallingClass {
       });
     };
 
-    // eslint-disable-next-line no-param-reassign
+    // oxlint-disable-next-line no-param-reassign
     call.handleRemoteAudioEnabled = () => {
       reduxInterface.remoteAudioChange({
         conversationId,
         hasAudio: call.remoteAudioEnabled,
       });
     };
-    // eslint-disable-next-line no-param-reassign
+    // oxlint-disable-next-line no-param-reassign
     call.handleRemoteVideoEnabled = () => {
       reduxInterface.remoteVideoChange({
         conversationId,
@@ -3744,15 +4163,15 @@ export class CallingClass {
       });
     };
 
-    // eslint-disable-next-line no-param-reassign
+    // oxlint-disable-next-line no-param-reassign
     call.handleRemoteSharingScreen = () => {
       reduxInterface.remoteSharingScreenChange({
         conversationId,
-        isSharingScreen: Boolean(call.remoteSharingScreen),
+        isSharingScreen: call.remoteSharingScreen,
       });
     };
 
-    // eslint-disable-next-line no-param-reassign
+    // oxlint-disable-next-line no-param-reassign
     call.handleAudioLevels = () => {
       window.SignalCI?.maybeUpdateMaxAudioLevel(call.remoteAudioLevel);
       reduxInterface.directCallAudioLevelsChange({
@@ -3762,7 +4181,7 @@ export class CallingClass {
       });
     };
 
-    // eslint-disable-next-line no-param-reassign
+    // oxlint-disable-next-line no-param-reassign
     call.handleLowBandwidthForVideo = _recovered => {
       // TODO: Implement handling of "low outgoing bandwidth for video" notification.
     };
@@ -3794,7 +4213,7 @@ export class CallingClass {
     url: string,
     method: HttpMethod,
     headers: { [name: string]: string },
-    body: Uint8Array | undefined
+    body: Uint8Array<ArrayBuffer> | undefined
   ) {
     const httpMethod = RINGRTC_HTTP_METHOD_TO_OUR_HTTP_METHOD.get(method);
     if (httpMethod === undefined) {
@@ -3852,6 +4271,95 @@ export class CallingClass {
     return null;
   }
 
+  #getRemoteAndOverrideConfigValues(): {
+    dredDuration: number | undefined;
+    enableVp9Encode: boolean | undefined;
+    enableVp9Decode: boolean | undefined;
+    directMaxBitrate: number | undefined;
+    groupMaxBitrate: number | undefined;
+    isGroupSvcEnabled: boolean | undefined;
+    groupSvcMode: string | undefined;
+    groupSvcModeForScreenshare: string | undefined;
+    callStatsIntervalSecs: number | undefined;
+  } {
+    function dredDuration(version: string): number | undefined {
+      const override = itemStorage.get('dredDuration');
+      if (override) {
+        return override;
+      }
+
+      if (isProduction(version)) {
+        return tryParseInt(
+          RemoteConfig.getValue('desktop.calling.dredDuration.prod')
+        );
+      }
+
+      if (isBeta(version)) {
+        return tryParseInt(
+          RemoteConfig.getValue('desktop.calling.dredDuration.beta')
+        );
+      }
+
+      if (isAlpha(version)) {
+        return tryParseInt(
+          RemoteConfig.getValue('desktop.calling.dredDuration.alpha')
+        );
+      }
+
+      return undefined;
+    }
+
+    function isGroupSvcEnabled(): boolean {
+      return (
+        itemStorage.get('isGroupSvcEnabled') ??
+        RemoteConfig.isEnabled('desktop.calling.enableSvc')
+      );
+    }
+
+    function groupSvcMode(): string | undefined {
+      return (
+        itemStorage.get('groupSvcMode') ??
+        RemoteConfig.getValue('desktop.calling.svcMode')
+      );
+    }
+
+    function groupSvcModeForScreenshare(): string | undefined {
+      return (
+        itemStorage.get('groupSvcModeForScreenshare') ??
+        RemoteConfig.getValue('desktop.calling.svcModeForScreenshare')
+      );
+    }
+
+    function groupSvcMaxBitrateBps(): number | undefined {
+      return (
+        itemStorage.get('groupMaxBitrate') ??
+        tryParseInt(RemoteConfig.getValue('desktop.calling.svcMaxBitrateBps'))
+      );
+    }
+
+    function tryParseInt(v: string | undefined): number | undefined {
+      try {
+        return parseIntOrThrow(v, 'invalid');
+      } catch (e) {
+        return undefined;
+      }
+    }
+
+    const version = window.SignalContext.getVersion();
+
+    return {
+      dredDuration: dredDuration(version),
+      enableVp9Encode: itemStorage.get('enableVp9Encode'),
+      enableVp9Decode: itemStorage.get('enableVp9Decode'),
+      directMaxBitrate: itemStorage.get('directMaxBitrate'),
+      groupMaxBitrate: groupSvcMaxBitrateBps(),
+      isGroupSvcEnabled: isGroupSvcEnabled(),
+      groupSvcMode: groupSvcMode(),
+      groupSvcModeForScreenshare: groupSvcModeForScreenshare(),
+      callStatsIntervalSecs: itemStorage.get('callStatsIntervalSecs'),
+    };
+  }
+
   async #getIceServers(): Promise<Array<IceServerType>> {
     function iceServerConfigToList(
       iceServerConfig: GetIceServersResultType
@@ -3907,11 +4415,15 @@ export class CallingClass {
     if (this._iceServerOverride) {
       if (typeof this._iceServerOverride === 'string') {
         if (ICE_SERVER_IS_IP_LIKE.test(this._iceServerOverride)) {
-          iceServers[0].urls = [this._iceServerOverride];
-          iceServers = [iceServers[0]];
+          const iceServer = iceServers[0];
+          strictAssert(iceServer, 'Missing iceServers[0]');
+          iceServer.urls = [this._iceServerOverride];
+          iceServers = [iceServer];
         } else {
-          iceServers[1].urls = [this._iceServerOverride];
-          iceServers = [iceServers[1]];
+          const iceServer = iceServers[1];
+          strictAssert(iceServer, 'Missing iceServers[1]');
+          iceServer.urls = [this._iceServerOverride];
+          iceServers = [iceServer];
         }
       } else {
         iceServers = iceServerConfigToList(this._iceServerOverride);
@@ -3949,6 +4461,7 @@ export class CallingClass {
     }
 
     const iceServers = await this.#getIceServers();
+    const config = this.#getRemoteAndOverrideConfigValues();
 
     // We do this again, since getIceServers is a call that can take some time
     if (call.endedReason) {
@@ -3964,12 +4477,15 @@ export class CallingClass {
     // If the peer is not a Signal Connection, force IP hiding.
     const isContactUntrusted = !isSignalConnection(conversation.attributes);
 
-    const callSettings = {
+    const callSettings: CallSettings = {
       iceServers,
       hideIp: shouldRelayCalls || isContactUntrusted,
       dataMode: DataMode.Normal,
       audioLevelsIntervalMillis: AUDIO_LEVEL_INTERVAL_MS,
-      dredDuration: 0,
+      dredDuration: config.dredDuration,
+      enableVp9Encode: config.enableVp9Encode,
+      enableVp9Decode: config.enableVp9Decode,
+      statsIntervalSecs: config.callStatsIntervalSecs,
     };
 
     log.info('CallingClass.handleStartCall(): Proceeding');
@@ -3978,7 +4494,7 @@ export class CallingClass {
     return true;
   }
 
-  async #handleOutputDeviceChanged(devices: Array<AudioDevice>): Promise<void> {
+  async #handleOutputDeviceChanged(devices: AudioDeviceList): Promise<void> {
     const newSettings = await this.#getMediaDeviceSettingsWithPrefetchedDevices(
       undefined,
       devices
@@ -3986,12 +4502,36 @@ export class CallingClass {
     return this.#maybeUpdateDevices(newSettings);
   }
 
-  async #handleInputDeviceChanged(devices: Array<AudioDevice>): Promise<void> {
+  async #handleInputDeviceChanged(devices: AudioDeviceList): Promise<void> {
     const newSettings = await this.#getMediaDeviceSettingsWithPrefetchedDevices(
       devices,
       undefined
     );
     return this.#maybeUpdateDevices(newSettings);
+  }
+
+  async #handleSettleStartPlayback(
+    success: boolean,
+    device: AudioDevice | undefined
+  ): Promise<void> {
+    if (!success) {
+      log.error(
+        'Failed to start playback with ',
+        cleanAudioDeviceForLogging(device)
+      );
+    }
+  }
+
+  async #handleSettleStartRecording(
+    success: boolean,
+    device: AudioDevice | undefined
+  ): Promise<void> {
+    if (!success) {
+      log.error(
+        'Failed to start recording with ',
+        cleanAudioDeviceForLogging(device)
+      );
+    }
   }
 
   public async updateCallHistoryForAdhocCall(
@@ -4014,12 +4554,18 @@ export class CallingClass {
         return;
       }
 
-      const callDetails = getCallDetailsForAdhocCall(roomId, callId);
-      const callEvent = getCallEventDetails(
+      const eventTimestamp = Date.now();
+      const callDetails = getCallDetailsForAdhocCall({
+        peerId: roomId,
+        callId,
+        eventTimestamp,
+      });
+      const callEvent = getCallEventDetails({
         callDetails,
-        localCallEvent,
-        'CallingClass.updateCallHistoryForAdhocCall'
-      );
+        event: localCallEvent,
+        eventSource: 'CallingClass.updateCallHistoryForAdhocCall',
+        eventTimestamp: callDetails.timestamp,
+      });
       await updateAdhocCallHistory(callEvent);
     } catch (error) {
       log.error(
@@ -4056,16 +4602,21 @@ export class CallingClass {
       );
       const peerId = getPeerIdFromConversation(conversation.attributes);
 
-      const callDetails = getCallDetailsFromGroupCallMeta(
+      const eventTimestamp = Date.now();
+      const callDetails = getCallDetailsFromGroupCallMeta({
         peerId,
-        groupCallMeta
-      );
-      const callEvent = getCallEventDetails(
+        groupCallMeta,
+        eventTimestamp,
+      });
+      const callEvent = getCallEventDetails({
         callDetails,
-        localCallEvent,
-        'CallingClass.updateCallHistoryForGroupCallOnLocalChanged'
-      );
-      await updateCallHistoryFromLocalEvent(callEvent, null, null);
+        event: localCallEvent,
+        eventSource: 'CallingClass.updateCallHistoryForGroupCallOnLocalChanged',
+        eventTimestamp,
+      });
+      await updateCallHistoryFromLocalEvent({
+        callEvent,
+      });
     } catch (error) {
       log.error(
         'CallingClass.updateCallHistoryForGroupCallOnLocalChanged: Error updating state',
@@ -4097,12 +4648,15 @@ export class CallingClass {
       return;
     }
 
-    const prevMessageId = await DataReader.getCallHistoryMessageByCallId({
-      conversationId: conversation.id,
-      callId: groupCallMeta.callId,
-    });
+    const peerId = getPeerIdFromConversation(conversation.attributes);
 
-    const isNewCall = prevMessageId == null;
+    const callHistory = await DataReader.getCallHistory(
+      groupCallMeta.callId,
+      peerId
+    );
+
+    const isNewCall =
+      callHistory == null || isGroupCallHistoryWithUnknownCreator(callHistory);
 
     if (isNewCall) {
       const localCallEvent = getLocalCallEventFromJoinState(
@@ -4110,17 +4664,21 @@ export class CallingClass {
         groupCallMeta
       );
       if (localCallEvent != null) {
-        const peerId = getPeerIdFromConversation(conversation.attributes);
-        const callDetails = getCallDetailsFromGroupCallMeta(
+        const eventTimestamp = Date.now();
+        const callDetails = getCallDetailsFromGroupCallMeta({
           peerId,
-          groupCallMeta
-        );
-        const callEvent = getCallEventDetails(
+          groupCallMeta,
+          eventTimestamp: callHistory?.timestamp ?? eventTimestamp,
+        });
+        const callEvent = getCallEventDetails({
           callDetails,
-          localCallEvent,
-          'CallingClass.updateCallHistoryForGroupCallOnPeek'
-        );
-        await updateCallHistoryFromLocalEvent(callEvent, null, null);
+          event: localCallEvent,
+          eventSource: 'CallingClass.updateCallHistoryForGroupCallOnPeek',
+          eventTimestamp,
+        });
+        await updateCallHistoryFromLocalEvent({
+          callEvent,
+        });
       }
     }
 
@@ -4146,7 +4704,7 @@ export class CallingClass {
     let notificationTitle: string;
     let notificationMessage: string;
     let url: string | undefined;
-    let absolutePath: string | undefined;
+    let tempPath: string | undefined;
 
     switch (notificationService.getNotificationSetting()) {
       case NotificationSetting.Off: {
@@ -4170,18 +4728,17 @@ export class CallingClass {
           : i18n('icu:calling__call-notification__started-by-someone');
         const iconData = await conversation.getAvatarOrIdenticon();
         url = iconData.url;
-        absolutePath = iconData.absolutePath;
+        tempPath = iconData.tempPath;
         break;
       }
     }
 
-    notificationService.notify({
+    notificationService.rawNotify({
       conversationId: conversation.id,
-      iconPath: absolutePath,
-      iconUrl: url,
-      message: notificationMessage,
+      iconTempPath: tempPath ?? null,
+      iconUrl: url ?? null,
+      body: notificationMessage,
       type: NotificationType.IncomingGroupCall,
-      sentAt: 0,
       silent: false,
       title: notificationTitle,
     });
@@ -4192,11 +4749,7 @@ export class CallingClass {
     title: string,
     isVideoCall: boolean
   ): Promise<void> {
-    const shouldNotify =
-      !window.SignalContext.activeWindowService.isActive() &&
-      itemStorage.get('call-system-notification', true);
-
-    if (!shouldNotify) {
+    if (window.SignalContext.activeWindowService.isActive()) {
       return;
     }
 
@@ -4208,7 +4761,7 @@ export class CallingClass {
 
     let notificationTitle: string;
     let url: string | undefined;
-    let absolutePath: string | undefined;
+    let tempPath: string | undefined;
 
     const notificationSetting = notificationService.getNotificationSetting();
     switch (notificationSetting) {
@@ -4225,7 +4778,7 @@ export class CallingClass {
 
         const iconData = await conversation.getAvatarOrIdenticon();
         url = iconData.url;
-        absolutePath = iconData.absolutePath;
+        tempPath = iconData.tempPath;
         break;
       }
       default: {
@@ -4235,15 +4788,14 @@ export class CallingClass {
       }
     }
 
-    notificationService.notify({
+    notificationService.rawNotify({
       conversationId,
       title: notificationTitle,
-      iconPath: absolutePath,
-      iconUrl: url,
-      message: isVideoCall
+      iconTempPath: tempPath ?? null,
+      iconUrl: url ?? null,
+      body: isVideoCall
         ? i18n('icu:incomingVideoCall')
         : i18n('icu:incomingAudioCall'),
-      sentAt: 0,
       // The ringtone plays so we don't need sound for the notification
       silent: true,
       type: NotificationType.IncomingCall,
@@ -4297,10 +4849,7 @@ export class CallingClass {
                 log.info('Already registered calling asset', opt);
                 return;
               }
-              const content = await ipcRenderer.invoke(
-                'OptionalResourceService:getData',
-                opt
-              );
+              const content = await window.IPC.getOptionalResourceData(opt);
               log.info('Attempting to register calling asset', opt);
               RingRTC.addAsset(feature, { content: new Uint8Array(content) });
               this.#registeredAssets.set(opt, true);

@@ -3,10 +3,12 @@
 
 import { assert } from 'chai';
 
-import * as Privacy from '../../util/privacy.node.js';
-import { APP_ROOT_PATH } from '../../util/privacy.node.js';
+import * as Privacy from '../../util/privacy.node.ts';
 
 Privacy.addSensitivePath('sensitive-path');
+
+const APP_ROOT_PATH = __dirname;
+Privacy.addSensitivePath(APP_ROOT_PATH);
 
 describe('Privacy', () => {
   describe('redactCardNumbers', () => {
@@ -41,8 +43,7 @@ describe('Privacy', () => {
         '123-4-1-2-3-4-1-2-3-4-1-2-3-4-1-2-3\n' +
         '123-4-1-2-3-4-1-2-3-4-1-2-3-4-1-2-3-4\n' +
         '123a412-3-4-1-2-3-4-1-2-3-4-1-2-3-4\n' +
-        '123-4-1-2-3-4-1-2-3-4-1-2-3-4-1-a-2-3-4\n' +
-        '';
+        '123-4-1-2-3-4-1-2-3-4-1-2-3-4-1-a-2-3-4\n';
 
       const actual = Privacy.redactCardNumbers(text);
       const expected =
@@ -63,8 +64,7 @@ describe('Privacy', () => {
         '[REDACTED]\n' +
         '[REDACTED]-4\n' +
         '123a[REDACTED]\n' +
-        '[REDACTED]-a-2-3-4\n' +
-        '';
+        '[REDACTED]-a-2-3-4\n';
       assert.equal(actual, expected);
     });
 
@@ -109,6 +109,31 @@ describe('Privacy', () => {
         'This is a log line with a phone number +[REDACTED]455\n' +
         'and another one +[REDACTED]566';
       assert.equal(actual, expected);
+    });
+
+    it('should redact short phone numbers', () => {
+      const text =
+        'A nine digit number +376312345\n' +
+        'an eight digit number +50051234\n' +
+        'a seven digit number +6907290\n' +
+        'and a fifteen digit number +123456789012345';
+
+      const actual = Privacy.redactPhoneNumbers(text);
+      const expected =
+        'A nine digit number +[REDACTED]345\n' +
+        'an eight digit number +[REDACTED]234\n' +
+        'a seven digit number +[REDACTED]290\n' +
+        'and a fifteen digit number +[REDACTED]345';
+      assert.equal(actual, expected);
+    });
+
+    it('should not redact numbers that are too short or have no plus', () => {
+      const text =
+        '2026-12-04T10:11:12.123+0100 offset +0100, delta +123456\n' +
+        'id 6907290, timestamp 1764843072123';
+
+      const actual = Privacy.redactPhoneNumbers(text);
+      assert.equal(actual, text);
     });
   });
 
@@ -206,16 +231,6 @@ describe('Privacy', () => {
       const expected =
         'Log line with url attachment://v2/e6/abcdee64?key=[REDACTED] ' +
         'and another already partially redacted attachment://v2/e6/[REDACTED]?LOCALKEY=[REDACTED]';
-      assert.equal(actual, expected);
-    });
-  });
-
-  describe('redactAttachmentUrl', () => {
-    it('should remove search params ', () => {
-      const url =
-        'attachment://v2/e6/abcdee64?key=hxKJ9cTfK0v3KEsnzJ2j%2F4Crwe0yu&size=39360&contentType=png';
-      const actual = Privacy.redactAttachmentUrl(url);
-      const expected = 'attachment://v2/e6/abcdee64';
       assert.equal(actual, expected);
     });
   });

@@ -5,19 +5,19 @@ import lodash from 'lodash';
 import { memo, useEffect } from 'react';
 import { useSelector } from 'react-redux';
 
-import { InstallScreenStep } from '../../types/InstallScreen.std.js';
+import { InstallScreenStep } from '../../types/InstallScreen.std.ts';
 import {
   LinkState,
   type PluginAccountStatus,
-} from '../../types/PluginSurface.std.js';
-import { drop } from '../../util/drop.std.js';
-import { LoadingState } from '../../util/loadable.std.js';
-import { AppViewType } from '../ducks/app.preload.js';
-import { useInstallerActions } from '../ducks/installer.preload.js';
-import type { StateType } from '../reducer.preload.js';
-import { getMe } from '../selectors/conversations.dom.js';
-import { getInstallerState } from '../selectors/installer.std.js';
-import { getUserDeviceId, getUserNumber } from '../selectors/user.std.js';
+} from '../../types/PluginSurface.std.ts';
+import { drop } from '../../util/drop.std.ts';
+import { LoadingState } from '../../util/loadable.std.ts';
+import { AppViewType } from '../../types/app.std.ts';
+import { useInstallerActions } from '../ducks/installer.preload.ts';
+import type { StateType } from '../reducer.preload.ts';
+import { getMe } from '../selectors/conversations.dom.ts';
+import { getInstallerState } from '../selectors/installer.std.ts';
+import { getUserDeviceId, getUserNumber } from '../selectors/user.std.ts';
 
 function getAccountStatus(state: StateType): PluginAccountStatus | null {
   if (state.app.appView === AppViewType.Inbox) {

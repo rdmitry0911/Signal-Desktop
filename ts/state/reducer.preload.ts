@@ -3,46 +3,49 @@
 
 import { combineReducers } from 'redux';
 
-import { reducer as accounts } from './ducks/accounts.preload.js';
-import { reducer as app } from './ducks/app.preload.js';
-import { reducer as audioPlayer } from './ducks/audioPlayer.preload.js';
-import { reducer as audioRecorder } from './ducks/audioRecorder.preload.js';
-import { reducer as backups } from './ducks/backups.preload.js';
-import { reducer as badges } from './ducks/badges.preload.js';
-import { reducer as calling } from './ducks/calling.preload.js';
-import { reducer as callHistory } from './ducks/callHistory.preload.js';
-import { reducer as chatFolders } from './ducks/chatFolders.preload.js';
-import { reducer as composer } from './ducks/composer.preload.js';
-import { reducer as conversations } from './ducks/conversations.preload.js';
-import { reducer as crashReports } from './ducks/crashReports.preload.js';
-import { reducer as donations } from './ducks/donations.preload.js';
-import { reducer as emojis } from './ducks/emojis.preload.js';
-import { reducer as expiration } from './ducks/expiration.std.js';
-import { reducer as gifs } from './ducks/gifs.preload.js';
-import { reducer as globalModals } from './ducks/globalModals.preload.js';
-import { reducer as inbox } from './ducks/inbox.std.js';
-import { reducer as installer } from './ducks/installer.preload.js';
-import { reducer as items } from './ducks/items.preload.js';
-import { reducer as lightbox } from './ducks/lightbox.preload.js';
-import { reducer as linkPreviews } from './ducks/linkPreviews.preload.js';
-import { reducer as mediaGallery } from './ducks/mediaGallery.preload.js';
-import { reducer as megaphones } from './ducks/megaphones.preload.js';
-import { reducer as nav } from './ducks/nav.std.js';
-import { reducer as network } from './ducks/network.dom.js';
-import { reducer as notificationProfiles } from './ducks/notificationProfiles.preload.js';
-import { reducer as preferredReactions } from './ducks/preferredReactions.preload.js';
-import { reducer as safetyNumber } from './ducks/safetyNumber.preload.js';
-import { reducer as search } from './ducks/search.preload.js';
-import { reducer as stickers } from './ducks/stickers.preload.js';
-import { reducer as stories } from './ducks/stories.preload.js';
-import { reducer as storyDistributionLists } from './ducks/storyDistributionLists.preload.js';
-import { reducer as toast } from './ducks/toast.preload.js';
-import { reducer as updates } from './ducks/updates.preload.js';
-import { reducer as user } from './ducks/user.preload.js';
-import { reducer as username } from './ducks/username.preload.js';
+import { reducer as app } from './ducks/app.preload.ts';
+import { reducer as audioPlayer } from './ducks/audioPlayer.preload.ts';
+import { reducer as audioRecorder } from './ducks/audioRecorder.preload.ts';
+import { reducer as backups } from './ducks/backups.preload.ts';
+import { reducer as badges } from './ducks/badges.preload.ts';
+import { reducer as calling } from './ducks/calling.preload.ts';
+import { reducer as callHistory } from './ducks/callHistory.preload.ts';
+import { reducer as account } from './ducks/account.dom.ts';
+import { reducer as chatColors } from './ducks/chatColors.preload.ts';
+import { reducer as chatFolders } from './ducks/chatFolders.preload.ts';
+import { reducer as composer } from './ducks/composer.preload.ts';
+import { reducer as conversations } from './ducks/conversations.preload.ts';
+import { reducer as crashReports } from './ducks/crashReports.dom.ts';
+import { reducer as donations } from './ducks/donations.preload.ts';
+import { reducer as emojis } from './ducks/emojis.dom.ts';
+import { reducer as expiration } from './ducks/expiration.std.ts';
+import { reducer as gifs } from './ducks/gifs.dom.ts';
+import { reducer as globalModals } from './ducks/globalModals.preload.ts';
+import { reducer as inbox } from './ducks/inbox.std.ts';
+import { reducer as installer } from './ducks/installer.preload.ts';
+import { reducer as items } from './ducks/items.preload.ts';
+import { reducer as lightbox } from './ducks/lightbox.preload.ts';
+import { reducer as linkedDevices } from './ducks/linkedDevices.preload.ts';
+import { reducer as linkPreviews } from './ducks/linkPreviews.preload.ts';
+import { reducer as mediaGallery } from './ducks/mediaGallery.preload.ts';
+import { reducer as megaphones } from './ducks/megaphones.dom.ts';
+import { reducer as nav } from './ducks/nav.std.ts';
+import { reducer as network } from './ducks/network.dom.ts';
+import { reducer as notificationProfiles } from './ducks/notificationProfiles.preload.ts';
+import { reducer as preferredReactions } from './ducks/preferredReactions.dom.ts';
+import { reducer as safetyNumber } from './ducks/safetyNumber.preload.ts';
+import { reducer as search } from './ducks/search.preload.ts';
+import { reducer as standaloneInstaller } from './ducks/standaloneInstaller.preload.ts';
+import { reducer as stickers } from './ducks/stickers.preload.ts';
+import { reducer as stories } from './ducks/stories.preload.ts';
+import { reducer as storyDistributionLists } from './ducks/storyDistributionLists.preload.ts';
+import { reducer as toast } from './ducks/toast.dom.ts';
+import { reducer as updates } from './ducks/updates.dom.ts';
+import { reducer as user } from './ducks/user.preload.ts';
+import { reducer as username } from './ducks/username.preload.ts';
 
 export const reducer = combineReducers({
-  accounts,
+  account,
   app,
   audioPlayer,
   audioRecorder,
@@ -50,6 +53,7 @@ export const reducer = combineReducers({
   badges,
   calling,
   callHistory,
+  chatColors,
   chatFolders,
   composer,
   conversations,
@@ -63,6 +67,7 @@ export const reducer = combineReducers({
   installer,
   items,
   lightbox,
+  linkedDevices,
   linkPreviews,
   mediaGallery,
   megaphones,
@@ -72,6 +77,7 @@ export const reducer = combineReducers({
   preferredReactions,
   safetyNumber,
   search,
+  standaloneInstaller,
   stickers,
   stories,
   storyDistributionLists,

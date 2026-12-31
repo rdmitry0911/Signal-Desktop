@@ -8,12 +8,12 @@ import {
   getPeerIdFromConversation,
   getCallIdFromEra,
   getGroupCallMeta,
-} from '../../util/callDisposition.preload.js';
+} from '../../util/callDisposition.preload.ts';
 import {
   getDefaultConversation,
   getDefaultGroup,
-} from '../../test-helpers/getDefaultConversation.std.js';
-import { uuidToBytes } from '../../util/uuidToBytes.std.js';
+} from '../../test-helpers/getDefaultConversation.std.ts';
+import { uuidToBytes } from '../../util/uuidToBytes.std.ts';
 
 const MOCK_ERA = 'abc';
 const MOCK_CALL_ID = '16919744041952114874';
@@ -43,7 +43,7 @@ describe('utils/callDisposition', () => {
       assert.isNull(
         getGroupCallMeta({
           ...MOCK_PEEK_INFO_BASE,
-          creator: Buffer.from(uuidToBytes(uuid())),
+          creator: uuidToBytes(uuid()),
         })
       );
     });
@@ -54,7 +54,7 @@ describe('utils/callDisposition', () => {
         getGroupCallMeta({
           ...MOCK_PEEK_INFO_BASE,
           eraId: MOCK_ERA,
-          creator: Buffer.from(uuidToBytes(id)),
+          creator: uuidToBytes(id),
         }),
         { callId: MOCK_CALL_ID, ringerId: id }
       );

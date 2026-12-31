@@ -7,22 +7,13 @@ import { parentPort } from 'node:worker_threads';
 import type {
   WrappedWorkerRequest,
   WrappedWorkerResponse,
-} from './heicConverterMain.main.js';
+} from './heicConverterMain.main.ts';
 
 if (!parentPort) {
   throw new Error('Must run as a worker thread');
 }
 
 const port = parentPort;
-
-function respond(uuid: string, error: Error | undefined, response?: Buffer) {
-  const wrappedResponse: WrappedWorkerResponse = {
-    uuid,
-    error: error?.stack,
-    response,
-  };
-  port.postMessage(wrappedResponse);
-}
 
 port.on('message', async ({ uuid, data }: WrappedWorkerRequest) => {
   try {
@@ -32,8 +23,16 @@ port.on('message', async ({ uuid, data }: WrappedWorkerRequest) => {
       quality: 0.75,
     });
 
-    respond(uuid, undefined, buf);
+    port.postMessage({
+      uuid,
+      error: undefined,
+      response: buf,
+    } satisfies WrappedWorkerResponse);
   } catch (error) {
-    respond(uuid, error, undefined);
+    port.postMessage({
+      uuid,
+      error,
+      response: undefined,
+    } satisfies WrappedWorkerResponse);
   }
 });

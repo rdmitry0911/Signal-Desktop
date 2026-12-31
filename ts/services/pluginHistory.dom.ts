@@ -4,7 +4,7 @@
 // Asks the user whether a plugin may have the messages of the official Signal
 // Desktop on this computer; see app/pluginHistoryHandlers.main.ts.
 
-import { showConfirmationDialog } from '../util/showConfirmationDialog.dom.js';
+import { showConfirmationDialog } from '../util/showConfirmationDialog.dom.tsx';
 
 export function askForHistory(
   pluginName: string,
@@ -21,12 +21,9 @@ export function askForHistory(
   }
   return new Promise(resolve => {
     showConfirmationDialog({
-      dialogName: 'PluginHistory.allow',
       title: i18n('icu:PluginHistory__title', { plugin: pluginName }),
       description: texts.join(' '),
       okText: i18n('icu:PluginHistory__confirm'),
-      noMouseClose: true,
-      onTopOfEverything: true,
       resolve: () => resolve(true),
       reject: () => resolve(false),
     });

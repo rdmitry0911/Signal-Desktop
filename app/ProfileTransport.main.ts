@@ -17,6 +17,11 @@ import { join } from 'node:path';
 
 import PQueue from 'p-queue';
 import {
+  ReceivedTimestampMs,
+  SentTimestampMs,
+  ServerTimestampMs,
+} from '@signalapp/types';
+import {
   ErrorCode as LibSignalErrorCode,
   LibSignalErrorBase,
   type Net,
@@ -26,29 +31,28 @@ import type {
   ChatServerMessageAck,
 } from '@signalapp/libsignal-client/dist/net/Chat.js';
 
-import * as Bytes from '../ts/Bytes.std.js';
-import { sha256 } from '../ts/Crypto.node.js';
-import { createLogger } from '../ts/logging/log.std.js';
-import { SignalService as Proto } from '../ts/protobuf/index.std.js';
-import type { UnprocessedType } from '../ts/sql/Interface.std.js';
-import { MainSQL } from '../ts/sql/main.main.js';
-import type { ServiceIdString } from '../ts/types/ServiceId.std.js';
-import { isKnownProtoEnumMember } from '../ts/util/isKnownProtoEnumMember.std.js';
-import { strictAssert } from '../ts/util/assert.std.js';
-import { drop } from '../ts/util/drop.std.js';
-import { explodePromise } from '../ts/util/explodePromise.std.js';
+import * as Bytes from '../ts/Bytes.std.ts';
+import { sha256 } from '../ts/Crypto.node.ts';
+import { createLogger } from '../ts/logging/log.std.ts';
+import { SignalService as Proto } from '../ts/protobuf/index.std.ts';
+import type { UnprocessedType } from '../ts/sql/Interface.std.ts';
+import { MainSQL } from '../ts/sql/main.main.ts';
+import type { ServiceIdString } from '../ts/types/ServiceId.std.ts';
+import { isKnownProtoEnumMember } from '../ts/util/isKnownProtoEnumMember.std.ts';
+import { strictAssert } from '../ts/util/assert.std.ts';
+import { drop } from '../ts/util/drop.std.ts';
+import { explodePromise } from '../ts/util/explodePromise.std.ts';
 import {
   fromPniUuidBytesOrUntaggedString,
   fromServiceIdBinaryOrString,
-} from '../ts/util/ServiceId.node.js';
-import { toNumber } from '../ts/util/toNumber.std.js';
-import { bytesToUuid } from '../ts/util/uuidToBytes.std.js';
+} from '../ts/util/ServiceId.node.ts';
+import { bytesToUuid } from '../ts/util/uuidToBytes.std.ts';
 import {
   ProfileDecryptor,
   loadProfileAccount,
   type ProfileAccount,
   type ProfileEvent,
-} from './ProfileDecryptor.main.js';
+} from './ProfileDecryptor.main.ts';
 
 const log = createLogger('ProfileTransport');
 
@@ -64,6 +68,8 @@ export type WakeReason = 'push' | 'call_push' | 'network_online';
 export type ProfileTransportOptions = Readonly<{
   appPath: string;
   appVersion: string;
+  /** The database needs it when it is brought up to date. */
+  cdn0Url: string;
   databaseKey: string;
   isPackaged: boolean;
   net: Net.Net;
@@ -94,7 +100,7 @@ export type DrainResult = Readonly<{
 }>;
 
 type Incoming = Readonly<{
-  bytes: Uint8Array;
+  bytes: Uint8Array<ArrayBuffer>;
   timestamp: number;
   ack: ChatServerMessageAck;
 }>;
@@ -118,7 +124,9 @@ function toUnprocessed(
   ourAci: string
 ): Omit<UnprocessedType, 'receivedAtCounter'> {
   const envelope = Proto.Envelope.decode(bytes);
-  const serverTimestamp = toNumber(envelope.serverTimestamp) ?? 0;
+  const serverTimestamp = ServerTimestampMs.fromBigInt(
+    envelope.serverTimestamp ?? 0n
+  );
   // Always the same for the same message, unlike the id of a message that the
   // open app receives: this is how a second delivery is recognized.
   const serverGuid =
@@ -150,8 +158,8 @@ function toUnprocessed(
       envelope.updatedPni,
       'ProfileTransport.updatedPni'
     ),
-    timestamp: toNumber(envelope.clientTimestamp) ?? 0,
-    receivedAtDate: Date.now(),
+    timestamp: SentTimestampMs.fromBigInt(envelope.clientTimestamp ?? 0n),
+    receivedAtDate: ReceivedTimestampMs.now(),
     attempts: 0,
     isEncrypted: true,
     content: envelope.content ?? new Uint8Array(0),
@@ -284,6 +292,7 @@ export class ProfileTransport {
     try {
       await sql.initialize({
         appVersion: this.#options.appVersion,
+        cdn0Url: this.#options.cdn0Url,
         configDir: userDataPath,
         key: databaseKey,
         logger: log,
@@ -292,7 +301,7 @@ export class ProfileTransport {
       strictAssert(account != null, 'not linked');
       const decryptor = await ProfileDecryptor.load(
         sql,
-        account.aci,
+        account,
         this.#options.trustRoots
       );
       const stored = await sql.sqlRead('peekUnprocessed');

@@ -15,12 +15,12 @@ import {
   parseAddress,
   parseCapability,
   toCapability,
-} from '../../../app/PluginNetwork.node.js';
+} from '../../../app/PluginNetwork.node.ts';
 import {
   startPluginProxy,
   type PluginProxy,
-} from '../../../app/PluginProxy.node.js';
-import { PluginNetworkScope } from '../../types/PluginSurface.std.js';
+} from '../../../app/PluginProxy.node.ts';
+import { PluginNetworkScope } from '../../types/PluginSurface.std.ts';
 
 const { Computer, Internet, Link, Local } = PluginNetworkScope;
 

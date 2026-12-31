@@ -1,67 +1,68 @@
 // Copyright 2025 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { ChangeEvent } from 'react';
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  useRef,
-} from 'react';
+import type { ChangeEvent, JSX } from 'react';
+import { useCallback, useMemo, useState, useRef } from 'react';
 import lodash from 'lodash';
 import classNames from 'classnames';
 
-import type { LocalizerType } from '../types/I18N.std.js';
+import type { LocalizerType } from '../types/I18N.std.ts';
 import {
   FlowingSettingsControl as FlowingControl,
   SettingsRow,
-} from './PreferencesUtil.dom.js';
-import { SIGNAL_BACKUPS_LEARN_MORE_URL } from './PreferencesBackups.dom.js';
-import { I18n } from './I18n.dom.js';
-import type { SettingsLocation } from '../types/Nav.std.js';
-import { SettingsPage } from '../types/Nav.std.js';
-import { ToastType } from '../types/Toast.dom.js';
-import type { ShowToastAction } from '../state/ducks/toast.preload.js';
-import { Modal } from './Modal.dom.js';
-import { strictAssert } from '../util/assert.std.js';
+} from './PreferencesUtil.dom.tsx';
+import { SIGNAL_BACKUPS_LEARN_MORE_URL } from './PreferencesBackups.dom.tsx';
+import { OSAuthErrorDialog } from './preferences/OSAuthErrorDialog.dom.tsx';
+import { I18n } from './I18n.dom.tsx';
+import type { SettingsLocation } from '../types/Nav.std.ts';
+import { SettingsPage } from '../types/Nav.std.ts';
+import { ToastType } from '../types/Toast.std.ts';
+import type { ShowToastAction } from '../state/ducks/toast.dom.ts';
 import type {
   PromptOSAuthReasonType,
   PromptOSAuthResultType,
-} from '../util/os/promptOSAuthMain.main.js';
-import { AxoButton } from '../axo/AxoButton.dom.js';
-import { AxoDialog } from '../axo/AxoDialog.dom.js';
-import { AxoCheckbox } from '../axo/AxoCheckbox.dom.js';
-import { SECOND } from '../util/durations/constants.std.js';
-import { formatTimestamp } from '../util/formatTimestamp.dom.js';
-import type { LocalBackupExportMetadata } from '../types/LocalExport.std.js';
-import { tw } from '../axo/tw.dom.js';
-import { createLogger } from '../logging/log.std.js';
-import { toLogFormat } from '../types/errors.std.js';
-import { AxoAlertDialog } from '../axo/AxoAlertDialog.dom.js';
+} from '../util/os/promptOSAuthMain.main.ts';
+import { AxoButton } from '@signalapp/axo/AxoButton';
+import { AxoDialog } from '@signalapp/axo/AxoDialog';
+import { AxoCheckbox } from '@signalapp/axo/AxoCheckbox';
+import { SECOND } from '../util/durations/constants.std.ts';
+import { formatBackupKeyForDisplay } from '../util/formatBackupKeyForDisplay.std.ts';
+import { formatTimestamp } from '../util/formatTimestamp.dom.ts';
+import type { LocalBackupExportMetadata } from '../types/LocalExport.std.ts';
+import { tw } from '@signalapp/axo/tw';
+import { createLogger } from '../logging/log.std.ts';
+import { toLogFormat } from '../types/errors.std.ts';
+import { AxoAlertDialog } from '@signalapp/axo/AxoAlertDialog';
+import { AxoSymbol } from '@signalapp/axo/AxoSymbol';
+import { LocalBackupsConfirmKeyDialog } from './LocalBackupsConfirmKeyDialog.dom.tsx';
+import { LocalBackupsSetupIcon } from './LocalBackupsSetupIcon.dom.tsx';
 
 const { noop } = lodash;
 const log = createLogger('PreferencesLocalBackups');
 
+const SIGNAL_USER_SAFETY_LINK =
+  'https://support.signal.org/hc/articles/9932566320410-Staying-Safe-from-Phishing-Scams-and-Impersonation';
+
 export function PreferencesLocalBackups({
-  accountEntropyPool,
-  backupKeyViewed,
+  backupKey,
+  backupKeyHash,
   disableLocalBackups,
   i18n,
   lastLocalBackup,
   localBackupFolder,
   openFileInFolder,
   osName,
-  onBackupKeyViewedChange,
+  onBackupKeyViewed,
   settingsLocation,
   pickLocalBackupFolder,
+  previouslyViewedBackupKeyHash,
   promptOSAuth,
   setSettingsLocation,
   showToast,
   startLocalBackupExport,
 }: {
-  accountEntropyPool: string | undefined;
-  backupKeyViewed: boolean;
+  backupKey: string;
+  backupKeyHash: string;
   disableLocalBackups: ({
     deleteExistingBackups,
   }: {
@@ -70,57 +71,104 @@ export function PreferencesLocalBackups({
   i18n: LocalizerType;
   lastLocalBackup: LocalBackupExportMetadata | undefined;
   localBackupFolder: string | undefined;
-  onBackupKeyViewedChange: (keyViewed: boolean) => void;
+  onBackupKeyViewed: ({ backupKeyHash }: { backupKeyHash: string }) => void;
   openFileInFolder: (path: string) => void;
   osName: 'linux' | 'macos' | 'windows' | undefined;
   settingsLocation: SettingsLocation;
   pickLocalBackupFolder: () => Promise<string | undefined>;
+  previouslyViewedBackupKeyHash: string | undefined;
   promptOSAuth: (
     reason: PromptOSAuthReasonType
   ) => Promise<PromptOSAuthResultType>;
   setSettingsLocation: (settingsLocation: SettingsLocation) => void;
   showToast: ShowToastAction;
   startLocalBackupExport: () => void;
-}): React.JSX.Element {
+}): JSX.Element | null {
   const [authError, setAuthError] =
-    React.useState<Omit<PromptOSAuthResultType, 'success'>>();
+    useState<
+      Exclude<PromptOSAuthResultType, 'success' | 'unsupported' | 'canceled'>
+    >();
   const [isAuthPending, setIsAuthPending] = useState<boolean>(false);
   const [isDisablePending, setIsDisablePending] = useState<boolean>(false);
+  const [isShowingBackupKeyChangedModal, setIsShowingBackupKeyChangedModal] =
+    useState<boolean>(false);
 
-  if (!localBackupFolder) {
+  if (settingsLocation.page === SettingsPage.LocalBackupsSetupFolder) {
+    if (localBackupFolder) {
+      setSettingsLocation({ page: SettingsPage.LocalBackups });
+    }
     return (
       <LocalBackupsSetupFolderPicker
         i18n={i18n}
-        pickLocalBackupFolder={pickLocalBackupFolder}
+        pickLocalBackupFolder={async () => {
+          const folder = await pickLocalBackupFolder();
+          if (folder) {
+            setSettingsLocation({ page: SettingsPage.LocalBackupsSetupKey });
+          }
+        }}
       />
     );
   }
 
-  const isReferencingBackupKey =
-    settingsLocation.page === SettingsPage.LocalBackupsKeyReference;
-  if (!backupKeyViewed || isReferencingBackupKey) {
-    strictAssert(accountEntropyPool, 'AEP is required for backup key viewer');
-
+  if (
+    settingsLocation.page === SettingsPage.LocalBackupsSetupKey ||
+    settingsLocation.page === SettingsPage.LocalBackupsKeyReference
+  ) {
     return (
       <LocalBackupsBackupKeyViewer
-        accountEntropyPool={accountEntropyPool}
+        backupKey={backupKey}
         i18n={i18n}
-        isReferencing={isReferencingBackupKey}
+        isReferencing={
+          settingsLocation.page === SettingsPage.LocalBackupsKeyReference &&
+          previouslyViewedBackupKeyHash === backupKeyHash
+        }
         onBackupKeyViewed={() => {
-          if (backupKeyViewed) {
-            setSettingsLocation({
-              page: SettingsPage.LocalBackups,
-            });
-          } else {
-            onBackupKeyViewedChange(true);
-          }
+          onBackupKeyViewed({ backupKeyHash });
+          setSettingsLocation({
+            page: SettingsPage.LocalBackups,
+          });
         }}
         showToast={showToast}
       />
     );
   }
 
-  const learnMoreLink = (parts: Array<string | React.JSX.Element>) => (
+  if (!localBackupFolder && !isDisablePending) {
+    setSettingsLocation({ page: SettingsPage.LocalBackupsSetupFolder });
+    return null;
+  }
+
+  if (!previouslyViewedBackupKeyHash && !isDisablePending) {
+    setSettingsLocation({ page: SettingsPage.LocalBackupsSetupKey });
+    return null;
+  }
+
+  async function showKeyReferenceWithAuth() {
+    setAuthError(undefined);
+
+    try {
+      setIsAuthPending(true);
+      const result = await promptOSAuth('view-aep');
+      if (result === 'success' || result === 'unsupported') {
+        setSettingsLocation({
+          page: SettingsPage.LocalBackupsKeyReference,
+        });
+      } else if (result === 'error' || result === 'unauthorized') {
+        setAuthError(result);
+      }
+    } catch (e) {
+      log.error(
+        'Error thrown when requesting OS auth for viewing AEP',
+        toLogFormat(e)
+      );
+      setAuthError('error');
+      // oxlint-disable-next-line react/todo
+    } finally {
+      setIsAuthPending(false);
+    }
+  }
+
+  const learnMoreLink = (parts: Array<string | JSX.Element>) => (
     <a href={SIGNAL_BACKUPS_LEARN_MORE_URL} rel="noreferrer" target="_blank">
       {parts}
     </a>
@@ -168,9 +216,18 @@ export function PreferencesLocalBackups({
             )}
           >
             <AxoButton.Root
-              variant="secondary"
+              variant="strong-secondary"
               size="lg"
-              onClick={startLocalBackupExport}
+              onClick={async () => {
+                if (
+                  !previouslyViewedBackupKeyHash ||
+                  previouslyViewedBackupKeyHash !== backupKeyHash
+                ) {
+                  setIsShowingBackupKeyChangedModal(true);
+                } else {
+                  startLocalBackupExport();
+                }
+              }}
             >
               {i18n('icu:Preferences__local-backups-backup-now')}
             </AxoButton.Root>
@@ -193,9 +250,13 @@ export function PreferencesLocalBackups({
             )}
           >
             <AxoButton.Root
-              variant="secondary"
+              variant="strong-secondary"
               size="lg"
-              onClick={() => openFileInFolder(localBackupFolder)}
+              onClick={() =>
+                localBackupFolder
+                  ? openFileInFolder(localBackupFolder)
+                  : undefined
+              }
             >
               {showInFolderText}
             </AxoButton.Root>
@@ -204,9 +265,9 @@ export function PreferencesLocalBackups({
         <FlowingControl>
           <div className="Preferences__two-thirds-flow">
             <label>
-              {i18n('icu:Preferences__backup-key')}
+              {i18n('icu:Preferences__recovery-key')}
               <div className="Preferences__description">
-                {i18n('icu:Preferences__backup-key-description')}
+                {i18n('icu:Preferences__recovery-key-description')}
               </div>
             </label>
           </div>
@@ -218,27 +279,17 @@ export function PreferencesLocalBackups({
             )}
           >
             <AxoButton.Root
-              variant="secondary"
+              variant="strong-secondary"
               size="lg"
-              disabled={isAuthPending}
-              experimentalSpinner={
-                isAuthPending ? { 'aria-label': i18n('icu:loading') } : null
-              }
+              pending={isAuthPending}
               onClick={async () => {
-                setAuthError(undefined);
-
-                try {
-                  setIsAuthPending(true);
-                  const result = await promptOSAuth('view-aep');
-                  if (result === 'success' || result === 'unsupported') {
-                    setSettingsLocation({
-                      page: SettingsPage.LocalBackupsKeyReference,
-                    });
-                  } else {
-                    setAuthError(result);
-                  }
-                } finally {
-                  setIsAuthPending(false);
+                if (
+                  !previouslyViewedBackupKeyHash ||
+                  previouslyViewedBackupKeyHash !== backupKeyHash
+                ) {
+                  setIsShowingBackupKeyChangedModal(true);
+                } else {
+                  await showKeyReferenceWithAuth();
                 }
               }}
             >
@@ -302,23 +353,41 @@ export function PreferencesLocalBackups({
         />
       ) : null}
 
-      {authError ? (
+      <OSAuthErrorDialog
+        i18n={i18n}
+        open={authError != null}
+        onOpenChange={newOpen => setAuthError(newOpen ? 'error' : undefined)}
+      />
+
+      {isShowingBackupKeyChangedModal ? (
         <AxoAlertDialog.Root
           open
           onOpenChange={open => {
             if (!open) {
-              setAuthError(undefined);
+              setIsShowingBackupKeyChangedModal(false);
             }
           }}
         >
           <AxoAlertDialog.Content escape="cancel-is-noop">
             <AxoAlertDialog.Body>
+              <div className={tw('mb-2.5 flex justify-center')}>
+                <LocalBackupsSetupIcon symbol="key" />
+              </div>
+              <AxoAlertDialog.Title>
+                {i18n('icu:Preferences__recovery-key-updated__title')}
+              </AxoAlertDialog.Title>
               <AxoAlertDialog.Description>
-                {getOSAuthErrorString(authError) ?? i18n('icu:error')}
+                {i18n('icu:Preferences__recovery-key-updated__description')}
               </AxoAlertDialog.Description>
             </AxoAlertDialog.Body>
             <AxoAlertDialog.Footer>
-              <AxoAlertDialog.Cancel>{i18n('icu:ok')}</AxoAlertDialog.Cancel>
+              <AxoAlertDialog.Cancel />
+              <AxoAlertDialog.Action
+                variant="strong-primary"
+                onClick={showKeyReferenceWithAuth}
+              >
+                {i18n('icu:Preferences__recovery-key-updated__view-key')}
+              </AxoAlertDialog.Action>
             </AxoAlertDialog.Footer>
           </AxoAlertDialog.Content>
         </AxoAlertDialog.Root>
@@ -365,6 +434,7 @@ function DisableLocalBackupsDialog({
         toLogFormat(e)
       );
       onError(e);
+      // oxlint-disable-next-line react/todo
     } finally {
       setIsPending(false);
     }
@@ -393,54 +463,50 @@ function DisableLocalBackupsDialog({
         size="md"
         escape={isPending ? 'cancel-is-destructive' : 'cancel-is-noop'}
       >
-        <div className={tw('p-2')}>
-          <AxoDialog.Header>
-            <AxoDialog.Title>
-              {i18n('icu:Preferences__local-backups-turn-off')}
-            </AxoDialog.Title>
-          </AxoDialog.Header>
-          <AxoDialog.Body padding="normal">
-            <AxoDialog.Description>
-              <div className={tw('mb-2 text-label-secondary')}>
-                {i18n('icu:Preferences__local-backups-turn-off-confirmation')}
-              </div>
-            </AxoDialog.Description>
+        <AxoDialog.Header>
+          <AxoDialog.Title>
+            {i18n('icu:Preferences__local-backups-turn-off')}
+          </AxoDialog.Title>
+        </AxoDialog.Header>
+        <AxoDialog.Body>
+          <AxoDialog.Description>
+            <p className={tw('mb-2.5')}>
+              {i18n('icu:Preferences__local-backups-turn-off-confirmation')}
+            </p>
+          </AxoDialog.Description>
 
-            <label
-              className={tw('flex items-center gap-3 px-4 py-2.5')}
-              htmlFor="deleteLocalBackupsCheckbox"
+          <label
+            className={tw('flex items-center gap-3 text-primary')}
+            htmlFor="deleteLocalBackupsCheckbox"
+          >
+            <AxoCheckbox.Root
+              id="deleteLocalBackupsCheckbox"
+              variant="square"
+              checked={deleteExistingBackups}
+              disabled={isPending}
+              onCheckedChange={setDeleteExistingBackups}
+            />
+            {i18n('icu:Preferences__local-backups-turn-off-delete')}
+          </label>
+        </AxoDialog.Body>
+        <AxoDialog.Footer>
+          <AxoDialog.Actions>
+            <AxoDialog.Action
+              variant="subtle-secondary"
+              onClick={onCancel}
+              disabled={isPending}
             >
-              <AxoCheckbox.Root
-                id="deleteLocalBackupsCheckbox"
-                variant="square"
-                checked={deleteExistingBackups}
-                disabled={isPending}
-                onCheckedChange={setDeleteExistingBackups}
-              />
-              {i18n('icu:Preferences__local-backups-turn-off-delete')}
-            </label>
-          </AxoDialog.Body>
-          <AxoDialog.Footer>
-            <AxoDialog.Actions>
-              <AxoDialog.Action
-                variant="secondary"
-                onClick={onCancel}
-                disabled={isPending}
-              >
-                {i18n('icu:cancel')}
-              </AxoDialog.Action>
-              <AxoDialog.Action
-                variant="destructive"
-                experimentalSpinner={
-                  isPending ? { 'aria-label': i18n('icu:loading') } : null
-                }
-                onClick={handleDisableLocalBackups}
-              >
-                {i18n('icu:Preferences__local-backups-turn-off-action')}
-              </AxoDialog.Action>
-            </AxoDialog.Actions>
-          </AxoDialog.Footer>
-        </div>
+              {i18n('icu:cancel')}
+            </AxoDialog.Action>
+            <AxoDialog.Action
+              variant="strong-destructive"
+              pending={isPending}
+              onClick={handleDisableLocalBackups}
+            >
+              {i18n('icu:Preferences__local-backups-turn-off-action')}
+            </AxoDialog.Action>
+          </AxoDialog.Actions>
+        </AxoDialog.Footer>
       </AxoDialog.Content>
     </AxoDialog.Root>
   );
@@ -452,7 +518,7 @@ function LocalBackupsSetupFolderPicker({
 }: {
   i18n: LocalizerType;
   pickLocalBackupFolder: () => Promise<string | undefined>;
-}): React.JSX.Element {
+}): JSX.Element {
   return (
     <div className="Preferences--LocalBackupsSetupScreen Preferences__padding">
       <div className="Preferences--LocalBackupsSetupScreenPaneContent">
@@ -464,7 +530,7 @@ function LocalBackupsSetupFolderPicker({
           {i18n('icu:Preferences--local-backups-setup-folder-description')}
         </div>
         <AxoButton.Root
-          variant="primary"
+          variant="strong-primary"
           size="lg"
           onClick={pickLocalBackupFolder}
         >
@@ -477,67 +543,74 @@ function LocalBackupsSetupFolderPicker({
 
 type BackupKeyStep = 'view' | 'confirm' | 'caution' | 'reference';
 
+function Strong(parts: Array<string | JSX.Element>) {
+  return <strong>{parts}</strong>;
+}
+
 function LocalBackupsBackupKeyViewer({
-  accountEntropyPool,
+  backupKey,
   i18n,
   isReferencing,
   onBackupKeyViewed,
   showToast,
 }: {
-  accountEntropyPool: string;
+  backupKey: string;
   i18n: LocalizerType;
   isReferencing: boolean;
   onBackupKeyViewed: () => void;
   showToast: ShowToastAction;
-}): React.JSX.Element {
+}): JSX.Element {
   const [isBackupKeyConfirmed, setIsBackupKeyConfirmed] =
+    useState<boolean>(false);
+  const [isShowingDoNotShareModal, setIsShowingDoNotShareModal] =
     useState<boolean>(false);
   const [step, setStep] = useState<BackupKeyStep>(
     isReferencing ? 'reference' : 'view'
   );
   const isStepViewOrReference = step === 'view' || step === 'reference';
 
-  const backupKey = useMemo(() => {
-    return accountEntropyPool
-      .replace(/\s/g, '')
-      .replace(/.{4}(?=.)/g, '$& ')
-      .toUpperCase();
-  }, [accountEntropyPool]);
-
-  const onCopyBackupKey = useCallback(
-    async function handleCopyBackupKey(e: React.MouseEvent) {
-      e.preventDefault();
-      await window.SignalClipboard.copyTextTemporarily(backupKey, 45 * SECOND);
-      showToast({ toastType: ToastType.CopiedBackupKey });
-    },
-    [backupKey, showToast]
+  const backupKeyForDisplay = useMemo(
+    () => formatBackupKeyForDisplay(backupKey, { convertAmbiguousChars: true }),
+    [backupKey]
   );
+  const onCopyBackupKey = useCallback(() => {
+    window.SignalClipboard.copyTextTemporarily(
+      backupKeyForDisplay,
+      45 * SECOND
+    );
+    showToast({ toastType: ToastType.CopiedBackupKey });
+  }, [backupKeyForDisplay, showToast]);
 
-  const learnMoreLink = (parts: Array<string | React.JSX.Element>) => (
-    <a href={SIGNAL_BACKUPS_LEARN_MORE_URL} rel="noreferrer" target="_blank">
+  const learnMorePhishingLink = (parts: Array<string | JSX.Element>) => (
+    <a
+      className={tw('whitespace-nowrap text-accent')}
+      href={SIGNAL_USER_SAFETY_LINK}
+      rel="noreferrer"
+      target="_blank"
+    >
       {parts}
     </a>
   );
 
   let title: string;
-  let description: React.JSX.Element | string;
-  let footerLeft: React.JSX.Element | undefined;
-  let footerRight: React.JSX.Element;
+  let description: JSX.Element | string;
+  let footerLeft: JSX.Element | undefined;
+  let footerRight: JSX.Element;
   if (isStepViewOrReference) {
-    title = i18n('icu:Preferences--local-backups-record-backup-key');
+    title = i18n('icu:Preferences--local-backups-recovery-key--title');
     description = (
       <I18n
-        id="icu:Preferences--local-backups-record-backup-key-description"
+        id="icu:Preferences--local-backups-recovery-key--description"
         i18n={i18n}
         components={{
-          learnMoreLink,
+          learnMoreLink: learnMorePhishingLink,
         }}
       />
     );
     if (step === 'view') {
       footerRight = (
         <AxoButton.Root
-          variant="primary"
+          variant="strong-primary"
           size="lg"
           onClick={() => setStep('confirm')}
         >
@@ -546,19 +619,23 @@ function LocalBackupsBackupKeyViewer({
       );
     } else {
       footerRight = (
-        <AxoButton.Root variant="primary" size="lg" onClick={onBackupKeyViewed}>
+        <AxoButton.Root
+          variant="strong-primary"
+          size="lg"
+          onClick={onBackupKeyViewed}
+        >
           {i18n('icu:Preferences--local-backups-view-backup-key-done')}
         </AxoButton.Root>
       );
     }
   } else {
-    title = i18n('icu:Preferences--local-backups-confirm-backup-key');
+    title = i18n('icu:Preferences--local-backups-confirm-recovery-key');
     description = i18n(
-      'icu:Preferences--local-backups-confirm-backup-key-description'
+      'icu:Preferences--local-backups-confirm-recovery-key-description'
     );
     footerLeft = (
       <AxoButton.Root
-        variant="borderless-primary"
+        variant="implied-primary"
         size="lg"
         onClick={() => setStep('view')}
       >
@@ -567,7 +644,7 @@ function LocalBackupsBackupKeyViewer({
     );
     footerRight = (
       <AxoButton.Root
-        variant="primary"
+        variant="strong-primary"
         size="lg"
         disabled={!isBackupKeyConfirmed}
         onClick={() => setStep('caution')}
@@ -579,33 +656,60 @@ function LocalBackupsBackupKeyViewer({
 
   return (
     <div className="Preferences--LocalBackupsSetupScreen Preferences__settings-pane-content--with-footer Preferences__padding">
-      {step === 'caution' && (
-        <Modal
-          i18n={i18n}
-          modalName="CallingAdhocCallInfo.UnknownContactInfo"
-          moduleClassName="Preferences--LocalBackupsConfirmKeyModal"
-          modalFooter={
-            <AxoButton.Root
-              variant="primary"
-              size="lg"
-              onClick={onBackupKeyViewed}
-            >
-              {i18n(
-                'icu:Preferences__local-backups-confirm-key-modal-continue'
-              )}
-            </AxoButton.Root>
-          }
-          onClose={() => setStep('confirm')}
-          padded={false}
+      {isShowingDoNotShareModal ? (
+        <AxoAlertDialog.Root
+          open
+          onOpenChange={() => setIsShowingDoNotShareModal(false)}
         >
-          <div className="Preferences--LocalBackupsSetupIcon Preferences--LocalBackupsSetupIcon-key" />
-          <legend className="Preferences--LocalBackupsConfirmKeyModalTitle">
-            {i18n('icu:Preferences__local-backups-confirm-key-modal-title')}
-          </legend>
-          <div className="Preferences--LocalBackupsConfirmKeyModalBody">
-            {i18n('icu:Preferences__local-backups-confirm-key-modal-body')}
-          </div>
-        </Modal>
+          <AxoAlertDialog.Content escape="cancel-is-noop">
+            <AxoAlertDialog.Body>
+              <div className={tw('mb-2.5 flex justify-center')}>
+                <div
+                  className={tw(
+                    'size-fit rounded-full p-3',
+                    'bg-safety-tint text-safety'
+                  )}
+                >
+                  <AxoSymbol.Icon
+                    label={null}
+                    symbol="error-triangle"
+                    size={32}
+                  />
+                </div>
+              </div>
+              <AxoAlertDialog.Title>
+                {i18n('icu:Preferences__recovery-key__do-not-share-title')}
+              </AxoAlertDialog.Title>
+              <AxoAlertDialog.Description>
+                <I18n
+                  i18n={i18n}
+                  id="icu:CompositionInput__recovery-key-warning--description"
+                  components={{
+                    strong: Strong,
+                    learnMoreLink: learnMorePhishingLink,
+                  }}
+                />
+              </AxoAlertDialog.Description>
+            </AxoAlertDialog.Body>
+            <AxoAlertDialog.Footer>
+              <AxoAlertDialog.Action
+                variant="strong-primary"
+                onClick={() => {
+                  onCopyBackupKey();
+                  setIsShowingDoNotShareModal(false);
+                }}
+              >
+                {i18n('icu:Preferences__recovery-key__do-not-share-confirm')}
+              </AxoAlertDialog.Action>
+            </AxoAlertDialog.Footer>
+          </AxoAlertDialog.Content>
+        </AxoAlertDialog.Root>
+      ) : null}
+      {step === 'caution' && (
+        <LocalBackupsConfirmKeyDialog
+          i18n={i18n}
+          onContinue={onBackupKeyViewed}
+        />
       )}
       <div className="Preferences--LocalBackupsSetupScreenPane Preferences--LocalBackupsSetupScreenPane-top">
         <div className="Preferences--LocalBackupsSetupScreenPaneContent">
@@ -621,7 +725,8 @@ function LocalBackupsBackupKeyViewer({
       <div className="Preferences--LocalBackupsSetupScreenPane">
         <div className="Preferences--LocalBackupsSetupScreenPaneContent">
           <LocalBackupsBackupKeyTextarea
-            backupKey={backupKey}
+            key={step === 'view' ? 'view' : 'reference'}
+            backupKeyForDisplay={backupKeyForDisplay}
             i18n={i18n}
             onValidate={(isValid: boolean) => setIsBackupKeyConfirmed(isValid)}
             isStepViewOrReference={isStepViewOrReference}
@@ -630,10 +735,10 @@ function LocalBackupsBackupKeyViewer({
         {isStepViewOrReference && (
           <div className="Preferences--LocalBackupsSetupScreenPaneContent">
             <AxoButton.Root
-              variant="secondary"
+              variant="strong-secondary"
               size="sm"
               symbol="copy"
-              onClick={onCopyBackupKey}
+              onClick={() => setIsShowingDoNotShareModal(true)}
             >
               {i18n('icu:Preferences__local-backups-copy-key')}
             </AxoButton.Root>
@@ -653,73 +758,61 @@ function LocalBackupsBackupKeyViewer({
 }
 
 function LocalBackupsBackupKeyTextarea({
-  backupKey,
+  backupKeyForDisplay,
   i18n,
   onValidate,
   isStepViewOrReference,
 }: {
-  backupKey: string;
+  backupKeyForDisplay: string;
   i18n: LocalizerType;
   onValidate: (isValid: boolean) => void;
   isStepViewOrReference: boolean;
-}): React.JSX.Element {
+}): JSX.Element {
   const backupKeyTextareaRef = useRef<HTMLTextAreaElement>(null);
   const [backupKeyInput, setBackupKeyInput] = useState<string>('');
 
-  useEffect(() => {
-    if (backupKeyTextareaRef.current) {
-      backupKeyTextareaRef.current.focus();
-    }
-  }, [backupKeyTextareaRef, isStepViewOrReference]);
-
-  const backupKeyNoSpaces = React.useMemo(() => {
-    return backupKey.replace(/\s/g, '');
-  }, [backupKey]);
-
   const handleTextareaChange = useCallback(
     (ev: ChangeEvent<HTMLTextAreaElement>) => {
-      const { value } = ev.target;
-      const valueUppercaseNoSpaces = value.replace(/\s/g, '').toUpperCase();
-      const valueForUI = valueUppercaseNoSpaces.replace(/.{4}(?=.)/g, '$& ');
-      setBackupKeyInput(valueForUI);
-      onValidate(valueUppercaseNoSpaces === backupKeyNoSpaces);
+      const { selectionStart, value } = ev.target;
+
+      setBackupKeyInput(
+        formatBackupKeyForDisplay(value, { convertAmbiguousChars: false })
+      );
+
+      const currentCharIndex = value
+        .slice(0, selectionStart)
+        .replace(/\s/g, '').length;
+      const newCaretIndex =
+        currentCharIndex + Math.max(0, Math.floor((currentCharIndex - 1) / 4));
+
+      requestAnimationFrame(() => {
+        backupKeyTextareaRef.current?.setSelectionRange(
+          newCaretIndex,
+          newCaretIndex
+        );
+      });
+
+      onValidate(
+        formatBackupKeyForDisplay(value, { convertAmbiguousChars: true }) ===
+          backupKeyForDisplay
+      );
     },
-    [backupKeyNoSpaces, onValidate]
+    [backupKeyForDisplay, onValidate]
   );
 
   return (
     <textarea
-      aria-label={i18n('icu:Preferences--local-backups-backup-key-text-box')}
+      aria-label={i18n('icu:Preferences--local-backups-recovery-key-text-box')}
+      autoFocus
       className="Preferences--LocalBackupsBackupKey"
-      cols={20}
       dir="ltr"
-      rows={4}
       maxLength={79}
       onChange={isStepViewOrReference ? noop : handleTextareaChange}
       placeholder={i18n('icu:Preferences--local-backups-enter-backup-key')}
       readOnly={isStepViewOrReference}
       ref={backupKeyTextareaRef}
       spellCheck="false"
-      value={isStepViewOrReference ? backupKey : backupKeyInput}
+      value={isStepViewOrReference ? backupKeyForDisplay : backupKeyInput}
     />
   );
-}
-
-function getOSAuthErrorString(
-  authError: Omit<PromptOSAuthResultType, 'success'> | undefined
-): string | undefined {
-  if (!authError) {
-    return undefined;
-  }
-
-  // TODO: DESKTOP-8895
-  if (authError === 'unauthorized') {
-    return 'This action could not be completed because system authentication failed. Please try again or open the Signal app on your mobile device and go to Backup Settings to view your backup key.';
-  }
-
-  if (authError === 'unauthorized-no-windows-ucv') {
-    return 'This action could not be completed because Windows Hello is not enabled on your computer. Please set up Windows Hello and try again, or open the Signal app on your mobile device and go to Backup Settings to view your backup key.';
-  }
-
-  return 'The action could not be completed because authentication is not available on this computer. Please open the Signal app on your mobile device and go to Backup Settings to view your backup key.';
 }

@@ -3,52 +3,53 @@
 
 import lodash from 'lodash';
 import PQueue from 'p-queue';
-import type { ConversationModel } from '../models/conversations.preload.js';
-import type { MessageModel } from '../models/messages.preload.js';
-import type { SendStateByConversationId } from '../messages/MessageSendState.std.js';
+import type { ConversationModel } from '../models/conversations.preload.ts';
+import type { MessageModel } from '../models/messages.dom.ts';
+import type { SendStateByConversationId } from '../messages/MessageSendState.std.ts';
 
-import * as Edits from '../messageModifiers/Edits.preload.js';
-import { createLogger } from '../logging/log.std.js';
-import * as Deletes from '../messageModifiers/Deletes.preload.js';
-import * as DeletesForMe from '../messageModifiers/DeletesForMe.preload.js';
-import * as MessageReceipts from '../messageModifiers/MessageReceipts.preload.js';
-import * as Reactions from '../messageModifiers/Reactions.preload.js';
-import * as ReadSyncs from '../messageModifiers/ReadSyncs.preload.js';
-import * as ViewOnceOpenSyncs from '../messageModifiers/ViewOnceOpenSyncs.preload.js';
-import * as ViewSyncs from '../messageModifiers/ViewSyncs.preload.js';
-import { ReadStatus } from '../messages/MessageReadStatus.std.js';
-import { SeenStatus } from '../MessageSeenStatus.std.js';
+import * as Edits from '../messageModifiers/Edits.preload.ts';
+import { createLogger } from '../logging/log.std.ts';
+import * as Deletes from '../messageModifiers/Deletes.preload.ts';
+import * as DeletesForMe from '../messageModifiers/DeletesForMe.preload.ts';
+import * as MessageReceipts from '../messageModifiers/MessageReceipts.preload.ts';
+import * as Reactions from '../messageModifiers/Reactions.preload.ts';
+import * as ReadSyncs from '../messageModifiers/ReadSyncs.preload.ts';
+import * as ViewOnceOpenSyncs from '../messageModifiers/ViewOnceOpenSyncs.preload.ts';
+import * as ViewSyncs from '../messageModifiers/ViewSyncs.preload.ts';
+import { ReadStatus } from '../messages/MessageReadStatus.std.ts';
+import { SeenStatus } from '../MessageSeenStatus.std.ts';
 import {
   SendActionType,
   sendStateReducer,
-} from '../messages/MessageSendState.std.js';
-import { canConversationBeUnarchived } from './canConversationBeUnarchived.preload.js';
-import { receiveDeleteForEveryone } from './deleteForEveryone.preload.js';
-import { drop } from './drop.std.js';
-import { handleEditMessage } from './handleEditMessage.preload.js';
-import { isGroup } from './whatTypeOfConversation.dom.js';
-import { isStory, isTapToView } from '../state/selectors/message.preload.js';
-import { getOwn } from './getOwn.std.js';
-import { getSourceServiceId } from '../messages/sources.preload.js';
-import { missingCaseError } from './missingCaseError.std.js';
-import { reduce } from './iterables.std.js';
-import { strictAssert } from './assert.std.js';
+} from '../messages/MessageSendState.std.ts';
+import { canConversationBeUnarchived } from './canConversationBeUnarchived.dom.ts';
+import { receiveDeleteForEveryone } from './deleteForEveryone.preload.ts';
+import { drop } from './drop.std.ts';
+import { handleEditMessage } from './handleEditMessage.preload.ts';
+import { isGroup } from './whatTypeOfConversation.dom.ts';
+import { isStory, isTapToView } from '../state/selectors/message.preload.ts';
+import { getOwn } from './getOwn.std.ts';
+import { getSourceServiceId } from '../messages/sources.dom.ts';
+import { missingCaseError } from './missingCaseError.std.ts';
+import { reduce } from './iterables.std.ts';
+import { strictAssert } from './assert.std.ts';
 import {
   applyDeleteAttachmentFromMessage,
   applyDeleteMessage,
-} from './deleteForMe.preload.js';
-import { getMessageIdForLogging } from './idForLogging.preload.js';
-import { markViewOnceMessageViewed } from '../services/MessageUpdater.preload.js';
-import { handleReaction } from '../messageModifiers/Reactions.preload.js';
+} from './deleteForMe.preload.ts';
+import { getMessageIdForLogging } from './idForLogging.dom.ts';
+import { getStoryExpirationStartTimestamp } from './expirationTimer.std.ts';
+import { markViewOnceMessageViewed } from '../services/MessageUpdater.preload.ts';
+import { handleReaction } from '../messageModifiers/Reactions.preload.ts';
 import {
   drainCachedTerminatesForMessage as drainCachedPollTerminatesForMessage,
   drainCachedVotesForMessage as drainCachedPollVotesForMessage,
   handlePollTerminate,
   handlePollVote,
-} from '../messageModifiers/Polls.preload.js';
-import { itemStorage } from '../textsecure/Storage.preload.js';
+} from '../messageModifiers/Polls.preload.ts';
+import { itemStorage } from '../textsecure/Storage.dom.ts';
 
-const { isEqual } = lodash;
+const { isEqual, sortBy } = lodash;
 
 const log = createLogger('modifyTargetMessage');
 
@@ -224,7 +225,7 @@ export async function modifyTargetMessage(
       });
       changed = true;
 
-      // eslint-disable-next-line no-param-reassign
+      // oxlint-disable-next-line no-param-reassign
       message.pendingMarkRead = Math.min(
         message.pendingMarkRead ?? Date.now(),
         markReadAt
@@ -239,7 +240,7 @@ export async function modifyTargetMessage(
 
     if (!isFirstRun && message.pendingMarkRead) {
       const markReadAt = message.pendingMarkRead;
-      // eslint-disable-next-line no-param-reassign
+      // oxlint-disable-next-line no-param-reassign
       message.pendingMarkRead = undefined;
 
       // This is primarily to allow the conversation to mark all older
@@ -280,7 +281,7 @@ export async function modifyTargetMessage(
         Date.now(),
         ...viewSyncs.map(({ viewSync }) => viewSync.viewedAt)
       );
-      // eslint-disable-next-line no-param-reassign
+      // oxlint-disable-next-line no-param-reassign
       message.pendingMarkRead = Math.min(
         message.pendingMarkRead ?? Date.now(),
         markReadAt
@@ -288,11 +289,15 @@ export async function modifyTargetMessage(
     }
 
     if (!message.get('expirationStartTimestamp')) {
+      const expirationStartTimestamp = getStoryExpirationStartTimestamp({
+        timestamp: message.get('timestamp'),
+        serverTimestamp: message.get('serverTimestamp'),
+      });
       log.info(`${logId}: setting story expiration`, {
-        expirationStartTimestamp: message.get('timestamp'),
+        expirationStartTimestamp,
         expireTimer: message.get('expireTimer'),
       });
-      message.set({ expirationStartTimestamp: message.get('timestamp') });
+      message.set({ expirationStartTimestamp });
       changed = true;
     }
   }
@@ -322,26 +327,24 @@ export async function modifyTargetMessage(
     })
   );
 
-  const pollVotes = drainCachedPollVotesForMessage(message.attributes);
-  if (pollVotes.length) {
-    changed = true;
-    await Promise.all(
-      pollVotes.map(vote =>
-        handlePollVote(message, vote, { shouldPersist: false })
-      )
-    );
-  }
-
-  const pollTerminates = drainCachedPollTerminatesForMessage(
-    message.attributes
+  // Replay in received order so a vote after the poll end is dropped
+  const pollModifiers = [
+    ...drainCachedPollVotesForMessage(message.attributes),
+    ...drainCachedPollTerminatesForMessage(message.attributes),
+  ];
+  const sortedPollModifiers = sortBy(
+    pollModifiers,
+    modifier => modifier.receivedAtCounter
   );
-  if (pollTerminates.length) {
+  for (const modifier of sortedPollModifiers) {
     changed = true;
-    await Promise.all(
-      pollTerminates.map(term =>
-        handlePollTerminate(message, term, { shouldPersist: false })
-      )
-    );
+    if ('voteCount' in modifier) {
+      // oxlint-disable-next-line no-await-in-loop
+      await handlePollVote(message, modifier, { shouldPersist: false });
+    } else {
+      // oxlint-disable-next-line no-await-in-loop
+      await handlePollTerminate(message, modifier, { shouldPersist: false });
+    }
   }
 
   // Does message message have any pending, previously-received associated

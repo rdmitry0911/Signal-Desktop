@@ -24,8 +24,8 @@ import {
   getIsolatedAppCommand,
   getMacProfile,
   getSandboxCommand,
-} from '../../../app/PluginSandbox.node.js';
-import { preparePluginDirectories } from '../../../app/PluginState.node.js';
+} from '../../../app/PluginSandbox.node.ts';
+import { preparePluginDirectories } from '../../../app/PluginState.node.ts';
 
 describe('PluginSandbox', () => {
   let root: string;

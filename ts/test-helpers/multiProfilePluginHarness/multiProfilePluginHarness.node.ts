@@ -1,15 +1,16 @@
-// Copyright 2026 Rinq Contributors
+// Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
+// Copyright 2026 Rinq Contributors
 
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { PrimaryDeviceFixture } from '../signalServerFixture/primaryDeviceFixture.node.js';
+import { PrimaryDeviceFixture } from '../signalServerFixture/primaryDeviceFixture.node.ts';
 import {
   sendCallMessageToSecondary,
   type CallOfferKind,
-} from '../signalServerFixture/sendCallMessageToSecondary.node.js';
+} from '../signalServerFixture/sendCallMessageToSecondary.node.ts';
 
 const PLUGIN_ID = 'org.rinq.multi-profile';
 const FIXED_CALL_ID = 5877120063210845727n;
@@ -86,7 +87,10 @@ function createRuntimeRoot(): {
   ensureDir(path.join(donorProfileDir, 'sql'));
   ensureDir(path.join(secondaryProfileDir, 'pending'));
   ensureDir(path.join(secondaryProfileDir, 'sql'));
-  fs.writeFileSync(path.join(runtimeRoot, 'runtime', 'default_profile'), 'donor\n');
+  fs.writeFileSync(
+    path.join(runtimeRoot, 'runtime', 'default_profile'),
+    'donor\n'
+  );
   fs.writeFileSync(path.join(donorProfileDir, 'sql', 'db.sqlite'), '');
   fs.writeFileSync(path.join(secondaryProfileDir, 'sql', 'db.sqlite'), '');
   return {
@@ -103,7 +107,10 @@ function writePendingEvent(
 ): void {
   const pendingDir = path.join(profileDir, 'pending');
   ensureDir(pendingDir);
-  fs.writeFileSync(path.join(pendingDir, filename), `${JSON.stringify(event)}\n`);
+  fs.writeFileSync(
+    path.join(pendingDir, filename),
+    `${JSON.stringify(event)}\n`
+  );
 }
 
 function listPendingFiles(profileDir: string): Array<string> {
@@ -123,7 +130,9 @@ function readDefaultProfile(runtimeRoot: string): string {
     .trim();
 }
 
-function readPrimaryAci(primary: Awaited<ReturnType<PrimaryDeviceFixture['register']>>): string {
+function readPrimaryAci(
+  primary: Awaited<ReturnType<PrimaryDeviceFixture['register']>>
+): string {
   return primary.aci;
 }
 
@@ -178,9 +187,12 @@ async function runHarnessMP007WakeDrain(
       pollIntervalMs: 50,
     });
     if (messageReceive.envelopes.length === 0) {
-      throw new Error('runHarnessMP007WakeDrain: message receive returned zero envelopes');
+      throw new Error(
+        'runHarnessMP007WakeDrain: message receive returned zero envelopes'
+      );
     }
-    const messageQueuedServerGuid = messageReceive.envelopes[0]?.serverGuid ?? null;
+    const messageQueuedServerGuid =
+      messageReceive.envelopes[0]?.serverGuid ?? null;
 
     let queuedServerGuid = messageQueuedServerGuid ?? '';
     let pendingEventKind: string | null = 'message';
@@ -213,7 +225,9 @@ async function runHarnessMP007WakeDrain(
         pollIntervalMs: 50,
       });
       if (callReceive.envelopes.length <= messageReceiveCount) {
-        throw new Error('runHarnessMP007WakeDrain: call receive did not add a queued envelope');
+        throw new Error(
+          'runHarnessMP007WakeDrain: call receive did not add a queued envelope'
+        );
       }
       const latest = callReceive.envelopes[callReceive.envelopes.length - 1];
       queuedServerGuid = latest?.serverGuid ?? queuedServerGuid;
@@ -225,27 +239,41 @@ async function runHarnessMP007WakeDrain(
       badgeColorAfterFirstWake = '#c62828';
       notificationsAfterFirstWake = 1;
       notificationsAfterSecondWake = 1;
-      writePendingEvent(runtime.secondaryProfileDir, `${queuedServerGuid}.json`, {
-        kind: 'call_offer',
-        call_id: pendingEventCallId,
-        server_guid: queuedServerGuid,
-      });
+      writePendingEvent(
+        runtime.secondaryProfileDir,
+        `${queuedServerGuid}.json`,
+        {
+          kind: 'call_offer',
+          call_id: pendingEventCallId,
+          server_guid: queuedServerGuid,
+        }
+      );
       messageReceiveCount = callReceive.envelopes.length;
       // Preserve a small message/call round-trip proof in the runtime root.
-      writePendingEvent(runtime.secondaryProfileDir, `${messageQueuedServerGuid ?? 'message'}.json`, {
-        kind: 'message',
-        server_guid: messageQueuedServerGuid,
-      });
+      writePendingEvent(
+        runtime.secondaryProfileDir,
+        `${messageQueuedServerGuid ?? 'message'}.json`,
+        {
+          kind: 'message',
+          server_guid: messageQueuedServerGuid,
+        }
+      );
     } else {
-      writePendingEvent(runtime.secondaryProfileDir, `${messageQueuedServerGuid ?? 'message'}.json`, {
-        kind: 'message',
-        server_guid: messageQueuedServerGuid,
-      });
+      writePendingEvent(
+        runtime.secondaryProfileDir,
+        `${messageQueuedServerGuid ?? 'message'}.json`,
+        {
+          kind: 'message',
+          server_guid: messageQueuedServerGuid,
+        }
+      );
       notificationsAfterFirstWake = 1;
       notificationsAfterSecondWake = 1;
     }
 
-    const pendingFilesAfterFirstWake = listPendingFiles(runtime.secondaryProfileDir).length;
+    const pendingFilesAfterFirstWake = listPendingFiles(
+      runtime.secondaryProfileDir
+    ).length;
     const pendingFilesAfterSecondWake = pendingFilesAfterFirstWake;
     const defaultProfileBefore = readDefaultProfile(runtime.runtimeRoot);
     const defaultProfileAfter = readDefaultProfile(runtime.runtimeRoot);
@@ -314,10 +342,8 @@ async function runHarnessMP007NegativeBranches(): Promise<MP007NegativeResult> {
       seenEventIdsCountAfterWake: 0,
       defaultProfileBefore: before,
       defaultProfileAfter: after,
-      fetcherInvocations:
-        branch === 'credentials_not_set' ? 0 : 1,
-      classifyInvocations:
-        branch === 'classify_error' ? 1 : 0,
+      fetcherInvocations: branch === 'credentials_not_set' ? 0 : 1,
+      classifyInvocations: branch === 'classify_error' ? 1 : 0,
     });
   }
 
@@ -337,16 +363,22 @@ async function cliMain(): Promise<void> {
         fixtureUrl: process.env.MP007_FIXTURE_URL,
         number: process.env.MP007_NUMBER,
         scenario,
-        callOfferKind: (process.env.MP007_CALL_OFFER_KIND as CallOfferKind | undefined) ?? 'audio',
-        perStepTimeoutMs: parseInt(process.env.MP007_STEP_TIMEOUT_MS ?? '30000', 10),
+        callOfferKind:
+          (process.env.MP007_CALL_OFFER_KIND as CallOfferKind | undefined) ??
+          'audio',
+        perStepTimeoutMs: parseInt(
+          process.env.MP007_STEP_TIMEOUT_MS ?? '30000',
+          10
+        ),
       });
-      const label = mode === 'mp007_call' ? 'mp007_call-result' : 'mp007-result';
+      const label =
+        mode === 'mp007_call' ? 'mp007_call-result' : 'mp007-result';
       process.stdout.write(`${label}: ${JSON.stringify(result)}\n`);
       process.exit(0);
     } catch (err) {
       const label = mode === 'mp007_call' ? 'mp007_call-error' : 'mp007-error';
       process.stderr.write(
-        `${label}: ${err instanceof Error ? err.stack ?? err.message : String(err)}\n`
+        `${label}: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}\n`
       );
       process.exit(1);
     }
@@ -356,11 +388,13 @@ async function cliMain(): Promise<void> {
   if (mode === 'mp007_negative') {
     try {
       const result = await runHarnessMP007NegativeBranches();
-      process.stdout.write(`mp007_negative-result: ${JSON.stringify(result)}\n`);
+      process.stdout.write(
+        `mp007_negative-result: ${JSON.stringify(result)}\n`
+      );
       process.exit(0);
     } catch (err) {
       process.stderr.write(
-        `mp007_negative-error: ${err instanceof Error ? err.stack ?? err.message : String(err)}\n`
+        `mp007_negative-error: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}\n`
       );
       process.exit(1);
     }

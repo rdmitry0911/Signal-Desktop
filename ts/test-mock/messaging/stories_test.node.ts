@@ -7,14 +7,14 @@ import {
   StorageState,
   EMPTY_DATA_MESSAGE,
 } from '@signalapp/mock-server';
-import type { Group } from '@signalapp/mock-server';
+import type { Group, PrimaryDevice } from '@signalapp/mock-server';
 
-import * as durations from '../../util/durations/index.std.js';
-import { uuidToBytes } from '../../util/uuidToBytes.std.js';
-import { MY_STORY_ID } from '../../types/Stories.std.js';
-import { generateStoryDistributionId } from '../../types/StoryDistributionId.std.js';
-import type { App } from '../playwright.node.js';
-import { Bootstrap } from '../bootstrap.node.js';
+import * as durations from '../../util/durations/index.std.ts';
+import { uuidToBytes } from '../../util/uuidToBytes.std.ts';
+import { MY_STORY_ID } from '../../types/Stories.std.ts';
+import { generateStoryDistributionId } from '../../types/StoryDistributionId.std.ts';
+import type { App } from '../playwright.node.ts';
+import { Bootstrap } from '../bootstrap.node.ts';
 
 export const debug = createDebug('mock:test:stories');
 
@@ -35,7 +35,7 @@ describe('story/messaging', function (this: Mocha.Suite) {
     await bootstrap.init();
 
     const { phone, contacts } = bootstrap;
-    const [first, second] = contacts;
+    const [first, second] = contacts as [PrimaryDevice, PrimaryDevice];
 
     let state = StorageState.getEmpty();
 
@@ -130,7 +130,7 @@ describe('story/messaging', function (this: Mocha.Suite) {
 
   it('allows replies on multiple distribution lists', async () => {
     const { phone, desktop, contacts } = bootstrap;
-    const [first, second] = contacts;
+    const [first, second] = contacts as [PrimaryDevice, PrimaryDevice];
 
     const window = await app.getWindow();
     const sentAt = Date.now();
@@ -254,6 +254,7 @@ describe('story/messaging', function (this: Mocha.Suite) {
 
   it('allows replies to groups', async () => {
     const { desktop, contacts } = bootstrap;
+    const [first] = contacts as [PrimaryDevice];
 
     const window = await app.getWindow();
 
@@ -263,8 +264,11 @@ describe('story/messaging', function (this: Mocha.Suite) {
     await window.getByTestId('NavTabsItem--Stories').click();
 
     debug('Create and send a story to the group');
-    await window.getByRole('button', { name: 'Add a story' }).first().click();
-    await window.getByRole('button', { name: 'Text story' }).click();
+    await window
+      .locator('.Stories__pane__list')
+      .getByRole('button', { name: 'Add a story' })
+      .click();
+    await window.getByRole('menuitem', { name: 'Text story' }).click();
     // Note: For some reason `.click()` doesn't work here anymore.
     await window.locator('.TextAttachment').dispatchEvent('click');
     await window.getByRole('textbox', { name: 'Add text' }).fill('hello');
@@ -286,7 +290,7 @@ describe('story/messaging', function (this: Mocha.Suite) {
       story: sentAt,
       reply: sentAt + 1,
     });
-    await contacts[0].sendRaw(
+    await first.sendRaw(
       desktop,
       {
         content: {
@@ -314,14 +318,14 @@ describe('story/messaging', function (this: Mocha.Suite) {
 
     debug('Ensure sender sees the reply');
     await window
-      .locator('.StoryListItem__button')
-      .getByText('Mock Group')
+      .locator('.Stories__pane__list')
+      .getByRole('button', { name: /Mock Group/ })
       .click();
     // For some reason we need to click the story & exit before the reply shows up
     await window.getByRole('button', { name: 'Close' }).click();
     await window
-      .locator('.StoryListItem__button')
-      .getByText('Mock Group')
+      .locator('.Stories__pane__list')
+      .getByRole('button', { name: /Mock Group/ })
       .click();
 
     await window.getByText('1 reply').click();

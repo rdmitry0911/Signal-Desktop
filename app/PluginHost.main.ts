@@ -12,12 +12,12 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-import { createLogger } from '../ts/logging/log.std.js';
-import type { PluginOrigin } from './PluginDiscovery.main.js';
-import { resolveCommand, startPluginProcess } from './PluginProcess.main.js';
-import { startPluginProxy, type PluginProxy } from './PluginProxy.node.js';
-import type { RunnablePlugin } from './PluginRegistry.node.js';
-import { getSandboxCommand } from './PluginSandbox.node.js';
+import { createLogger } from '../ts/logging/log.std.ts';
+import type { PluginOrigin } from './PluginDiscovery.main.ts';
+import { resolveCommand, startPluginProcess } from './PluginProcess.main.ts';
+import { startPluginProxy, type PluginProxy } from './PluginProxy.node.ts';
+import type { RunnablePlugin } from './PluginRegistry.node.ts';
+import { getSandboxCommand } from './PluginSandbox.node.ts';
 
 const log = createLogger('PluginHost');
 
@@ -92,11 +92,12 @@ export async function spawnPlugin(
   }
 
   // The rules of macOS compare real paths.
-  const [pluginDir, stateDir, exchangeDir, temporary] = await Promise.all(
-    [plugin.pluginDir, plugin.stateDir, plugin.exchangeDir, tmpdir()].map(
-      path => realpath(path)
-    )
-  );
+  const [pluginDir, stateDir, exchangeDir, temporary] = await Promise.all([
+    realpath(plugin.pluginDir),
+    realpath(plugin.stateDir),
+    realpath(plugin.exchangeDir),
+    realpath(tmpdir()),
+  ]);
   const socketDir = await mkdtemp(join(temporary, 'spp-'));
   const removeSocket = () => {
     rm(socketDir, { recursive: true, force: true }).catch(error =>

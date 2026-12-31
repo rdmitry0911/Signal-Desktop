@@ -1,29 +1,26 @@
 // Copyright 2024 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-/* eslint-disable react/no-array-index-key */
-
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState, type JSX } from 'react';
 import lodash from 'lodash';
 import classNames from 'classnames';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'motion/react';
 
-import { Avatar, AvatarSize } from './Avatar.dom.js';
-import { ContactName } from './conversation/ContactName.dom.js';
-import { InContactsIcon } from './InContactsIcon.dom.js';
-import type { LocalizerType } from '../types/Util.std.js';
-import type { ConversationType } from '../state/ducks/conversations.preload.js';
-import { isInSystemContacts } from '../util/isInSystemContacts.std.js';
+import { Avatar, AvatarSize } from './Avatar.dom.tsx';
+import { ContactName } from './conversation/ContactName.dom.tsx';
+import { AxoContactName } from '@signalapp/axo/AxoContactName';
+import type { LocalizerType } from '../types/Util.std.ts';
+import type { ConversationType } from '../state/ducks/conversations.preload.ts';
+import { isInSystemContacts } from '../util/isInSystemContacts.std.ts';
 import type {
   BatchUserActionPayloadType,
   PendingUserActionPayloadType,
-} from '../state/ducks/calling.preload.js';
-import { Button, ButtonVariant } from './Button.dom.js';
-import type { ServiceIdString } from '../types/ServiceId.std.js';
-import { handleOutsideClick } from '../util/handleOutsideClick.dom.js';
-import { Theme } from '../util/theme.std.js';
-import { ConfirmationDialog } from './ConfirmationDialog.dom.js';
-import { useReducedMotion } from '../hooks/useReducedMotion.dom.js';
+} from '../state/ducks/calling.preload.ts';
+import { Button, ButtonVariant } from './Button.dom.tsx';
+import type { ServiceIdString } from '../types/ServiceId.std.ts';
+import { Dialog } from 'radix-ui';
+import { useReducedMotion } from '../hooks/useReducedMotion.dom.ts';
+import { AxoConfirmDialog } from '@signalapp/axo/AxoConfirmDialog';
 
 const { noop } = lodash;
 
@@ -54,7 +51,7 @@ export function CallingPendingParticipants({
   batchUserAction,
   denyUser,
   toggleCallLinkPendingParticipantModal,
-}: PropsType): React.JSX.Element | null {
+}: PropsType): JSX.Element | null {
   const reducedMotion = useReducedMotion();
 
   const participantCount = participants.length;
@@ -64,8 +61,6 @@ export function CallingPendingParticipants({
   const [serviceIdsStagedForAction, setServiceIdsStagedForAction] = useState<
     Array<ServiceIdString>
   >([]);
-
-  const expandedListRef = useRef<HTMLDivElement>(null);
 
   const handleHideAllRequests = useCallback(() => {
     setIsExpanded(false);
@@ -130,7 +125,7 @@ export function CallingPendingParticipants({
   }, [serviceIdsStagedForAction, batchUserAction, hideConfirmDialog]);
 
   const renderApprovalButtons = useCallback(
-    (participant: ConversationType, isEnabled: boolean = true) => {
+    (participant: ConversationType, isEnabled = true) => {
       if (participant.serviceId == null) {
         return null;
       }
@@ -159,165 +154,156 @@ export function CallingPendingParticipants({
     [i18n, handleApprove, handleDeny]
   );
 
-  useEffect(() => {
-    if (!isExpanded) {
-      return noop;
-    }
-    return handleOutsideClick(
-      () => {
-        handleHideAllRequests();
-        return true;
-      },
-      {
-        containerElements: [expandedListRef],
-        name: 'CallingPendingParticipantsList.expandedList',
-      }
-    );
-  }, [isExpanded, handleHideAllRequests]);
-
   if (confirmDialogState === ConfirmDialogState.ApproveAll) {
     return (
-      <ConfirmationDialog
-        dialogName="CallingPendingParticipants.confirmDialog"
-        actions={[
-          {
-            action: handleApproveAll,
-            style: 'affirmative',
-            text: i18n('icu:CallingPendingParticipants__ApproveAll'),
-          },
-        ]}
-        cancelText={i18n('icu:cancel')}
-        i18n={i18n}
-        theme={Theme.Dark}
+      <AxoConfirmDialog.Root
+        open
+        onOpenChange={hideConfirmDialog}
         title={i18n(
           'icu:CallingPendingParticipants__ConfirmDialogTitle--ApproveAll',
           { count: serviceIdsStagedForAction.length }
         )}
-        onClose={hideConfirmDialog}
+        description={i18n(
+          'icu:CallingPendingParticipants__ConfirmDialogBody--ApproveAll',
+          { count: serviceIdsStagedForAction.length }
+        )}
       >
-        {i18n('icu:CallingPendingParticipants__ConfirmDialogBody--ApproveAll', {
-          count: serviceIdsStagedForAction.length,
-        })}
-      </ConfirmationDialog>
+        <AxoConfirmDialog.Cancel />
+        <AxoConfirmDialog.Action
+          variant="strong-primary"
+          onClick={handleApproveAll}
+        >
+          {i18n('icu:CallingPendingParticipants__ApproveAll')}
+        </AxoConfirmDialog.Action>
+      </AxoConfirmDialog.Root>
     );
   }
 
   if (confirmDialogState === ConfirmDialogState.DenyAll) {
     return (
-      <ConfirmationDialog
-        dialogName="CallingPendingParticipants.confirmDialog"
-        actions={[
-          {
-            action: handleDenyAll,
-            style: 'affirmative',
-            text: i18n('icu:CallingPendingParticipants__DenyAll'),
-          },
-        ]}
-        cancelText={i18n('icu:cancel')}
-        i18n={i18n}
-        theme={Theme.Dark}
+      <AxoConfirmDialog.Root
+        open
+        onOpenChange={hideConfirmDialog}
         title={i18n(
           'icu:CallingPendingParticipants__ConfirmDialogTitle--DenyAll',
           { count: serviceIdsStagedForAction.length }
         )}
-        onClose={hideConfirmDialog}
+        description={i18n(
+          'icu:CallingPendingParticipants__ConfirmDialogBody--DenyAll',
+          {
+            count: serviceIdsStagedForAction.length,
+          }
+        )}
       >
-        {i18n('icu:CallingPendingParticipants__ConfirmDialogBody--DenyAll', {
-          count: serviceIdsStagedForAction.length,
-        })}
-      </ConfirmationDialog>
+        <AxoConfirmDialog.Cancel />
+        <AxoConfirmDialog.Action
+          variant="strong-destructive"
+          onClick={handleDenyAll}
+        >
+          {i18n('icu:CallingPendingParticipants__DenyAll')}
+        </AxoConfirmDialog.Action>
+      </AxoConfirmDialog.Root>
     );
   }
 
   if (isExpanded) {
     return (
-      <div
-        className="CallingPendingParticipants CallingPendingParticipants--Expanded module-calling-participants-list"
-        ref={expandedListRef}
-      >
-        <div className="module-calling-participants-list__header">
-          <div className="module-calling-participants-list__title">
-            {i18n('icu:CallingPendingParticipants__RequestsToJoin', {
-              count: participantCount,
-            })}
-          </div>
-          <button
-            type="button"
-            className="module-calling-participants-list__close"
-            onClick={handleHideAllRequests}
-            tabIndex={0}
-            aria-label={i18n('icu:close')}
-          />
-        </div>
-        <ul className="module-calling-participants-list__list">
-          {participants.map((participant: ConversationType, index: number) => (
-            <li
-              className="module-calling-participants-list__contact"
-              key={index}
-            >
+      <Dialog.Root open onOpenChange={setIsExpanded} modal={false}>
+        {/* No portal: the list is positioned by the call screen's CSS */}
+        <Dialog.Content
+          asChild
+          aria-describedby={undefined}
+          // Only clicks outside close it
+          onFocusOutside={event => event.preventDefault()}
+        >
+          <div className="CallingPendingParticipants CallingPendingParticipants--Expanded module-calling-participants-list">
+            <div className="module-calling-participants-list__header">
+              <Dialog.Title asChild>
+                <div className="module-calling-participants-list__title">
+                  {i18n('icu:CallingPendingParticipants__RequestsToJoin', {
+                    count: participantCount,
+                  })}
+                </div>
+              </Dialog.Title>
               <button
                 type="button"
-                onClick={ev => {
-                  ev.preventDefault();
-                  ev.stopPropagation();
-                  toggleCallLinkPendingParticipantModal(participant.id);
+                className="module-calling-participants-list__close"
+                onClick={handleHideAllRequests}
+                tabIndex={0}
+                aria-label={i18n('icu:close')}
+              />
+            </div>
+            <ul className="module-calling-participants-list__list">
+              {participants.map(
+                (participant: ConversationType, index: number) => (
+                  <li
+                    className="module-calling-participants-list__contact"
+                    // oxlint-disable-next-line react/no-array-index-key
+                    key={index}
+                  >
+                    <button
+                      type="button"
+                      onClick={ev => {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        toggleCallLinkPendingParticipantModal(participant.id);
+                      }}
+                      className="module-calling-participants-list__avatar-and-name CallingPendingParticipants__ParticipantButton"
+                    >
+                      <Avatar
+                        avatarPlaceholderGradient={
+                          participant.avatarPlaceholderGradient
+                        }
+                        avatarUrl={participant.avatarUrl}
+                        badge={undefined}
+                        color={participant.color}
+                        conversationType="direct"
+                        i18n={i18n}
+                        profileName={participant.profileName}
+                        title={participant.title}
+                        size={AvatarSize.THIRTY_SIX}
+                      />
+                      <ContactName
+                        className="module-calling-participants-list__name"
+                        title={participant.title}
+                      />
+                      {isInSystemContacts(participant) ? (
+                        <>
+                          &nbsp;
+                          <AxoContactName.SystemContactEmblemStatic />
+                        </>
+                      ) : null}
+                    </button>
+                    {renderApprovalButtons(participant)}
+                  </li>
+                )
+              )}
+            </ul>
+            <div className="CallingPendingParticipants__ActionPanel">
+              <Button
+                className="CallingPendingParticipants__ActionPanelButton"
+                variant={ButtonVariant.Destructive}
+                onClick={() => {
+                  stageServiceIdsForAction();
+                  setConfirmDialogState(ConfirmDialogState.DenyAll);
                 }}
-                className="module-calling-participants-list__avatar-and-name CallingPendingParticipants__ParticipantButton"
               >
-                <Avatar
-                  avatarPlaceholderGradient={
-                    participant.avatarPlaceholderGradient
-                  }
-                  avatarUrl={participant.avatarUrl}
-                  badge={undefined}
-                  color={participant.color}
-                  conversationType="direct"
-                  i18n={i18n}
-                  profileName={participant.profileName}
-                  title={participant.title}
-                  size={AvatarSize.THIRTY_SIX}
-                />
-                <ContactName
-                  module="module-calling-participants-list__name"
-                  title={participant.title}
-                />
-                {isInSystemContacts(participant) ? (
-                  <span>
-                    {' '}
-                    <InContactsIcon
-                      className="module-calling-participants-list__contact-icon"
-                      i18n={i18n}
-                    />
-                  </span>
-                ) : null}
-              </button>
-              {renderApprovalButtons(participant)}
-            </li>
-          ))}
-        </ul>
-        <div className="CallingPendingParticipants__ActionPanel">
-          <Button
-            className="CallingPendingParticipants__ActionPanelButton CallingPendingParticipants__ActionPanelButton--DenyAll"
-            variant={ButtonVariant.Destructive}
-            onClick={() => {
-              stageServiceIdsForAction();
-              setConfirmDialogState(ConfirmDialogState.DenyAll);
-            }}
-          >
-            {i18n('icu:CallingPendingParticipants__DenyAll')}
-          </Button>
-          <Button
-            className="CallingPendingParticipants__ActionPanelButton CallingPendingParticipants__ActionPanelButton--ApproveAll"
-            variant={ButtonVariant.Calling}
-            onClick={() => {
-              stageServiceIdsForAction();
-              setConfirmDialogState(ConfirmDialogState.ApproveAll);
-            }}
-          >
-            {i18n('icu:CallingPendingParticipants__ApproveAll')}
-          </Button>
-        </div>
-      </div>
+                {i18n('icu:CallingPendingParticipants__DenyAll')}
+              </Button>
+              <Button
+                className="CallingPendingParticipants__ActionPanelButton"
+                variant={ButtonVariant.Calling}
+                onClick={() => {
+                  stageServiceIdsForAction();
+                  setConfirmDialogState(ConfirmDialogState.ApproveAll);
+                }}
+              >
+                {i18n('icu:CallingPendingParticipants__ApproveAll')}
+              </Button>
+            </div>
+          </div>
+        </Dialog.Content>
+      </Dialog.Root>
     );
   }
 
@@ -376,10 +362,10 @@ export function CallingPendingParticipants({
                 <div className="CallingPendingParticipants__ParticipantName">
                   <ContactName title={participant.title} />
                   {isInSystemContacts(participant) ? (
-                    <InContactsIcon
-                      className="module-calling-participants-list__contact-icon"
-                      i18n={i18n}
-                    />
+                    <>
+                      &nbsp;
+                      <AxoContactName.SystemContactEmblemStatic />
+                    </>
                   ) : null}
                   <span className="CallingPendingParticipants__ParticipantAboutIcon" />
                 </div>

@@ -7,25 +7,25 @@
 import { assert } from 'chai';
 import { v4 as generateGuid } from 'uuid';
 
-import * as Bytes from '../../Bytes.std.js';
-import { getRandomBytes } from '../../Crypto.node.js';
-import { ReadStatus } from '../../messages/MessageReadStatus.std.js';
-import { SeenStatus } from '../../MessageSeenStatus.std.js';
-import type { ConversationModel } from '../../models/conversations.preload.js';
-import type { MessageAttributesType } from '../../model-types.d.ts';
-import { loadAllAndReinitializeRedux } from '../../services/allLoaders.preload.js';
-import { describeEvents } from '../../services/mergeHistory.preload.js';
-import { SignalService as Proto } from '../../protobuf/index.std.js';
-import { DataReader, DataWriter } from '../../sql/Client.preload.js';
-import { itemStorage } from '../../textsecure/Storage.preload.js';
-import type { HistoryEvent } from '../../types/HistoryMerge.std.js';
-import { generateAci } from '../../types/ServiceId.std.js';
-import { DurationInSeconds } from '../../util/durations/index.std.js';
+import * as Bytes from '../../Bytes.std.ts';
+import { getRandomBytes } from '../../Crypto.node.ts';
+import { ReadStatus } from '../../messages/MessageReadStatus.std.ts';
+import { SeenStatus } from '../../MessageSeenStatus.std.ts';
+import type { ConversationModel } from '../../models/conversations.preload.ts';
+import type { MessageAttributesType } from '../../model-types.std.ts';
+import { loadAllAndReinitializeRedux } from '../../services/allLoaders.preload.ts';
+import { describeEvents } from '../../services/mergeHistory.preload.ts';
+import { SignalService as Proto } from '../../protobuf/index.std.ts';
+import { DataReader, DataWriter } from '../../sql/Client.dom.ts';
+import { itemStorage } from '../../textsecure/Storage.dom.ts';
+import type { HistoryEvent } from '../../types/HistoryMerge.std.ts';
+import { generateAci } from '../../test-helpers/serviceIdUtils.std.ts';
+import { DurationInSeconds } from '../../util/durations/index.std.ts';
 import {
   OUR_ACI,
   setupBasics,
   symmetricRoundtripHarness,
-} from './helpers.preload.js';
+} from './helpers.preload.ts';
 
 const CONTACT = generateAci();
 const MEMBER = generateAci();
@@ -173,9 +173,8 @@ describe('describeEvents', () => {
     const editors = Object.values(events).map(it =>
       Object.values(it?.editors ?? {})
     );
-    const [contactId, memberId] = [CONTACT, MEMBER].map(it =>
-      it.replaceAll('-', '')
-    );
+    const contactId = CONTACT.replaceAll('-', '');
+    const memberId = MEMBER.replaceAll('-', '');
     assert.deepEqual(editors, [
       [contactId, contactId],
       [null, null],

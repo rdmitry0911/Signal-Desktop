@@ -1,0 +1,17 @@
+// Copyright 2026 Signal Messenger, LLC
+// SPDX-License-Identifier: AGPL-3.0-only
+
+@use '../mixins';
+@use '../variables';
+
+.InstallScreenLogo {
+  @include mixins.color-svg-themed(
+    '../images/app-logo-and-wordmark.svg',
+    variables.$color-logo-light-theme,
+    variables.$color-logo-dark-theme
+  );
+  & {
+    height: 32px;
+    width: 100px;
+  }
+}

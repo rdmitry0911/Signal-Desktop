@@ -10,7 +10,7 @@ import { dirname } from 'node:path';
 import semver from 'semver';
 import { z } from 'zod';
 
-import { createLogger } from '../ts/logging/log.std.js';
+import { createLogger } from '../ts/logging/log.std.ts';
 
 const log = createLogger('PluginConsentStore');
 

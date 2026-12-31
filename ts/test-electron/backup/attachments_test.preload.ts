@@ -6,13 +6,13 @@ import { BackupLevel } from '@signalapp/libsignal-client/zkgroup.js';
 import lodash from 'lodash';
 import { assert } from 'chai';
 
-import type { ConversationModel } from '../../models/conversations.preload.js';
-import * as Bytes from '../../Bytes.std.js';
-import { DataWriter } from '../../sql/Client.preload.js';
-import { type AciString, generateAci } from '../../types/ServiceId.std.js';
-import { ReadStatus } from '../../messages/MessageReadStatus.std.js';
-import { SeenStatus } from '../../MessageSeenStatus.std.js';
-import { setupBasics, asymmetricRoundtripHarness } from './helpers.preload.js';
+import type { ConversationModel } from '../../models/conversations.preload.ts';
+import * as Bytes from '../../Bytes.std.ts';
+import { DataWriter } from '../../sql/Client.dom.ts';
+import type { AciString } from '../../types/ServiceId.std.ts';
+import { ReadStatus } from '../../messages/MessageReadStatus.std.ts';
+import { SeenStatus } from '../../MessageSeenStatus.std.ts';
+import { setupBasics, asymmetricRoundtripHarness } from './helpers.preload.ts';
 import {
   AUDIO_MP3,
   IMAGE_JPEG,
@@ -20,27 +20,30 @@ import {
   IMAGE_WEBP,
   LONG_MESSAGE,
   VIDEO_MP4,
-} from '../../types/MIME.std.js';
+} from '../../types/MIME.std.ts';
 import type {
   MessageAttributesType,
   QuotedMessageType,
-} from '../../model-types.d.ts';
+} from '../../model-types.std.ts';
 import {
   hasRequiredInformationForRemoteBackup,
   isVoiceMessage,
-} from '../../util/Attachment.std.js';
-import type { AttachmentType } from '../../types/Attachment.std.js';
-import { strictAssert } from '../../util/assert.std.js';
-import { SignalService } from '../../protobuf/index.std.js';
-import { getRandomBytes } from '../../Crypto.node.js';
-import { loadAllAndReinitializeRedux } from '../../services/allLoaders.preload.js';
+} from '../../util/Attachment.std.ts';
+import type { AttachmentType } from '../../types/Attachment.std.ts';
+import { strictAssert } from '../../util/assert.std.ts';
+import { DurationInSeconds } from '../../util/durations/index.std.ts';
+import { SignalService } from '../../protobuf/index.std.ts';
+import { getRandomBytes } from '../../Crypto.node.ts';
+import { loadAllAndReinitializeRedux } from '../../services/allLoaders.preload.ts';
 import {
   generateAttachmentKeys,
   generateKeys,
   getPlaintextHashForInMemoryAttachment,
-} from '../../AttachmentCrypto.node.js';
-import { KIBIBYTE } from '../../types/AttachmentSize.std.js';
-import { itemStorage } from '../../textsecure/Storage.preload.js';
+} from '../../AttachmentCrypto.node.ts';
+import { KIBIBYTE } from '../../types/AttachmentSize.std.ts';
+import { itemStorage } from '../../textsecure/Storage.dom.ts';
+import { generateAci } from '../../test-helpers/serviceIdUtils.std.ts';
+import { Emoji } from '@signalapp/emoji';
 
 const { omit } = lodash;
 
@@ -385,6 +388,52 @@ describe('backup/attachments', () => {
         { backupLevel: BackupLevel.Paid }
       );
     });
+    it('sanitizes file names in edit history', async () => {
+      const fileName = 'invoice-\u202Efdp.html';
+      const expectedFileName = 'invoice-\uFFFDfdp.html';
+      const current = composeAttachment(1, { fileName });
+      const original = composeAttachment(2, { fileName });
+      const message = composeMessage(3, {
+        body: 'edited',
+        attachments: [current],
+        editMessageTimestamp: 5,
+        editMessageReceivedAtMs: 5,
+        editHistory: [
+          {
+            body: 'edited',
+            attachments: [current],
+            timestamp: 5,
+            received_at: 5,
+            received_at_ms: 5,
+            readStatus: ReadStatus.Read,
+            unidentifiedDeliveryReceived: true,
+          },
+          {
+            body: 'original',
+            attachments: [original],
+            timestamp: 3,
+            received_at: 3,
+            received_at_ms: 3,
+            readStatus: ReadStatus.Read,
+            unidentifiedDeliveryReceived: true,
+          },
+        ],
+      });
+
+      await asymmetricRoundtripHarness([message], [message], {
+        backupLevel: BackupLevel.Free,
+        comparator: (_expected, msgInDB) => {
+          assert.strictEqual(
+            msgInDB.attachments?.[0]?.fileName,
+            expectedFileName
+          );
+          assert.strictEqual(
+            msgInDB.editHistory?.[1]?.attachments?.[0]?.fileName,
+            expectedFileName
+          );
+        },
+      });
+    });
     it('deduplicates attachments on export based on mediaName', async () => {
       const attachment1 = composeAttachment(1);
       const attachment2 = {
@@ -393,7 +442,7 @@ describe('backup/attachments', () => {
         key: attachment1.key,
         size: attachment1.size,
       };
-
+      let roundtrippedAttachment: AttachmentType | undefined;
       await asymmetricRoundtripHarness(
         [
           composeMessage(1, {
@@ -408,25 +457,39 @@ describe('backup/attachments', () => {
             attachments: [expectedRoundtrippedFields(attachment1)],
           }),
           composeMessage(2, {
-            attachments: [
-              expectedRoundtrippedFields({
-                ...attachment2,
-                cdnKey: attachment1.cdnKey,
-                cdnNumber: attachment1.cdnNumber,
-                uploadTimestamp: attachment1.uploadTimestamp,
-                incrementalMac: attachment1.incrementalMac,
-                chunkSize: attachment1.chunkSize,
-              }),
-            ],
+            attachments: [expectedRoundtrippedFields(attachment2)],
           }),
         ],
-        { backupLevel: BackupLevel.Paid }
+        {
+          backupLevel: BackupLevel.Paid,
+          comparator: (before, after) => {
+            assert.deepEqual(
+              omit(before, 'attachments'),
+              omit(after, 'attachments')
+            );
+            if (!roundtrippedAttachment) {
+              roundtrippedAttachment = after?.attachments?.[0];
+            } else {
+              assert.equal(
+                roundtrippedAttachment.cdnKey,
+                // oxlint-disable-next-line typescript/no-non-null-assertion
+                after.attachments?.[0]!.cdnKey
+              );
+            }
+          },
+        }
+      );
+      strictAssert(
+        roundtrippedAttachment != null,
+        'attachment was roundtripped'
       );
     });
     it('roundtrips voice message attachments', async () => {
       const attachment = composeAttachment(1);
       attachment.contentType = AUDIO_MP3;
       attachment.flags = SignalService.AttachmentPointer.Flags.VOICE_MESSAGE;
+      attachment.duration = DurationInSeconds.fromSeconds(1.25);
+      attachment.audioWaveform = [1, 2, 3];
 
       strictAssert(isVoiceMessage(attachment), 'it is a voice attachment');
       strictAssert(attachment.digest, 'digest exists');
@@ -549,7 +612,14 @@ describe('backup/attachments', () => {
       await asymmetricRoundtripHarness(
         [
           composeMessage(1, {
-            contact: [{ avatar: { avatar: attachment, isProfile: false } }],
+            contact: [
+              {
+                avatar: { avatar: attachment, isProfile: false },
+                aci: undefined,
+                note: undefined,
+                nickname: undefined,
+              },
+            ],
           }),
         ],
         // path & iv will not be roundtripped
@@ -561,6 +631,9 @@ describe('backup/attachments', () => {
                   avatar: expectedRoundtrippedFields(attachment),
                   isProfile: false,
                 },
+                aci: undefined,
+                note: undefined,
+                nickname: undefined,
               },
             ],
           }),
@@ -575,7 +648,14 @@ describe('backup/attachments', () => {
       await asymmetricRoundtripHarness(
         [
           composeMessage(1, {
-            contact: [{ avatar: { avatar: attachment, isProfile: false } }],
+            contact: [
+              {
+                avatar: { avatar: attachment, isProfile: false },
+                aci: undefined,
+                note: undefined,
+                nickname: undefined,
+              },
+            ],
           }),
         ],
         [
@@ -586,6 +666,9 @@ describe('backup/attachments', () => {
                   avatar: expectedRoundtrippedFields(attachment),
                   isProfile: false,
                 },
+                aci: undefined,
+                note: undefined,
+                nickname: undefined,
               },
             ],
           }),
@@ -598,7 +681,7 @@ describe('backup/attachments', () => {
   describe('quotes', () => {
     it('BackupLevel.Free, roundtrips quote attachments', async () => {
       const attachment = composeAttachment(1, { clientUuid: undefined });
-      const authorAci = generateAci();
+      const authorAci = CONTACT_A;
       const quotedMessage: QuotedMessageType = {
         authorAci,
         isViewOnce: false,
@@ -636,7 +719,7 @@ describe('backup/attachments', () => {
     it('BackupLevel.Paid, roundtrips quote attachments', async () => {
       const attachment = composeAttachment(1, { clientUuid: undefined });
       strictAssert(attachment.digest, 'digest exists');
-      const authorAci = generateAci();
+      const authorAci = CONTACT_A;
       const quotedMessage: QuotedMessageType = {
         authorAci,
         isViewOnce: false,
@@ -812,12 +895,13 @@ describe('backup/attachments', () => {
 
     describe('when copied over from sticker pack (i.e. missing encryption info)', () => {
       // TODO: DESKTOP-8896
+      // oxlint-disable-next-line signal-desktop/no-disabled-tests
       it.skip('BackupLevel.Paid, generates new encryption info', async () => {
         await asymmetricRoundtripHarness(
           [
             composeMessage(1, {
               sticker: {
-                emoji: '🐒',
+                emoji: Emoji.assertVariant('🐒'),
                 packId,
                 packKey,
                 stickerId: 0,
@@ -834,7 +918,7 @@ describe('backup/attachments', () => {
           [
             composeMessage(1, {
               sticker: {
-                emoji: '🐒',
+                emoji: Emoji.assertVariant('🐒'),
                 packId,
                 packKey,
                 stickerId: 0,
@@ -881,7 +965,7 @@ describe('backup/attachments', () => {
           [
             composeMessage(1, {
               sticker: {
-                emoji: '🐒',
+                emoji: Emoji.assertVariant('🐒'),
                 packId,
                 packKey,
                 stickerId: 0,
@@ -898,7 +982,7 @@ describe('backup/attachments', () => {
           [
             composeMessage(1, {
               sticker: {
-                emoji: '🐒',
+                emoji: Emoji.assertVariant('🐒'),
                 packId,
                 packKey,
                 stickerId: 0,
@@ -926,7 +1010,7 @@ describe('backup/attachments', () => {
           [
             composeMessage(1, {
               sticker: {
-                emoji: '🐒',
+                emoji: Emoji.assertVariant('🐒'),
                 packId,
                 packKey,
                 stickerId: 0,
@@ -937,7 +1021,7 @@ describe('backup/attachments', () => {
           [
             composeMessage(1, {
               sticker: {
-                emoji: '🐒',
+                emoji: Emoji.assertVariant('🐒'),
                 packId,
                 packKey,
                 stickerId: 0,

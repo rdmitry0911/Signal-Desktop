@@ -1,96 +1,95 @@
 // Copyright 2019 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import React, {
+import {
   memo,
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
+  type JSX,
 } from 'react';
 import classNames from 'classnames';
 import type { ReadonlyDeep } from 'type-fest';
+import { tinykeys } from 'tinykeys';
 import type {
   DraftBodyRanges,
   HydratedBodyRangesType,
-} from '../types/BodyRange.std.js';
-import type { LocalizerType, ThemeType } from '../types/Util.std.js';
-import type { ErrorDialogAudioRecorderType } from '../types/AudioRecorder.std.js';
-import { RecordingState } from '../types/AudioRecorder.std.js';
-import type { imageToBlurHash } from '../util/imageToBlurHash.dom.js';
-import { dropNull } from '../util/dropNull.std.js';
-import { Spinner } from './Spinner.dom.js';
+} from '../types/BodyRange.std.ts';
+import type { LocalizerType, ThemeType } from '../types/Util.std.ts';
+import type { ErrorDialogAudioRecorderType } from '../types/AudioRecorder.std.ts';
+import { RecordingState } from '../types/AudioRecorder.std.ts';
+import type { imageToBlurHash } from '../util/imageToBlurHash.dom.ts';
+import { dropNull } from '../util/dropNull.std.ts';
+import { Spinner } from './Spinner.dom.tsx';
 import type {
   InputApi,
   Props as CompositionInputProps,
-} from './CompositionInput.dom.js';
-import { CompositionInput } from './CompositionInput.dom.js';
-import type { Props as MessageRequestActionsProps } from './conversation/MessageRequestActions.dom.js';
-import { MessageRequestActions } from './conversation/MessageRequestActions.dom.js';
-import type { PropsType as GroupV1DisabledActionsPropsType } from './conversation/GroupV1DisabledActions.dom.js';
-import { GroupV1DisabledActions } from './conversation/GroupV1DisabledActions.dom.js';
-import type { PropsType as GroupV2PendingApprovalActionsPropsType } from './conversation/GroupV2PendingApprovalActions.dom.js';
-import { GroupV2PendingApprovalActions } from './conversation/GroupV2PendingApprovalActions.dom.js';
-import { AnnouncementsOnlyGroupBanner } from './AnnouncementsOnlyGroupBanner.dom.js';
-import { AttachmentList } from './conversation/AttachmentList.dom.js';
+} from './CompositionInput.dom.tsx';
+import { CompositionInput } from './CompositionInput.dom.tsx';
+import type { Props as MessageRequestActionsProps } from './conversation/MessageRequestActions.dom.tsx';
+import { MessageRequestActions } from './conversation/MessageRequestActions.dom.tsx';
+import type { PropsType as GroupV1DisabledActionsPropsType } from './conversation/GroupV1DisabledActions.dom.tsx';
+import { GroupV1DisabledActions } from './conversation/GroupV1DisabledActions.dom.tsx';
+import type { PropsType as GroupV2PendingApprovalActionsPropsType } from './conversation/GroupV2PendingApprovalActions.dom.tsx';
+import { GroupV2PendingApprovalActions } from './conversation/GroupV2PendingApprovalActions.dom.tsx';
+import { AnnouncementsOnlyGroupBanner } from './AnnouncementsOnlyGroupBanner.dom.tsx';
+import { AttachmentList } from './conversation/AttachmentList.dom.tsx';
 import type {
   AttachmentDraftType,
   InMemoryAttachmentDraftType,
-} from '../types/Attachment.std.js';
-import { isImageAttachment, isVoiceMessage } from '../util/Attachment.std.js';
-import { isViewOnceEligible } from '../util/viewOnceEligibility.std.js';
-import type { AciString } from '../types/ServiceId.std.js';
-import { AudioCapture } from './conversation/AudioCapture.dom.js';
-import { CompositionUpload } from './CompositionUpload.dom.js';
+} from '../types/Attachment.std.ts';
+import { isVoiceMessage } from '../util/Attachment.std.ts';
+import { isViewOnceEligible } from '../util/viewOnceEligibility.std.ts';
+import type { AciString } from '../types/ServiceId.std.ts';
+import type { GroupId } from '@signalapp/types';
+import { AudioCapture } from './conversation/AudioCapture.dom.tsx';
+import { CompositionUpload } from './CompositionUpload.dom.tsx';
 import type {
   ConversationRemovalStage,
   ConversationType,
   PushPanelForConversationActionType,
   ShowConversationType,
-} from '../state/ducks/conversations.preload.js';
-import type { GetConversationByIdType } from '../state/selectors/conversations.dom.js';
-import type { GetSharedGroupNamesType } from '../util/sharedGroupNames.dom.js';
-import type { LinkPreviewForUIType } from '../types/message/LinkPreviews.std.js';
-import { isSameLinkPreview } from '../types/message/LinkPreviews.std.js';
+} from '../state/ducks/conversations.preload.ts';
+import type { GetConversationByIdType } from '../state/selectors/conversations.dom.ts';
+import type { GetSharedGroupNamesType } from '../util/sharedGroupNames.dom.ts';
+import type { LinkPreviewForUIType } from '../types/message/LinkPreviews.std.ts';
+import { isSameLinkPreview } from '../types/message/LinkPreviews.std.ts';
 
-import { MandatoryProfileSharingActions } from './conversation/MandatoryProfileSharingActions.dom.js';
-import { MediaQualitySelector } from './MediaQualitySelector.dom.js';
-import type { Props as QuoteProps } from './conversation/Quote.dom.js';
-import { Quote } from './conversation/Quote.dom.js';
-import {
-  useAttachFileShortcut,
-  useEditLastMessageSent,
-} from '../hooks/useKeyboardShortcuts.dom.js';
-import { MediaEditor } from './MediaEditor.dom.js';
-import { isImageTypeSupported } from '../util/GoogleChrome.std.js';
-import * as KeyboardLayout from '../services/keyboardLayout.dom.js';
-import { usePrevious } from '../hooks/usePrevious.std.js';
-import { PanelType } from '../types/Panels.std.js';
-import type { SmartCompositionRecordingDraftProps } from '../state/smart/CompositionRecordingDraft.preload.js';
-import { useEscapeHandling } from '../hooks/useEscapeHandling.dom.js';
-import SelectModeActions from './conversation/SelectModeActions.dom.js';
-import type { ShowToastAction } from '../state/ducks/toast.preload.js';
-import type { DraftEditMessageType } from '../model-types.d.ts';
-import type { ForwardMessagesPayload } from '../state/ducks/globalModals.preload.js';
-import { ForwardMessagesModalType } from './ForwardMessagesModal.dom.js';
-import { SignalConversationMuteToggle } from './conversation/SignalConversationMuteToggle.dom.js';
-import { FunPicker } from './fun/FunPicker.dom.js';
-import type { FunEmojiSelection } from './fun/panels/FunPanelEmojis.dom.js';
-import type { FunStickerSelection } from './fun/panels/FunPanelStickers.dom.js';
-import type { FunGifSelection } from './fun/panels/FunPanelGifs.dom.js';
-import type { SmartDraftGifMessageSendModalProps } from '../state/smart/DraftGifMessageSendModal.preload.js';
-import { strictAssert } from '../util/assert.std.js';
-import { ConfirmationDialog } from './ConfirmationDialog.dom.js';
-import type { EmojiSkinTone } from './fun/data/emojis.std.js';
-import { FunPickerButton } from './fun/FunButton.dom.js';
-import { AxoDropdownMenu } from '../axo/AxoDropdownMenu.dom.js';
-import { AxoIconButton } from '../axo/AxoIconButton.dom.js';
-import { tw } from '../axo/tw.dom.js';
-import type { PollCreateType } from '../types/Polls.dom.js';
-import { PollCreateModal } from './PollCreateModal.dom.js';
-import { useDocumentKeyDown } from '../hooks/useDocumentKeyDown.dom.js';
-import { hasDraft } from '../util/hasDraft.std.js';
+import { MandatoryProfileSharingActions } from './conversation/MandatoryProfileSharingActions.dom.tsx';
+import { MediaQualitySelector } from './MediaQualitySelector.dom.tsx';
+import type { Props as QuoteProps } from './conversation/Quote.dom.tsx';
+import { Quote } from './conversation/Quote.dom.tsx';
+import { useHasAnyOverlay } from '../hooks/useKeyboardShortcuts.dom.tsx';
+import { MediaEditor } from './MediaEditor.dom.tsx';
+import { isImageTypeSupported } from '../util/GoogleChrome.std.ts';
+import { PanelType } from '../types/Panels.std.ts';
+import type { SmartCompositionRecordingDraftProps } from '../state/smart/CompositionRecordingDraft.preload.tsx';
+import { useEscapeHandling } from '../hooks/useEscapeHandling.dom.ts';
+import SelectModeActions from './conversation/SelectModeActions.dom.tsx';
+import type { ShowToastAction } from '../state/ducks/toast.dom.ts';
+import type { DraftEditMessageType } from '../model-types.std.ts';
+import type { ForwardMessagesPayload } from '../state/ducks/globalModals.preload.ts';
+import { ForwardMessagesModalType } from './ForwardMessagesModal.dom.tsx';
+import { FunPicker } from './fun/FunPicker.dom.tsx';
+import type { FunEmojiSelection } from './fun/panels/FunPanelEmojis.dom.tsx';
+import type { FunStickerSelection } from './fun/panels/FunPanelStickers.dom.tsx';
+import type { FunGifSelection } from './fun/panels/FunPanelGifs.dom.tsx';
+import type { SmartDraftGifMessageSendModalProps } from '../state/smart/DraftGifMessageSendModal.preload.tsx';
+import { strictAssert } from '../util/assert.std.ts';
+import { FunPickerButton } from './fun/FunButton.dom.tsx';
+import { AxoDropdownMenu } from '@signalapp/axo/AxoDropdownMenu';
+import { AxoIconButton } from '@signalapp/axo/AxoIconButton';
+import { tw } from '@signalapp/axo/tw';
+import type { PollCreateType } from '../types/Polls.dom.ts';
+import { PollCreateModal } from './PollCreateModal.dom.tsx';
+import { hasDraft } from '../util/hasDraft.std.ts';
+import type { ContactNameColorType } from '../types/ContactNameColor.std.ts';
+import type { Emoji } from '@signalapp/emoji';
+import { AxoConfirmDialog } from '@signalapp/axo/AxoConfirmDialog';
+import type { StickerReferenceType } from '../types/Stickers.preload.ts';
 
 export type OwnProps = Readonly<{
   acceptedMessageRequest: boolean | null;
@@ -122,7 +121,7 @@ export type OwnProps = Readonly<{
   focusCounter: number;
   groupAdmins: Array<{
     member: ConversationType;
-    labelEmoji: string | undefined;
+    labelEmoji: Emoji.Variant | undefined;
     labelString: string | undefined;
   }>;
   groupVersion: 1 | 2 | null;
@@ -134,44 +133,45 @@ export type OwnProps = Readonly<{
   isGroupV1AndDisabled: boolean | null;
   isMissingMandatoryProfileSharing: boolean | null;
   isPollSend1to1Enabled: boolean;
-  isSignalConversation: boolean | null;
+  isShareContactEnabled: boolean;
+  isReservedConversation: boolean;
+  isSignalConversation: boolean;
   isActive: boolean;
   lastEditableMessageId: string | null;
   recordingState: RecordingState;
-  messageCompositionId: string;
-  memberColors: Map<string, string>;
+  memberColors: Map<string, ContactNameColorType>;
   shouldHidePopovers: boolean | null;
-  isMuted: boolean;
   isSmsOnlyOrUnregistered: boolean | null;
   left: boolean | null;
   linkPreviewLoading: boolean;
   linkPreviewResult: LinkPreviewForUIType | null;
-  onClearAttachments(conversationId: string): unknown;
-  onCloseLinkPreview(conversationId: string): unknown;
+  onClearAttachments: (conversationId: string) => unknown;
+  onCloseLinkPreview: (conversationId: string) => unknown;
   platform: string;
+  textIncludesRecoveryKey: (text: string) => boolean;
   showToast: ShowToastAction;
   processAttachments: (options: {
     conversationId: string;
     files: ReadonlyArray<File>;
     flags: number | null;
   }) => unknown;
-  setMuteExpiration(conversationId: string, muteExpiresAt: number): unknown;
-  setMediaQualitySetting(conversationId: string, isHQ: boolean): unknown;
-  sendStickerMessage(
+  setMediaQualitySetting: (conversationId: string, isHQ: boolean) => unknown;
+  sendStickerMessage: (
     id: string,
     opts: { packId: string; stickerId: number }
-  ): unknown;
-  sendEditedMessage(
+  ) => unknown;
+  sendEditedMessage: (
     conversationId: string,
     options: {
       bodyRanges?: DraftBodyRanges;
       message?: string;
       quoteAuthorAci?: AciString;
+      quoteGroupId?: GroupId;
       quoteSentAt?: number;
       targetMessageId: string;
     }
-  ): unknown;
-  sendMultiMediaMessage(
+  ) => unknown;
+  sendMultiMediaMessage: (
     conversationId: string,
     options: {
       draftAttachments?: ReadonlyArray<AttachmentDraftType>;
@@ -181,17 +181,19 @@ export type OwnProps = Readonly<{
       timestamp?: number;
       voiceNoteAttachment?: InMemoryAttachmentDraftType;
     }
-  ): unknown;
-  sendPoll(conversationId: string, poll: PollCreateType): unknown;
+  ) => unknown;
+  sendPoll: (conversationId: string, poll: PollCreateType) => unknown;
   quotedMessageId: string | null;
   quotedMessageProps: null | ReadonlyDeep<
     Omit<
       QuoteProps,
       'i18n' | 'onClick' | 'onClose' | 'withContentAbove' | 'isCompose'
-    >
+    > & { quotedConversationId?: string }
   >;
   quotedMessageAuthorAci: AciString | null;
+  quotedMessageGroupId: GroupId | null;
   quotedMessageSentAt: number | null;
+  showMediaQualitySelector: boolean;
 
   removeAttachment: (
     conversationId: string,
@@ -199,25 +201,31 @@ export type OwnProps = Readonly<{
   ) => unknown;
   scrollToMessage: (conversationId: string, messageId: string) => unknown;
   setComposerFocus: (conversationId: string) => unknown;
-  setMessageToEdit(conversationId: string, messageId: string): unknown;
-  setQuoteByMessageId(
+  setMessageToEdit: (conversationId: string, messageId: string) => unknown;
+  setQuoteByMessageId: (
     conversationId: string,
     messageId: string | undefined
-  ): unknown;
+  ) => unknown;
   isViewOnce: boolean;
-  setViewOnce(options: {
+  setViewOnce: (options: {
     conversationId: string;
     value: boolean;
     toastNotify: boolean;
-  }): unknown;
+  }) => unknown;
   shouldSendHighQualityAttachments: boolean;
   showConversation: ShowConversationType;
+  warmupRecording: () => void;
   startRecording: (id: string) => unknown;
+  terminated: boolean | null;
   theme: ThemeType;
-  renderSmartCompositionRecording: () => React.JSX.Element;
+  renderSmartCompositionRecording: () => JSX.Element;
   renderSmartCompositionRecordingDraft: (
     props: SmartCompositionRecordingDraftProps
-  ) => React.JSX.Element | null;
+  ) => JSX.Element | null;
+  renderShareContactDialog: (props: {
+    conversationId: string;
+    onClose: () => void;
+  }) => JSX.Element;
   selectedMessageIds: ReadonlyArray<string> | undefined;
   areSelectedMessagesForwardable: boolean | undefined;
   toggleSelectMode: (on: boolean) => void;
@@ -229,8 +237,12 @@ export type OwnProps = Readonly<{
     props: SmartDraftGifMessageSendModalProps | null
   ) => void;
 
+  onMarkStickerAsFavorite: (
+    stickerRef: StickerReferenceType,
+    markAsFavorite: boolean
+  ) => void;
   onSelectEmoji: (emojiSelection: FunEmojiSelection) => void;
-  emojiSkinToneDefault: EmojiSkinTone | null;
+  emojiSkinToneDefault: Emoji.SkinTone | null;
 }>;
 
 export type Props = Pick<
@@ -263,13 +275,14 @@ export const CompositionArea = memo(function CompositionArea({
   imageToBlurHash,
   isDisabled,
   isPollSend1to1Enabled,
+  isReservedConversation,
+  isShareContactEnabled,
   isSignalConversation,
-  isMuted,
   isActive,
   lastEditableMessageId,
-  messageCompositionId,
   pushPanelForConversation,
   platform,
+  textIncludesRecoveryKey,
   processAttachments,
   removeAttachment,
   sendEditedMessage,
@@ -281,7 +294,6 @@ export const CompositionArea = memo(function CompositionArea({
   shouldHidePopovers,
   showToast,
   theme,
-  setMuteExpiration,
 
   // AttachmentList
   draftAttachments,
@@ -289,6 +301,7 @@ export const CompositionArea = memo(function CompositionArea({
   // AudioCapture
   recordingState,
   startRecording,
+  warmupRecording,
   // StagedLinkPreview
   linkPreviewLoading,
   linkPreviewResult,
@@ -297,6 +310,7 @@ export const CompositionArea = memo(function CompositionArea({
   quotedMessageId,
   quotedMessageProps,
   quotedMessageAuthorAci,
+  quotedMessageGroupId,
   quotedMessageSentAt,
   scrollToMessage,
   // View Once
@@ -305,6 +319,7 @@ export const CompositionArea = memo(function CompositionArea({
   // MediaQualitySelector
   setMediaQualitySetting,
   shouldSendHighQualityAttachments,
+  showMediaQualitySelector,
   // CompositionInput
   draftBodyRanges,
   draftText,
@@ -316,6 +331,7 @@ export const CompositionArea = memo(function CompositionArea({
   sendCounter,
   sortedGroupMembers,
   // FunPicker
+  onMarkStickerAsFavorite,
   onSelectEmoji,
   emojiSkinToneDefault,
   sendStickerMessage,
@@ -347,6 +363,7 @@ export const CompositionArea = memo(function CompositionArea({
   areWeAdmin,
   groupAdmins,
   memberColors,
+  terminated,
   cancelJoinRequest,
   showConversation,
   // SMS-only contacts
@@ -354,6 +371,7 @@ export const CompositionArea = memo(function CompositionArea({
   isFetchingUUID,
   renderSmartCompositionRecording,
   renderSmartCompositionRecordingDraft,
+  renderShareContactDialog,
   // Selected messages
   selectedMessageIds,
   areSelectedMessagesForwardable,
@@ -361,14 +379,16 @@ export const CompositionArea = memo(function CompositionArea({
   toggleForwardMessagesModal,
   // DraftGifMessageSendModal
   toggleDraftGifMessageSendModal,
-}: Props): React.JSX.Element | null {
+}: Props): JSX.Element | null {
   const [dirty, setDirty] = useState(false);
   const [large, setLarge] = useState(false);
   const [attachmentToEdit, setAttachmentToEdit] = useState<
     AttachmentDraftType | undefined
   >();
   const [isPollModalOpen, setIsPollModalOpen] = useState(false);
-  const inputApiRef = useRef<InputApi | undefined>();
+  const [isShareContactDialogOpen, setIsShareContactDialogOpen] =
+    useState(false);
+  const inputApiRef = useRef<InputApi | null>(null);
   const fileInputRef = useRef<null | HTMLInputElement>(null);
   const photoVideoInputRef = useRef<null | HTMLInputElement>(null);
 
@@ -417,6 +437,7 @@ export const CompositionArea = memo(function CompositionArea({
           // sent timestamp for the quote
           quoteSentAt: quotedMessageSentAt ?? undefined,
           quoteAuthorAci: quotedMessageAuthorAci ?? undefined,
+          quoteGroupId: quotedMessageGroupId ?? undefined,
           targetMessageId: editedMessageId,
         });
       } else {
@@ -440,6 +461,7 @@ export const CompositionArea = memo(function CompositionArea({
       isViewOnce,
       quotedMessageSentAt,
       quotedMessageAuthorAci,
+      quotedMessageGroupId,
       sendEditedMessage,
       sendMultiMediaMessage,
       setLarge,
@@ -483,6 +505,26 @@ export const CompositionArea = memo(function CompositionArea({
     [conversationId, sendPoll, handleClosePollModal]
   );
 
+  // Wait for the menu to finish closing before opening the dialog, so the
+  // menu's focus handling doesn't steal focus from the dialog
+  const isShareContactDialogPending = useRef(false);
+
+  const handleAddMenuCloseAutoFocus = useCallback((event: Event) => {
+    if (isShareContactDialogPending.current) {
+      isShareContactDialogPending.current = false;
+      event.preventDefault();
+      setIsShareContactDialogOpen(true);
+    }
+  }, []);
+
+  const handleOpenShareContactDialog = useCallback(() => {
+    isShareContactDialogPending.current = true;
+  }, []);
+
+  const handleCloseShareContactDialog = useCallback(() => {
+    setIsShareContactDialogOpen(false);
+  }, []);
+
   function maybeEditAttachment(attachment: AttachmentDraftType) {
     if (!isImageTypeSupported(attachment.contentType)) {
       return;
@@ -517,95 +559,103 @@ export const CompositionArea = memo(function CompositionArea({
     setMessageToEdit,
   ]);
 
-  const attachFileShortcut = useAttachFileShortcut(launchFilePicker);
-  const editLastMessageSent = useEditLastMessageSent(maybeEditMessage);
-  useDocumentKeyDown(event => {
-    const hasFocus = inputApiRef.current?.hasFocus() ?? false;
-    if (hasFocus) {
-      attachFileShortcut(event);
-      editLastMessageSent(event);
-    }
-  });
-
   // Focus input on first mount
-  const previousFocusCounter = usePrevious<number | undefined>(
-    focusCounter,
-    focusCounter
-  );
   useEffect(() => {
     if (inputApiRef.current) {
       inputApiRef.current.focus();
     }
   }, []);
-  // Focus input whenever explicitly requested
-  useEffect(() => {
-    if (focusCounter !== previousFocusCounter && inputApiRef.current) {
-      inputApiRef.current.focus();
-    }
-  }, [inputApiRef, focusCounter, previousFocusCounter]);
 
-  const previousMessageCompositionId = usePrevious(
-    messageCompositionId,
-    messageCompositionId
-  );
-  const previousSendCounter = usePrevious(sendCounter, sendCounter);
+  // Focus input whenever explicitly requested
+  const inputFocusedRef = useRef({ focusCounter });
+  useEffect(() => {
+    if (
+      inputApiRef.current &&
+      inputFocusedRef.current.focusCounter !== focusCounter
+    ) {
+      inputApiRef.current.focus();
+      inputFocusedRef.current = { focusCounter };
+    }
+  }, [inputApiRef, focusCounter]);
+
+  const inputResetRef = useRef({ sendCounter, conversationId });
   useEffect(() => {
     if (!inputApiRef.current) {
       return;
     }
+
     if (
-      previousMessageCompositionId !== messageCompositionId ||
-      previousSendCounter !== sendCounter
+      inputResetRef.current.sendCounter !== sendCounter ||
+      inputResetRef.current.conversationId !== conversationId
     ) {
       inputApiRef.current.reset();
+      inputResetRef.current = {
+        sendCounter,
+        conversationId,
+      };
     }
-  }, [
-    messageCompositionId,
-    sendCounter,
-    previousMessageCompositionId,
-    previousSendCounter,
-  ]);
+  }, [conversationId, sendCounter]);
 
   // We want to reset the state of Quill only if:
   //
   // - Our other device edits the message (edit history length would change)
   // - User begins editing another message.
-  const editHistoryLength = draftEditMessage?.editHistoryLength;
-  const hasEditHistoryChanged =
-    usePrevious(editHistoryLength, editHistoryLength) !== editHistoryLength;
-  const hasEditedMessageChanged =
-    usePrevious(editedMessageId, editedMessageId) !== editedMessageId;
+  const editDraftContentsSetRef = useRef<{
+    targetMessageId: string;
+    editHistoryLength: number;
+  }>(null);
 
-  const hasEditDraftChanged = hasEditHistoryChanged || hasEditedMessageChanged;
   useEffect(() => {
-    if (!hasEditDraftChanged) {
+    if (!inputApiRef.current) {
       return;
     }
 
-    inputApiRef.current?.setContents(
-      draftEditMessageBody ?? '',
-      draftBodyRanges ?? undefined,
-      true
-    );
-  }, [draftBodyRanges, draftEditMessageBody, hasEditDraftChanged]);
+    if (
+      editDraftContentsSetRef.current?.targetMessageId !==
+        draftEditMessage?.targetMessageId ||
+      editDraftContentsSetRef.current?.editHistoryLength !==
+        draftEditMessage?.editHistoryLength
+    ) {
+      inputApiRef.current.setContents(
+        draftEditMessageBody ?? '',
+        draftBodyRanges ?? undefined,
+        true
+      );
+      editDraftContentsSetRef.current = draftEditMessage
+        ? {
+            targetMessageId: draftEditMessage.targetMessageId,
+            editHistoryLength: draftEditMessage.editHistoryLength,
+          }
+        : null;
+    }
+  }, [draftBodyRanges, draftEditMessageBody, draftEditMessage]);
 
-  const previousConversationId = usePrevious(conversationId, conversationId);
+  const setDraftTextRef = useRef<{ conversationId: string }>(null);
   useEffect(() => {
-    if (conversationId === previousConversationId) {
+    if (setDraftTextRef.current?.conversationId === conversationId) {
       return;
     }
+    // oxlint-disable-next-line react/todo
+    try {
+      if (!draftText) {
+        inputApiRef.current?.setContents('');
+        return;
+      }
 
-    if (!draftText) {
-      inputApiRef.current?.setContents('');
-      return;
+      inputApiRef.current?.setContents(
+        draftText,
+        draftBodyRanges ?? undefined,
+        true
+      );
+    } finally {
+      setDraftTextRef.current = { conversationId };
     }
-
-    inputApiRef.current?.setContents(
-      draftText,
-      draftBodyRanges ?? undefined,
-      true
-    );
-  }, [conversationId, draftBodyRanges, draftText, previousConversationId]);
+  }, [
+    conversationId,
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies
+    draftBodyRanges,
+    draftText,
+  ]);
 
   const handleToggleLarge = useCallback(() => {
     setLarge(l => !l);
@@ -613,14 +663,13 @@ export const CompositionArea = memo(function CompositionArea({
 
   const shouldShowMicrophone =
     !large &&
+    draftEditMessage == null &&
     !hasDraft({
       draft: draftText,
       draftAttachments,
       // ignore quotes, can be sent with voice message
       quotedMessageId: null,
     });
-
-  const showMediaQualitySelector = draftAttachments.some(isImageAttachment);
 
   const showViewOnceToggle = isViewOnceEligible(
     draftAttachments,
@@ -680,6 +729,18 @@ export const CompositionArea = memo(function CompositionArea({
       });
     },
     [sendStickerMessage, conversationId]
+  );
+  const handleFunPickerMarkStickerAsFavorite = useCallback(
+    (stickerSelection: FunStickerSelection, markAsFavorite: boolean) => {
+      onMarkStickerAsFavorite(
+        {
+          packId: stickerSelection.stickerPackId,
+          stickerId: stickerSelection.stickerId,
+        },
+        markAsFavorite
+      );
+    },
+    [onMarkStickerAsFavorite]
   );
 
   const [confirmGifSelection, setConfirmGifSelection] =
@@ -758,27 +819,20 @@ export const CompositionArea = memo(function CompositionArea({
 
   const leftHandSideButtonsFragment = (
     <>
-      {confirmGifSelection && (
-        <ConfirmationDialog
-          i18n={i18n}
-          dialogName="CompositionArea.ConfirmGifSelection"
-          hasXButton={false}
-          onClose={handleCancelGifSelection}
-          onCancel={handleCancelGifSelection}
-          title={i18n('icu:CompositionArea__ConfirmGifSelection__Title')}
-          actions={[
-            {
-              action: handleConfirmGifSelection,
-              style: 'affirmative',
-              text: i18n(
-                'icu:CompositionArea__ConfirmGifSelection__ReplaceButton'
-              ),
-            },
-          ]}
+      <AxoConfirmDialog.Root
+        open={confirmGifSelection != null}
+        onOpenChange={handleCancelGifSelection}
+        title={i18n('icu:CompositionArea__ConfirmGifSelection__Title')}
+        description={i18n('icu:CompositionArea__ConfirmGifSelection__Body')}
+      >
+        <AxoConfirmDialog.Cancel />
+        <AxoConfirmDialog.Action
+          variant="strong-primary"
+          onClick={handleConfirmGifSelection}
         >
-          {i18n('icu:CompositionArea__ConfirmGifSelection__Body')}
-        </ConfirmationDialog>
-      )}
+          {i18n('icu:CompositionArea__ConfirmGifSelection__ReplaceButton')}
+        </AxoConfirmDialog.Action>
+      </AxoConfirmDialog.Root>
       <div
         aria-hidden={isViewOnceActive || undefined}
         className={classNames(
@@ -794,6 +848,7 @@ export const CompositionArea = memo(function CompositionArea({
           onSelectSticker={handleFunPickerSelectSticker}
           onSelectGif={handleFunPickerSelectGif}
           onAddStickerPack={handleFunPickerAddStickerPack}
+          onMarkStickerAsFavorite={handleFunPickerMarkStickerAsFavorite}
         >
           <FunPickerButton i18n={i18n} />
         </FunPicker>
@@ -809,6 +864,7 @@ export const CompositionArea = memo(function CompositionArea({
         draftAttachments={draftAttachments}
         i18n={i18n}
         showToast={showToast}
+        warmupRecording={warmupRecording}
         startRecording={startRecording}
       />
     </div>
@@ -847,7 +903,7 @@ export const CompositionArea = memo(function CompositionArea({
           <div className={actionSlotClassName}>
             <AxoDropdownMenu.Trigger>
               <AxoIconButton.Root
-                variant="borderless-secondary"
+                variant="implied-secondary"
                 size="md"
                 label={i18n('icu:CompositionArea--attach-plus')}
                 tooltip={false}
@@ -855,7 +911,9 @@ export const CompositionArea = memo(function CompositionArea({
               />
             </AxoDropdownMenu.Trigger>
           </div>
-          <AxoDropdownMenu.Content>
+          <AxoDropdownMenu.Content
+            onCloseAutoFocus={handleAddMenuCloseAutoFocus}
+          >
             <AxoDropdownMenu.Item symbol="photo" onSelect={launchMediaPicker}>
               {i18n('icu:CompositionArea__AttachMenu__PhotosAndVideos')}
             </AxoDropdownMenu.Item>
@@ -870,6 +928,14 @@ export const CompositionArea = memo(function CompositionArea({
                 {i18n('icu:CompositionArea__AttachMenu__Poll')}
               </AxoDropdownMenu.Item>
             )}
+            {isShareContactEnabled && (
+              <AxoDropdownMenu.Item
+                symbol="person-circle"
+                onSelect={handleOpenShareContactDialog}
+              >
+                {i18n('icu:CompositionArea__AttachMenu__Contact')}
+              </AxoDropdownMenu.Item>
+            )}
           </AxoDropdownMenu.Content>
         </AxoDropdownMenu.Root>
       </div>
@@ -880,41 +946,80 @@ export const CompositionArea = memo(function CompositionArea({
       <div className="CompositionArea__placeholder" />
       <div className="CompositionArea__button-cell">
         <div className={actionSlotClassName}>
-          <button
-            type="button"
-            className="CompositionArea__send-button"
+          <AxoIconButton.Root
+            symbol="send-fill"
+            variant="strong-primary"
+            size="md"
+            label={i18n('icu:sendMessageToContact')}
             onClick={handleForceSend}
-            aria-label={i18n('icu:sendMessageToContact')}
           />
         </div>
       </div>
     </>
   ) : null;
 
-  // Listen for cmd/ctrl-shift-x to toggle large composition mode
+  const hasOverlay = useHasAnyOverlay();
+
+  function isComposerFocused() {
+    return inputApiRef.current?.hasFocus() ?? false;
+  }
+
+  const onToggleLargeShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (hasOverlay) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    setLarge(x => !x);
+  });
+
+  const onEditLastMessageShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (hasOverlay) {
+      return;
+    }
+    // Ignore keys that are part of an active IME composition (e.g. when
+    // navigating the Japanese transliteration candidate menu with ArrowUp).
+    if (event.isComposing) {
+      return;
+    }
+
+    if (!isComposerFocused()) {
+      return;
+    }
+
+    const didStartEditing = maybeEditMessage();
+    if (didStartEditing) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  });
+
+  const onAttachFileShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (hasOverlay) {
+      return;
+    }
+    if (!isComposerFocused()) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    launchFilePicker();
+  });
+
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      const { shiftKey, ctrlKey, metaKey } = e;
-      const key = KeyboardLayout.lookup(e);
-      // When using the ctrl key, `key` is `'K'`. When using the cmd key, `key` is `'k'`
-      const targetKey = key === 'k' || key === 'K';
-      const commandKey = platform === 'darwin' && metaKey;
-      const controlKey = platform !== 'darwin' && ctrlKey;
-      const commandOrCtrl = commandKey || controlKey;
-
-      // cmd/ctrl-shift-k
-      if (targetKey && shiftKey && commandOrCtrl) {
-        e.preventDefault();
-        setLarge(x => !x);
+    return tinykeys(
+      window,
+      {
+        ArrowUp: onEditLastMessageShortcut,
+        '$mod+U': onAttachFileShortcut,
+        '$mod+Shift+K': onToggleLargeShortcut,
+      },
+      {
+        // Override default ignore so shortcuts work while textboxes are focused
+        ignore: () => false,
       }
-    };
-
-    document.addEventListener('keydown', handler);
-
-    return () => {
-      document.removeEventListener('keydown', handler);
-    };
-  }, [platform, setLarge]);
+    );
+  }, []);
 
   const handleEscape = useCallback(() => {
     if (linkPreviewResult) {
@@ -935,17 +1040,6 @@ export const CompositionArea = memo(function CompositionArea({
   ]);
 
   useEscapeHandling(handleEscape);
-
-  if (isSignalConversation) {
-    return (
-      <SignalConversationMuteToggle
-        conversationId={conversationId}
-        isMuted={isMuted}
-        i18n={i18n}
-        setMuteExpiration={setMuteExpiration}
-      />
-    );
-  }
 
   if (selectedMessageIds != null) {
     return (
@@ -983,6 +1077,24 @@ export const CompositionArea = memo(function CompositionArea({
     );
   }
 
+  if (isReservedConversation) {
+    return null;
+  }
+
+  if (terminated) {
+    return (
+      <div
+        className={tw(
+          'border-t border-primary py-4',
+          'text-center type-body-small text-secondary'
+        )}
+        data-testid="CompositionArea--group-terminated"
+      >
+        {i18n('icu:CompositionArea--group-terminated')}
+      </div>
+    );
+  }
+
   if (
     isBlocked ||
     areWePending ||
@@ -999,6 +1111,7 @@ export const CompositionArea = memo(function CompositionArea({
         isBlocked={isBlocked}
         isHidden={isHidden}
         isReported={isReported}
+        isSignalConversation={isSignalConversation}
         acceptConversation={acceptConversation}
         reportSpam={reportSpam}
         blockAndReportSpam={blockAndReportSpam}
@@ -1011,17 +1124,12 @@ export const CompositionArea = memo(function CompositionArea({
   if (conversationType === 'direct' && isSmsOnlyOrUnregistered) {
     return (
       <div
-        className={classNames([
-          'CompositionArea',
-          'CompositionArea--sms-only',
-          isFetchingUUID ? 'CompositionArea--pending' : null,
-        ])}
+        className={classNames(['CompositionArea', 'CompositionArea--sms-only'])}
       >
         {isFetchingUUID ? (
           <Spinner
             ariaLabel={i18n('icu:CompositionArea--sms-only__spinner-label')}
             role="presentation"
-            moduleClassName="module-image-spinner"
             svgSize="small"
           />
         ) : (
@@ -1034,6 +1142,20 @@ export const CompositionArea = memo(function CompositionArea({
             </p>
           </>
         )}
+      </div>
+    );
+  }
+
+  if (left) {
+    return (
+      <div
+        className={tw(
+          'border-t border-primary py-4',
+          'text-center type-body-small text-secondary'
+        )}
+        data-testid="CompositionArea--group-no-longer-member"
+      >
+        {i18n('icu:CompositionArea--group-no-longer-member')}
       </div>
     );
   }
@@ -1054,6 +1176,7 @@ export const CompositionArea = memo(function CompositionArea({
         i18n={i18n}
         isBlocked={isBlocked}
         isReported={isReported}
+        isSignalConversation={isSignalConversation}
         acceptConversation={acceptConversation}
         reportSpam={reportSpam}
         blockAndReportSpam={blockAndReportSpam}
@@ -1101,7 +1224,11 @@ export const CompositionArea = memo(function CompositionArea({
     return renderSmartCompositionRecording();
   }
 
-  if (draftAttachments.length === 1 && isVoiceMessage(draftAttachments[0])) {
+  if (
+    draftAttachments.length === 1 &&
+    draftAttachments[0] != null &&
+    isVoiceMessage(draftAttachments[0])
+  ) {
     const voiceNoteAttachment = draftAttachments[0];
 
     if (!voiceNoteAttachment.pending && voiceNoteAttachment.url) {
@@ -1130,7 +1257,10 @@ export const CompositionArea = memo(function CompositionArea({
             convertDraftBodyRangesIntoHydrated={
               convertDraftBodyRangesIntoHydrated
             }
-            onClose={() => setAttachmentToEdit(undefined)}
+            onClose={() => {
+              setAttachmentToEdit(undefined);
+              inputApiRef.current?.focus();
+            }}
             onDone={({
               caption,
               captionBodyRanges,
@@ -1183,6 +1313,7 @@ export const CompositionArea = memo(function CompositionArea({
               );
             }}
             onSelectEmoji={onSelectEmoji}
+            onMarkStickerAsFavorite={onMarkStickerAsFavorite}
             onTextTooLong={onTextTooLong}
             ourConversationId={ourConversationId}
             platform={platform}
@@ -1221,7 +1352,17 @@ export const CompositionArea = memo(function CompositionArea({
                   i18n={i18n}
                   onClick={
                     quotedMessageId
-                      ? () => scrollToMessage(conversationId, quotedMessageId)
+                      ? () => {
+                          const { quotedConversationId } = quotedMessageProps;
+                          if (quotedConversationId) {
+                            showConversation({
+                              conversationId: quotedConversationId,
+                              messageId: quotedMessageId,
+                            });
+                          } else {
+                            scrollToMessage(conversationId, quotedMessageId);
+                          }
+                        }
                       : undefined
                   }
                   onClose={() => {
@@ -1252,11 +1393,7 @@ export const CompositionArea = memo(function CompositionArea({
         })}
       >
         {!large ? leftHandSideButtonsFragment : null}
-        <div
-          className={classNames('CompositionArea__input', {
-            'CompositionArea__input--padded': !isViewOnceActive && large,
-          })}
-        >
+        <div className="CompositionArea__input">
           <CompositionInput
             conversationId={conversationId}
             disabled={isDisabled}
@@ -1272,6 +1409,7 @@ export const CompositionArea = memo(function CompositionArea({
             linkPreviewLoading={linkPreviewLoadingForInput}
             linkPreviewResult={linkPreviewResultForInput}
             quotedMessageId={quotedMessageIdForInput}
+            showRecoveryKeyPasteWarning={textIncludesRecoveryKey}
             onCloseLinkPreview={onCloseLinkPreview}
             onDirtyChange={setDirty}
             onEditorStateChange={onEditorStateChange}
@@ -1293,11 +1431,12 @@ export const CompositionArea = memo(function CompositionArea({
         {isViewOnceActive && (
           <div className="CompositionArea__button-cell">
             <div className={actionSlotClassName}>
-              <button
-                type="button"
-                className="CompositionArea__send-button"
+              <AxoIconButton.Root
+                size="md"
+                variant="strong-primary"
+                symbol="send-fill"
+                label={i18n('icu:sendMessageToContact')}
                 onClick={handleForceSend}
-                aria-label={i18n('icu:sendMessageToContact')}
               />
             </div>
           </div>
@@ -1347,6 +1486,11 @@ export const CompositionArea = memo(function CompositionArea({
           onSendPoll={handleSendPoll}
         />
       )}
+      {isShareContactDialogOpen &&
+        renderShareContactDialog({
+          conversationId,
+          onClose: handleCloseShareContactDialog,
+        })}
     </div>
   );
 });

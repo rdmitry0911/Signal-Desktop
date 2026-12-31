@@ -4,12 +4,12 @@
 import type {
   ConversationAttributesType,
   ReadonlyMessageAttributesType,
-} from '../model-types.d.ts';
-import type { AciString } from '../types/ServiceId.std.js';
-import { isIncoming, isOutgoing } from '../state/selectors/message.preload.js';
-import { isAciString } from './isAciString.std.js';
-import { getTitle } from './getTitle.preload.js';
-import { itemStorage } from '../textsecure/Storage.preload.js';
+} from '../model-types.std.ts';
+import type { AciString } from '../types/ServiceId.std.ts';
+import { isIncoming, isOutgoing } from '../state/selectors/message.preload.ts';
+import { isAciString } from './isAciString.std.ts';
+import { getTitle } from './getTitle.dom.ts';
+import { itemStorage } from '../textsecure/Storage.dom.ts';
 
 function getIncomingContact(
   messageAttributes: ReadonlyMessageAttributesType

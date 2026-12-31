@@ -3,7 +3,7 @@
 
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 
-import type { LocalizerType } from '../types/Util.std.js';
+import type { LocalizerType } from '../types/Util.std.ts';
 import type {
   PluginActionResult,
   PluginUi,
@@ -11,34 +11,34 @@ import type {
   PluginUiNode,
   PluginUiParams,
   PluginRenderResult,
-} from '../types/PluginSurface.std.js';
-import { AxoButton } from '../axo/AxoButton.dom.js';
-import { tw } from '../axo/tw.dom.js';
-import { drop } from '../util/drop.std.js';
-import { missingCaseError } from '../util/missingCaseError.std.js';
+} from '../types/PluginSurface.std.ts';
+import { AxoButton } from '@signalapp/axo/AxoButton';
+import { tw } from '@signalapp/axo/tw';
+import { drop } from '../util/drop.std.ts';
+import { missingCaseError } from '../util/missingCaseError.std.ts';
 
 type RunAction = (method: string, params: PluginUiParams) => void;
 
 const TEXT_STYLES = {
-  title: tw('type-title-medium text-label-primary'),
-  subtitle: tw('type-body-medium font-semibold text-label-primary'),
-  body: tw('type-body-medium text-label-primary'),
-  caption: tw('type-body-small text-label-secondary'),
-  monospace: tw('font-mono type-body-small text-label-primary'),
+  title: tw('type-title-medium text-primary'),
+  subtitle: tw('type-body-medium font-semibold text-primary'),
+  body: tw('type-body-medium text-primary'),
+  caption: tw('type-body-small text-secondary'),
+  monospace: tw('font-mono type-body-small text-primary'),
 };
 
 const BUTTON_VARIANTS = {
-  primary: 'primary',
-  secondary: 'secondary',
-  danger: 'destructive',
-  ghost: 'borderless-primary',
+  primary: 'strong-primary',
+  secondary: 'strong-secondary',
+  danger: 'strong-destructive',
+  ghost: 'implied-primary',
 } as const;
 
 const COLORS: Record<PluginUiColor, string> = {
-  green: tw('bg-color-fill-affirmative'),
-  yellow: tw('bg-color-fill-warning'),
-  red: tw('bg-color-fill-destructive'),
-  gray: tw('bg-fill-secondary'),
+  green: tw('bg-affirmative'),
+  yellow: tw('bg-warning-bright'),
+  red: tw('bg-destructive'),
+  gray: tw('bg-secondary'),
 };
 
 function Indicator({ color }: { color: PluginUiColor }): React.JSX.Element {
@@ -52,7 +52,7 @@ function Indicator({ color }: { color: PluginUiColor }): React.JSX.Element {
 
 const BAR_COLORS: Record<PluginUiColor, string> = {
   ...COLORS,
-  gray: tw('bg-color-fill-primary'),
+  gray: tw('bg-accent'),
 };
 
 function Bar({
@@ -78,9 +78,7 @@ function Bar({
         aria-valuenow={progress}
         aria-valuetext={label}
         data-testid={`PluginPanel__progress--${color}`}
-        className={tw(
-          'h-2 w-full overflow-hidden rounded-full bg-fill-secondary'
-        )}
+        className={tw('h-2 w-full overflow-hidden rounded-full bg-secondary')}
       >
         <div
           className={`${tw('h-full rounded-full transition-[width] duration-200')} ${BAR_COLORS[color]}`}
@@ -174,7 +172,7 @@ function Node({ node, ...rest }: NodeProps): React.JSX.Element {
       return (
         <input
           className={tw(
-            'w-full max-w-120 rounded-lg border border-border-primary bg-background-primary px-3 py-1.5 type-body-medium text-label-primary placeholder:text-label-placeholder'
+            'w-full max-w-120 rounded-lg border border-primary bg-surface-primary px-3 py-1.5 type-body-medium text-primary placeholder:text-placeholder'
           )}
           type={
             {
@@ -208,7 +206,7 @@ function Node({ node, ...rest }: NodeProps): React.JSX.Element {
               </span>
               {action && (
                 <AxoButton.Root
-                  variant="secondary"
+                  variant="strong-secondary"
                   size="sm"
                   disabled={disabled}
                   aria-label={i18n('icu:PluginPanel__choose-row', { title })}
@@ -236,7 +234,7 @@ function Node({ node, ...rest }: NodeProps): React.JSX.Element {
         </span>
       );
     case 'divider':
-      return <hr className={tw('w-full border-border-secondary')} />;
+      return <hr className={tw('w-full border-secondary')} />;
     case 'spacer':
       return <span className={tw('flex-1')} />;
     default:
@@ -337,10 +335,7 @@ export function PluginPanel({
       aria-busy={busy}
     >
       {failure && (
-        <div
-          role="alert"
-          className={tw('type-body-medium text-color-label-destructive')}
-        >
+        <div role="alert" className={tw('type-body-medium text-destructive')}>
           {failure.reason ?? i18n('icu:PluginPanel__failed')}
         </div>
       )}
@@ -359,7 +354,7 @@ export function PluginPanel({
         failure && (
           <div>
             <AxoButton.Root
-              variant="secondary"
+              variant="strong-secondary"
               size="md"
               onClick={() => {
                 setFailure(null);

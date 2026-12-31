@@ -31,6 +31,11 @@ export type MergeHistoryOptions = Readonly<{
   events: HistoryEvents;
 }>;
 
+/** As in the items of the database. */
+export type Blocked<Field extends string> = Readonly<
+  Record<Field, string> & { blockedAt?: number }
+>;
+
 export type MergedHistory = Readonly<{
   type: 'merged';
   /** Messages. One with edits is one message. */
@@ -48,9 +53,9 @@ export type MergedHistory = Readonly<{
     }>
   >;
   blocked: Readonly<{
-    numbers: ReadonlyArray<string>;
-    serviceIds: ReadonlyArray<string>;
-    groupIds: ReadonlyArray<string>;
+    numbers: ReadonlyArray<Blocked<'e164'>>;
+    serviceIds: ReadonlyArray<Blocked<'serviceId'>>;
+    groupIds: ReadonlyArray<Blocked<'groupId'>>;
   }>;
 }>;
 

@@ -6,97 +6,109 @@ import { createRoot } from 'react-dom/client';
 import PQueue from 'p-queue';
 import pMap from 'p-map';
 import { v7 as generateUuid } from 'uuid';
+import { resetLocalTimeZone as intlDateResetLocalTimeZone } from '@internationalized/date';
 
-import * as Registration from './util/registration.preload.js';
-import MessageReceiver from './textsecure/MessageReceiver.preload.js';
-import { signalProtocolStore } from './SignalProtocolStore.preload.js';
+import * as Registration from './util/registration.dom.ts';
+import MessageReceiver from './textsecure/MessageReceiver.preload.ts';
+import { signalProtocolStore } from './SignalProtocolStore.preload.ts';
 import type {
   SessionResetsType,
   ProcessedDataMessage,
 } from './textsecure/Types.d.ts';
-import { HTTPError } from './types/HTTPError.std.js';
-import createTaskWithTimeout, {
+import { HTTPError } from './types/HTTPError.std.ts';
+import {
+  runTaskWithTimeout,
   suspendTasksWithTimeout,
   resumeTasksWithTimeout,
   reportLongRunningTasks,
-} from './textsecure/TaskWithTimeout.std.js';
-import type { MessageAttributesType } from './model-types.d.ts';
-import * as Bytes from './Bytes.std.js';
-import * as Timers from './Timers.preload.js';
-import * as indexedDb from './indexeddb.dom.js';
-import type { MenuOptionsType } from './types/menu.std.js';
-import { SocketStatus } from './types/SocketStatus.std.js';
-import { DEFAULT_CONVERSATION_COLOR } from './types/Colors.std.js';
-import { ThemeType } from './types/Util.std.js';
-import * as durations from './util/durations/index.std.js';
-import { drop } from './util/drop.std.js';
-import { explodePromise } from './util/explodePromise.std.js';
-import { deliveryReceiptQueue } from './util/deliveryReceipt.preload.js';
-import type { ExplodePromiseResultType } from './util/explodePromise.std.js';
-import { isWindowDragElement } from './util/isWindowDragElement.std.js';
-import { assertDev, strictAssert } from './util/assert.std.js';
-import { filter } from './util/iterables.std.js';
-import { isNotNil } from './util/isNotNil.std.js';
-import { isAdminDeleteReceiveEnabled } from './util/isAdminDeleteEnabled.dom.js';
-import { areRemoteBackupsTurnedOn } from './util/isBackupEnabled.preload.js';
-import { lightSessionResetQueue } from './util/lightSessionResetQueue.std.js';
-import { setAppLoadingScreenMessage } from './setAppLoadingScreenMessage.dom.js';
-import { IdleDetector } from './IdleDetector.preload.js';
-import { challengeHandler } from './services/challengeHandler.preload.js';
+} from './textsecure/TaskWithTimeout.std.ts';
+import type { MessageAttributesType } from './model-types.std.ts';
+import * as Bytes from './Bytes.std.ts';
+import * as indexedDb from './indexeddb.dom.ts';
+import { ToastType } from './types/Toast.std.ts';
+import type { MenuOptionsType } from './types/menu.std.ts';
+import { SocketStatus } from './types/SocketStatus.std.ts';
+import { ThemeType } from './types/Util.std.ts';
+import * as durations from './util/durations/index.std.ts';
+import { drop } from './util/drop.std.ts';
+import { explodePromise } from './util/explodePromise.std.ts';
+import { deliveryReceiptQueue } from './util/deliveryReceipt.preload.ts';
+import type { ExplodePromiseResultType } from './util/explodePromise.std.ts';
+import { isWindowDragElement } from './util/isWindowDragElement.std.ts';
+import { assertDev, strictAssert } from './util/assert.std.ts';
+import { isProduction, isBeta } from './util/version.std.ts';
+import { filter } from './util/iterables.std.ts';
+import { isNotNil } from './util/isNotNil.std.ts';
+import { isAdminDeleteReceiveEnabled } from './util/isAdminDeleteEnabled.dom.ts';
+import { areRemoteBackupsTurnedOn } from './util/isBackupEnabled.dom.ts';
+import { lightSessionResetQueue } from './util/lightSessionResetQueue.std.ts';
+import { trackHeapSize } from './util/oomNotifier.node.ts';
+import { setAppLoadingScreenMessage } from './setAppLoadingScreenMessage.dom.ts';
+import { IdleDetector } from './IdleDetector.dom.ts';
+import { challengeHandler } from './services/challengeHandler.preload.ts';
 import {
   initialize as initializeExpiringMessageService,
   update as updateExpiringMessagesService,
-} from './services/expiringMessagesDeletion.preload.js';
-import { keyTransparency } from './services/keyTransparency.preload.js';
+} from './services/expiringMessagesDeletion.preload.ts';
+import { keyTransparency } from './services/keyTransparency.preload.ts';
 import {
   initialize as initializeNotificationProfilesService,
   fastUpdate as updateNotificationProfileService,
-} from './services/notificationProfilesService.preload.js';
-import { tapToViewMessagesDeletionService } from './services/tapToViewMessagesDeletionService.preload.js';
-import { senderCertificateService } from './services/senderCertificate.preload.js';
+} from './services/notificationProfilesService.dom.ts';
+import { initialize as initializeUnreadReminderService } from './services/unreadReminders.dom.ts';
+import { tapToViewMessagesDeletionService } from './services/tapToViewMessagesDeletionService.preload.ts';
+import { senderCertificateService } from './services/senderCertificate.preload.ts';
 import {
   GROUP_CREDENTIALS_KEY,
   initializeGroupCredentialFetcher,
-} from './services/groupCredentialFetcher.preload.js';
-import { initializeNetworkObserver } from './services/networkObserver.preload.js';
-import * as KeyboardLayout from './services/keyboardLayout.dom.js';
-import * as StorageService from './services/storage.preload.js';
-import { usernameIntegrity } from './services/usernameIntegrity.preload.js';
-import { updateIdentityKey } from './services/profiles.preload.js';
-import { initializeUpdateListener } from './services/updateListener.preload.js';
-import { RoutineProfileRefresher } from './routineProfileRefresh.preload.js';
-import { isOlderThan } from './util/timestamp.std.js';
-import { isValidReactionEmoji } from './reactions/isValidReactionEmoji.std.js';
-import { safeParsePartial } from './util/schemas.std.js';
-import { PollVoteSchema, PollTerminateSchema } from './types/Polls.dom.js';
-import type { ConversationModel } from './models/conversations.preload.js';
-import { isIncoming } from './messages/helpers.std.js';
-import { getAuthor } from './messages/sources.preload.js';
-import { migrateBatchOfMessages } from './messages/migrateMessageData.preload.js';
-import { createBatcher, waitForAllBatchers } from './util/batcher.std.js';
+} from './services/groupCredentialFetcher.preload.ts';
+import { initializeNetworkObserver } from './services/networkObserver.node.ts';
+import * as StorageService from './services/storage.preload.ts';
+import { usernameIntegrity } from './services/usernameIntegrity.preload.ts';
+import { updateIdentityKey } from './services/profiles.preload.ts';
+import { initializeUpdateListener } from './services/updateListener.dom.ts';
+import { RoutineProfileRefresher } from './routineProfileRefresh.preload.ts';
+import { isOlderThan } from './util/timestamp.std.ts';
+import { safeParsePartial } from './util/schemas.std.ts';
+import { PollVoteSchema, PollTerminateSchema } from './types/Polls.dom.ts';
+import type { ConversationModel } from './models/conversations.preload.ts';
+import { isIncoming } from './messages/helpers.std.ts';
+import { getAuthor } from './messages/sources.dom.ts';
+import {
+  migrateAllMessages,
+  migrateBatchOfMessages,
+} from './messages/migrateMessageData.preload.ts';
+import { createBatcher, waitForAllBatchers } from './util/batcher.std.ts';
 import {
   flushAllWaitBatchers,
   waitForAllWaitBatchers,
-} from './util/waitBatcher.std.js';
+} from './util/waitBatcher.std.ts';
 import {
   initializeAllJobQueues,
   shutdownAllJobQueues,
-} from './jobs/initializeAllJobQueues.preload.js';
-import { removeStorageKeyJobQueue } from './jobs/removeStorageKeyJobQueue.preload.js';
-import { conversationJobQueue } from './jobs/conversationJobQueue.preload.js';
-import { ourProfileKeyService } from './services/ourProfileKey.std.js';
-import { notificationService } from './services/notifications.preload.js';
-import { areWeASubscriberService } from './services/areWeASubscriber.dom.js';
+} from './jobs/initializeAllJobQueues.preload.ts';
+import { removeStorageKeyJobQueue } from './jobs/removeStorageKeyJobQueue.dom.ts';
+import { conversationJobQueue } from './jobs/conversationJobQueue.preload.ts';
+import { handleAttachmentBackfillRequest } from './jobs/attachmentBackfillResponseJobQueue.preload.ts';
+import { ourProfileKeyService } from './services/ourProfileKey.std.ts';
+import { notificationService } from './services/notifications.dom.ts';
+import { areWeASubscriberService } from './services/areWeASubscriber.std.ts';
 import {
   onContactSync,
   setIsInitialContactSync,
-} from './services/contactSync.preload.js';
-import { startTimeTravelDetector } from './util/startTimeTravelDetector.std.js';
-import { shouldRespondWithProfileKey } from './util/shouldRespondWithProfileKey.dom.js';
-import { LatestQueue } from './util/LatestQueue.std.js';
-import { parseIntOrThrow } from './util/parseIntOrThrow.std.js';
-import { getProfile } from './util/getProfile.preload.js';
+  waitForContactSyncComplete,
+} from './services/contactSync.preload.ts';
+import {
+  onTimeTravel,
+  startTimeTravelDetector,
+} from './util/startTimeTravelDetector.std.ts';
+import { startTimeZoneChangeDetector } from './util/startTimeZoneChangeDetector.std.ts';
+import { clearDateTimeFormatterCache } from './util/formatTimestamp.dom.ts';
+import { LatestQueue } from './util/LatestQueue.std.ts';
+import { parseIntOrThrow } from './util/parseIntOrThrow.std.ts';
+import { getProfile } from './util/getProfile.preload.ts';
 import type {
+  AttachmentBackfillRequestSyncEvent,
   AttachmentBackfillResponseSyncEvent,
   ConfigurationEvent,
   DeliveryEvent,
@@ -118,11 +130,13 @@ import type {
   SentEventData,
   StickerPackEvent,
   TypingEvent,
+  UsernameChangeSyncEvent,
   ViewEvent,
   ViewOnceOpenSyncEvent,
   ViewSyncEvent,
-} from './textsecure/messageReceiverEvents.std.js';
+} from './textsecure/messageReceiverEvents.std.ts';
 import {
+  authenticate as authenticateWebAPI,
   cancelInflightRequests,
   checkSockets,
   connect as connectWebAPI,
@@ -140,160 +154,185 @@ import {
   isOnline,
   logout,
   onExpiration,
+  onFirstEnvelope,
+  onManualConnect,
+  onMightBeUnlinked,
   onNavigatorOffline,
   onNavigatorOnline,
+  onOffline as onWebAPIOffline,
+  onOnline as onWebAPIOnline,
+  onRemoteBuildExpiration,
+  onSocketStatusChange,
+  onAuthSuccess,
+  onUnlinkRequested,
   reconnect as reconnectWebAPI,
-  registerCapabilities as doRegisterCapabilities,
   registerRequestHandler,
   reportMessage,
   unregisterRequestHandler,
-} from './textsecure/WebAPI.preload.js';
-import { accountManager } from './textsecure/AccountManager.preload.js';
-import * as KeyChangeListener from './textsecure/KeyChangeListener.dom.js';
-import { UpdateKeysListener } from './textsecure/UpdateKeysListener.preload.js';
-import { isGroup } from './util/whatTypeOfConversation.dom.js';
-import { BackOff, FIBONACCI_TIMEOUTS } from './util/BackOff.std.js';
-import { createApp as createAppRoot } from './state/roots/createApp.preload.js';
-import { AppViewType } from './state/ducks/app.preload.js';
-import { areAnyCallsActiveOrRinging } from './state/selectors/calling.std.js';
-import { badgeImageFileDownloader } from './badges/badgeImageFileDownloader.preload.js';
-import * as Deletes from './messageModifiers/Deletes.preload.js';
-import * as Edits from './messageModifiers/Edits.preload.js';
-import * as MessageReceipts from './messageModifiers/MessageReceipts.preload.js';
-import * as MessageRequests from './messageModifiers/MessageRequests.preload.js';
-import * as PinnedMessages from './messageModifiers/PinnedMessages.preload.js';
-import * as Polls from './messageModifiers/Polls.preload.js';
-import * as Reactions from './messageModifiers/Reactions.preload.js';
-import * as ViewOnceOpenSyncs from './messageModifiers/ViewOnceOpenSyncs.preload.js';
-import type { DeleteAttributesType } from './messageModifiers/Deletes.preload.js';
-import type { EditAttributesType } from './messageModifiers/Edits.preload.js';
-import type { MessageRequestAttributesType } from './messageModifiers/MessageRequests.preload.js';
+  getHasClockSkew,
+} from './textsecure/WebAPI.preload.ts';
+import { accountManager } from './textsecure/AccountManager.preload.ts';
+import {
+  notifyUserChanged,
+  onUserChanged,
+} from './textsecure/storage/User.std.ts';
+import * as KeyChangeListener from './textsecure/KeyChangeListener.dom.ts';
+import { UpdateKeysListener } from './textsecure/UpdateKeysListener.preload.ts';
+import { isGroup, isMe } from './util/whatTypeOfConversation.dom.ts';
+import { BackOff, FIBONACCI_TIMEOUTS } from './util/BackOff.std.ts';
+import { createApp as createAppRoot } from './state/roots/createApp.preload.tsx';
+import { AppViewType } from './types/app.std.ts';
+import { areAnyCallsActiveOrRinging } from './state/selectors/calling.std.ts';
+import { badgeImageFileDownloader } from './badges/badgeImageFileDownloader.preload.ts';
+import * as Deletes from './messageModifiers/Deletes.preload.ts';
+import * as Edits from './messageModifiers/Edits.preload.ts';
+import * as MessageReceipts from './messageModifiers/MessageReceipts.preload.ts';
+import * as MessageRequests from './messageModifiers/MessageRequests.dom.ts';
+import * as PinnedMessages from './messageModifiers/PinnedMessages.preload.ts';
+import * as Polls from './messageModifiers/Polls.preload.ts';
+import * as Reactions from './messageModifiers/Reactions.preload.ts';
+import * as ViewOnceOpenSyncs from './messageModifiers/ViewOnceOpenSyncs.preload.ts';
+import type { DeleteAttributesType } from './messageModifiers/Deletes.preload.ts';
+import type { EditAttributesType } from './messageModifiers/Edits.preload.ts';
+import type { MessageRequestAttributesType } from './messageModifiers/MessageRequests.dom.ts';
 import type {
   PollVoteAttributesType,
   PollTerminateAttributesType,
-} from './messageModifiers/Polls.preload.js';
-import type { ReactionAttributesType } from './messageModifiers/Reactions.preload.js';
-import type { ViewOnceOpenSyncAttributesType } from './messageModifiers/ViewOnceOpenSyncs.preload.js';
-import { ReadStatus } from './messages/MessageReadStatus.std.js';
-import type { SendStateByConversationId } from './messages/MessageSendState.std.js';
-import { SendStatus } from './messages/MessageSendState.std.js';
-import * as Stickers from './types/Stickers.preload.js';
-import * as Errors from './types/errors.std.js';
+} from './messageModifiers/Polls.preload.ts';
+import type { ReactionAttributesType } from './messageModifiers/Reactions.preload.ts';
+import type { ViewOnceOpenSyncAttributesType } from './messageModifiers/ViewOnceOpenSyncs.preload.ts';
+import { ReadStatus } from './messages/MessageReadStatus.std.ts';
+import type { SendStateByConversationId } from './messages/MessageSendState.std.ts';
+import { SendStatus } from './messages/MessageSendState.std.ts';
+import * as Stickers from './types/Stickers.preload.ts';
+import * as Errors from './types/errors.std.ts';
 import {
   InstallScreenBackupStep,
   InstallScreenStep,
-} from './types/InstallScreen.std.js';
-import { getEnvironment } from './environment.std.js';
-import { SignalService as Proto } from './protobuf/index.std.js';
+} from './types/InstallScreen.std.ts';
+import { getEnvironment } from './environment.std.ts';
+import { SignalService as Proto } from './protobuf/index.std.ts';
 import {
   getOnDecryptionError,
   onRetryRequest,
   onInvalidPlaintextMessage,
   onSuccessfulDecrypt,
-} from './util/handleRetry.preload.js';
-import { themeChanged } from './shims/themeChanged.dom.js';
-import { createIPCEvents } from './util/createIPCEvents.preload.js';
-import type { ServiceIdString } from './types/ServiceId.std.js';
+} from './util/handleRetry.preload.ts';
+import { themeChanged } from './shims/themeChanged.dom.ts';
+import { createIPCEvents } from './util/createIPCEvents.preload.ts';
+import type { ServiceIdString } from './types/ServiceId.std.ts';
 import {
   ServiceIdKind,
   isPniString,
   isServiceIdString,
-} from './types/ServiceId.std.js';
-import { isAciString } from './util/isAciString.std.js';
-import { normalizeAci } from './util/normalizeAci.std.js';
-import { createLogger } from './logging/log.std.js';
-import { deleteAllLogs } from './util/deleteAllLogs.preload.js';
-import { startInteractionMode } from './services/InteractionMode.dom.js';
-import { calling } from './services/calling.preload.js';
-import { ReactionSource } from './reactions/ReactionSource.std.js';
-import { singleProtoJobQueue } from './jobs/singleProtoJobQueue.preload.js';
-import { SeenStatus } from './MessageSeenStatus.std.js';
-import { MessageSender } from './textsecure/SendMessage.preload.js';
-import { onStoryRecipientUpdate } from './util/onStoryRecipientUpdate.preload.js';
-import { flushAttachmentDownloadQueue } from './util/attachmentDownloadQueue.preload.js';
-import { initializeRedux } from './state/initializeRedux.preload.js';
-import { StartupQueue } from './util/StartupQueue.std.js';
-import { showConfirmationDialog } from './util/showConfirmationDialog.dom.js';
-import { onCallEventSync } from './util/onCallEventSync.preload.js';
-import { sleeper } from './util/sleeper.std.js';
-import { DAY, HOUR, SECOND } from './util/durations/index.std.js';
-import { copyDataMessageIntoMessage } from './util/copyDataMessageIntoMessage.std.js';
+} from './types/ServiceId.std.ts';
+import { isAciString } from './util/isAciString.std.ts';
+import { normalizeAci } from './util/normalizeAci.std.ts';
+import { createLogger } from './logging/log.std.ts';
+import { deleteAllLogs } from './util/deleteAllLogs.preload.ts';
+import { calling } from './services/calling.preload.ts';
+import { ReactionSource } from './reactions/ReactionSource.std.ts';
+import { singleProtoJobQueue } from './jobs/singleProtoJobQueue.preload.ts';
+import { SeenStatus } from './MessageSeenStatus.std.ts';
+import { MessageSender } from './textsecure/SendMessage.preload.ts';
+import { onStoryRecipientUpdate } from './util/onStoryRecipientUpdate.preload.ts';
+import { flushAttachmentDownloadQueue } from './util/attachmentDownloadQueue.preload.ts';
+import { initializeRedux } from './state/initializeRedux.preload.ts';
+import { StartupQueue } from './util/StartupQueue.std.ts';
+import { showConfirmationDialog } from './util/showConfirmationDialog.dom.tsx';
+import { onCallEventSync } from './util/onCallEventSync.preload.ts';
+import { sleeper } from './util/sleeper.std.ts';
+import { DAY, HOUR, SECOND } from './util/durations/index.std.ts';
+import { copyDataMessageIntoMessage } from './util/copyDataMessageIntoMessage.std.ts';
 import {
   flushMessageCounter,
   incrementMessageCounter,
   initializeMessageCounter,
-} from './util/incrementMessageCounter.preload.js';
-import { generateMessageId } from './util/generateMessageId.node.js';
-import { retryPlaceholders } from './services/retryPlaceholders.std.js';
-import { setBatchingStrategy } from './util/messageBatcher.preload.js';
-import { parseRemoteClientExpiration } from './util/parseRemoteClientExpiration.dom.js';
-import { addGlobalKeyboardShortcuts } from './services/addGlobalKeyboardShortcuts.preload.js';
-import { createEventHandler } from './quill/signal-clipboard/util.dom.js';
-import { onCallLogEventSync } from './util/onCallLogEventSync.preload.js';
+} from './util/incrementMessageCounter.dom.ts';
+import { generateMessageId } from './util/generateMessageId.node.ts';
+import { retryPlaceholders } from './services/retryPlaceholders.std.ts';
+import { setBatchingStrategy } from './util/messageBatcher.preload.ts';
+import { parseRemoteClientExpiration } from './util/parseRemoteClientExpiration.std.ts';
+import { addGlobalKeyboardShortcuts } from './services/addGlobalKeyboardShortcuts.preload.ts';
+import { createEventHandler } from './quill/signal-clipboard/util.dom.ts';
+import { onCallLogEventSync } from './util/onCallLogEventSync.preload.ts';
 import {
   handlePluginBackupRequest,
   handlePluginHistoryRequest,
-} from './services/pluginBackups.preload.js';
-import { handlePluginNetworkRequest } from './services/pluginNetwork.dom.js';
-import { pluginCalls } from './services/pluginCalls.preload.js';
-import { backupsService } from './services/backups/index.preload.js';
-import {
-  getCallIdFromEra,
-  updateLocalGroupCallHistoryTimestamp,
-} from './util/callDisposition.preload.js';
-import { deriveStorageServiceKey, deriveMasterKey } from './Crypto.node.js';
-import { AttachmentDownloadManager } from './jobs/AttachmentDownloadManager.preload.js';
-import { onCallLinkUpdateSync } from './util/onCallLinkUpdateSync.preload.js';
-import { CallMode } from './types/CallDisposition.std.js';
-import type { SyncTaskType } from './util/syncTasks.preload.js';
-import { queueSyncTasks, runAllSyncTasks } from './util/syncTasks.preload.js';
-import type { ViewSyncTaskType } from './messageModifiers/ViewSyncs.preload.js';
-import type { ReceiptSyncTaskType } from './messageModifiers/MessageReceipts.preload.js';
-import type { ReadSyncTaskType } from './messageModifiers/ReadSyncs.preload.js';
-import { AttachmentBackupManager } from './jobs/AttachmentBackupManager.preload.js';
-import { getConversationIdForLogging } from './util/idForLogging.preload.js';
-import { encryptConversationAttachments } from './util/encryptConversationAttachments.preload.js';
-import { DataReader, DataWriter } from './sql/Client.preload.js';
+} from './services/pluginBackups.preload.ts';
+import { handlePluginNetworkRequest } from './services/pluginNetwork.dom.ts';
+import { pluginCalls } from './services/pluginCalls.preload.ts';
+import { backupsService } from './services/backups/index.preload.ts';
+import { deriveMasterKey } from './Crypto.node.ts';
+import { AttachmentDownloadManager } from './jobs/AttachmentDownloadManager.preload.ts';
+import { onCallLinkUpdateSync } from './util/onCallLinkUpdateSync.preload.ts';
+import type { SyncTaskType } from './util/syncTasks.preload.ts';
+import { queueSyncTasks, runAllSyncTasks } from './util/syncTasks.preload.ts';
+import type { ViewSyncTaskType } from './messageModifiers/ViewSyncs.preload.ts';
+import type { ReceiptSyncTaskType } from './messageModifiers/MessageReceipts.preload.ts';
+import type { ReadSyncTaskType } from './messageModifiers/ReadSyncs.preload.ts';
+import { AttachmentBackupManager } from './jobs/AttachmentBackupManager.preload.ts';
+import { getConversationIdForLogging } from './util/idForLogging.dom.ts';
+import { encryptConversationAttachments } from './util/encryptConversationAttachments.preload.ts';
+import { DataReader, DataWriter } from './sql/Client.dom.ts';
 import {
   restoreRemoteConfigFromStorage,
+  isEnabled as isRemoteConfigValueEnabled,
   getValue as getRemoteConfigValue,
   onChange as onRemoteConfigChange,
   maybeRefreshRemoteConfig,
   forceRefreshRemoteConfig,
-} from './RemoteConfig.dom.js';
+} from './RemoteConfig.std.ts';
 import {
   getParametersForRedux,
   loadAll,
-} from './services/allLoaders.preload.js';
-import { checkFirstEnvelope } from './util/checkFirstEnvelope.dom.js';
-import { BLOCKED_UUIDS_ID } from './textsecure/storage/Blocked.std.js';
-import { ReleaseNoteAndMegaphoneFetcher } from './services/releaseNoteAndMegaphoneFetcher.preload.js';
-import { initMegaphoneCheckService } from './services/megaphone.preload.js';
-import { BuildExpirationService } from './services/buildExpiration.preload.js';
+} from './services/allLoaders.preload.ts';
+import { checkFirstEnvelope } from './util/checkFirstEnvelope.dom.ts';
+import { BLOCKED_UUIDS_ID } from './textsecure/storage/Blocked.std.ts';
+import { isSignalServiceId } from './types/ReservedConversations.std.ts';
+import { ReleaseNoteAndMegaphoneFetcher } from './services/releaseNoteAndMegaphoneFetcher.preload.ts';
+import { initMegaphoneCheckService } from './services/megaphone.preload.ts';
+import { BuildExpirationService } from './services/buildExpiration.dom.ts';
 import {
   maybeQueueDeviceInfoFetch,
   onDeviceNameChangeSync,
-} from './util/onDeviceNameChangeSync.preload.js';
-import { postSaveUpdates } from './util/cleanup.preload.js';
-import { handleDataMessage } from './messages/handleDataMessage.preload.js';
-import { MessageModel } from './models/messages.preload.js';
-import { waitForEvent } from './shims/events.dom.js';
-import { sendSyncRequests } from './textsecure/syncRequests.preload.js';
-import { handleServerAlerts } from './util/handleServerAlerts.preload.js';
-import { NavTab, SettingsPage, ProfileEditorPage } from './types/Nav.std.js';
-import { initialize as initializeDonationService } from './services/donations.preload.js';
-import { MessageRequestResponseSource } from './types/MessageRequestResponseEvent.std.js';
+} from './util/onDeviceNameChangeSync.preload.ts';
+import { postSaveUpdates } from './util/cleanup.preload.ts';
+import { handleDataMessage } from './messages/handleDataMessage.preload.ts';
+import { MessageModel } from './models/messages.dom.ts';
+import { sendSyncRequests } from './textsecure/syncRequests.preload.ts';
+import { handleServerAlerts } from './util/handleServerAlerts.dom.ts';
+import { NavTab, SettingsPage, ProfileEditorPage } from './types/Nav.std.ts';
+import { initialize as initializeDonationService } from './services/donations.preload.ts';
+import { MessageRequestResponseSource } from './types/MessageRequestResponseEvent.std.ts';
 import {
   CURRENT_SCHEMA_VERSION,
   PRIVATE,
   GROUP,
-} from './types/Message2.preload.js';
-import { JobCancelReason } from './jobs/types.std.js';
-import { itemStorage } from './textsecure/Storage.preload.js';
-import { isPinnedMessagesReceiveEnabled } from './util/isPinnedMessagesEnabled.dom.js';
-import { initMessageCleanup } from './services/messageStateCleanup.dom.js';
-import { MessageCache } from './services/MessageCache.preload.js';
-import { saveAndNotify } from './messages/saveAndNotify.preload.js';
+  MESSAGE_VERSION_WITH_NORMALIZED_ATTACHMENTS,
+} from './types/Message2.dom.ts';
+import { JobCancelReason } from './jobs/types.std.ts';
+import { itemStorage } from './textsecure/Storage.dom.ts';
+import { initMessageCleanup } from './services/messageStateCleanup.dom.ts';
+import { MessageCache } from './services/MessageCache.preload.ts';
+import { saveAndNotify } from './messages/saveAndNotify.preload.ts';
+import { getBackupKeyHash } from './services/backups/crypto.preload.ts';
+import { Emoji } from '@signalapp/emoji';
+import { isTrustedContact } from './util/isConversationAccepted.dom.ts';
+import { registrationJobQueue } from './jobs/registrationJobQueue.preload.ts';
+import {
+  isStandaloneEnabled,
+  PartialRegistrationType,
+} from './types/StandaloneRegistration.std.ts';
+import { PhoneNumberDiscoverability } from './util/phoneNumberDiscoverability.std.ts';
+import { getProfileData } from './state/ducks/standaloneInstaller.preload.ts';
+import { pinReminderService } from './services/pinReminder.dom.ts';
+import { passwordRotationService } from './services/passwordRotation.preload.ts';
+import { updateCapabilities } from './util/updateCapabilities.preload.ts';
+import { onContactSyncRequest } from './util/syncRequests/onContactSyncRequest.preload.ts';
+import { onConfigurationRequest } from './util/syncRequests/onConfigurationRequest.preload.ts';
+import { onKeysRequest } from './util/syncRequests/onKeysRequest.preload.ts';
+import { onBlockSyncRequest } from './util/syncRequests/onBlockSyncRequest.preload.ts';
 
 const { isNumber, throttle } = lodash;
 
@@ -321,8 +360,9 @@ export async function cleanupSessionResets(): Promise<void> {
   await itemStorage.put('sessionResets', sessionResets);
 }
 
-export async function startApp(): Promise<void> {
+async function startApp(): Promise<void> {
   if (window.initialTheme === ThemeType.light) {
+    // oxlint-disable-next-line signal-desktop/enforce-class-name-has-styles
     document.body.classList.add('light-theme');
   }
   if (window.initialTheme === ThemeType.dark) {
@@ -330,8 +370,6 @@ export async function startApp(): Promise<void> {
   }
 
   const idleDetector = new IdleDetector();
-
-  await KeyboardLayout.initialize();
 
   StartupQueue.initialize();
   notificationService.initialize({
@@ -411,8 +449,6 @@ export async function startApp(): Promise<void> {
     createEventHandler({ deleteSelection: true })
   );
 
-  startInteractionMode();
-
   // We add this to window here because the default Node context is erased at the end
   //   of preload.js processing
   window.setImmediate = window.nodeSetImmediate;
@@ -436,8 +472,7 @@ export async function startApp(): Promise<void> {
   );
 
   KeyChangeListener.init(signalProtocolStore);
-  signalProtocolStore.on(
-    'lowKeys',
+  signalProtocolStore.onLowKeys(
     throttle(
       async () => {
         await accountManager.maybeUpdateKeys(ServiceIdKind.ACI);
@@ -448,11 +483,13 @@ export async function startApp(): Promise<void> {
     )
   );
 
-  signalProtocolStore.on('removeAllData', () => {
+  signalProtocolStore.onRemoveAllData(() => {
     window.reduxActions.stories.removeAllStories();
+    window.reduxActions.chatColors.resetCustomChatColors();
+    window.reduxActions.account.resetAccount();
   });
 
-  signalProtocolStore.on('nullMessage', ({ conversationId, idForTracking }) => {
+  signalProtocolStore.onNullMessage(({ conversationId, idForTracking }) => {
     drop(
       conversationJobQueue.add({
         type: 'NullMessage',
@@ -473,18 +510,26 @@ export async function startApp(): Promise<void> {
     drop(logout());
     authSocketConnectCount = 0;
 
-    backupReady.reject(new Error('startRegistration'));
-    backupReady = explodePromise();
     registrationCompleted = explodePromise();
   });
 
   accountManager.addEventListener('endRegistration', () => {
-    window.Whisper.events.emit('userChanged', false);
+    notifyUserChanged(false);
 
     drop(itemStorage.put('postRegistrationSyncsStatus', 'incomplete'));
     registrationCompleted?.resolve();
-    drop(Registration.markDone());
     drop(keyTransparency.onRegistrationDone());
+    drop(passwordRotationService.onRegistrationDone());
+
+    if (window.ConversationController.areWePrimaryDevice()) {
+      drop(
+        registrationJobQueue.add({
+          type: 'SetBackupId',
+          id: generateUuid(),
+          reason: 'endRegistration',
+        })
+      );
+    }
   });
 
   const cancelInitializationMessage = setAppLoadingScreenMessage(
@@ -503,12 +548,11 @@ export async function startApp(): Promise<void> {
         try {
           await new Promise<void>((resolve, reject) => {
             showConfirmationDialog({
-              dialogName: 'deleteOldIndexedDBData',
-              noMouseClose: true,
-              onTopOfEverything: true,
               cancelText: i18n('icu:quit'),
-              confirmStyle: 'negative',
+              confirmStyle: 'strong-destructive',
               title: i18n('icu:deleteOldIndexedDBData'),
+              // @ts-expect-error ConfirmationDialog migration: Needs description
+              description: null,
               okText: i18n('icu:deleteOldData'),
               reject: () => reject(),
               resolve: () => resolve(),
@@ -564,7 +608,7 @@ export async function startApp(): Promise<void> {
     MessageCache.install();
     initMessageCleanup();
 
-    window.Whisper.events.on('firstEnvelope', checkFirstEnvelope);
+    onFirstEnvelope(checkFirstEnvelope);
 
     const buildExpirationService = new BuildExpirationService();
 
@@ -576,11 +620,11 @@ export async function startApp(): Promise<void> {
       })
     );
 
-    buildExpirationService.on('expired', () => {
+    buildExpirationService.onExpired(() => {
       drop(onExpiration('build'));
     });
 
-    window.Whisper.events.on('challengeResponse', response => {
+    window.IPC.onChallengeResponse(response => {
       challengeHandler.onResponse(response);
     });
 
@@ -612,8 +656,8 @@ export async function startApp(): Promise<void> {
     ): (event: E) => void {
       return (event: E): void => {
         drop(
-          eventHandlerQueue.add(
-            createTaskWithTimeout(
+          eventHandlerQueue.add(() =>
+            runTaskWithTimeout(
               async () => handler(event),
               `queuedEventListener(${event.type}, ${event.timeStamp})`
             )
@@ -641,6 +685,10 @@ export async function startApp(): Promise<void> {
     messageReceiver.addEventListener(
       'contactSync',
       queuedEventListener(onContactSync)
+    );
+    messageReceiver.addEventListener(
+      'contactSyncRequest',
+      queuedEventListener(onContactSyncRequest)
     );
     messageReceiver.addEventListener(
       'sent',
@@ -694,6 +742,14 @@ export async function startApp(): Promise<void> {
       'configuration',
       queuedEventListener(onConfiguration)
     );
+    messageReceiver.addEventListener(
+      'configurationRequest',
+      queuedEventListener(onConfigurationRequest)
+    );
+    messageReceiver.addEventListener(
+      'blockSyncRequest',
+      queuedEventListener(onBlockSyncRequest)
+    );
     messageReceiver.addEventListener('typing', queuedEventListener(onTyping));
     messageReceiver.addEventListener(
       'sticker-pack',
@@ -717,6 +773,10 @@ export async function startApp(): Promise<void> {
     );
     messageReceiver.addEventListener('keys', queuedEventListener(onKeysSync));
     messageReceiver.addEventListener(
+      'keysRequest',
+      queuedEventListener(onKeysRequest)
+    );
+    messageReceiver.addEventListener(
       'storyRecipientUpdate',
       queuedEventListener(onStoryRecipientUpdate)
     );
@@ -737,6 +797,10 @@ export async function startApp(): Promise<void> {
       queuedEventListener(onDeleteForMeSync)
     );
     messageReceiver.addEventListener(
+      'attachmentBackfillRequestSync',
+      queuedEventListener(onAttachmentBackfillRequestSync)
+    );
+    messageReceiver.addEventListener(
       'attachmentBackfillResponseSync',
       queuedEventListener(onAttachmentBackfillResponseSync)
     );
@@ -744,24 +808,23 @@ export async function startApp(): Promise<void> {
       'deviceNameChangeSync',
       queuedEventListener(onDeviceNameChangeSync)
     );
-
-    if (!itemStorage.get('defaultConversationColor')) {
-      drop(
-        itemStorage.put('defaultConversationColor', DEFAULT_CONVERSATION_COLOR)
-      );
-    }
+    messageReceiver.addEventListener(
+      'usernameChangeSync',
+      queuedEventListener(onUsernameChangeSync)
+    );
 
     senderCertificateService.initialize({
       server: {
         isOnline,
+        onOnline: onWebAPIOnline,
         getSenderCertificate,
       },
-      events: window.Whisper.events,
       storage: itemStorage,
     });
 
     areWeASubscriberService.update(itemStorage, {
       isOnline,
+      onOnline: onWebAPIOnline,
       getHasSubscription,
     });
 
@@ -822,6 +885,7 @@ export async function startApp(): Promise<void> {
                 await convo.shutdownJobQueue();
               } catch (err) {
                 log.error(
+                  // oxlint-disable-next-line typescript/restrict-template-expressions
                   `shutdown: error waiting for conversation ${convo.idForLogging} job queue shutdown`,
                   Errors.toLogFormat(err)
                 );
@@ -881,14 +945,6 @@ export async function startApp(): Promise<void> {
       );
     });
 
-    window.document.body.classList.add('window-focused');
-    window.addEventListener('focus', () => {
-      window.document.body.classList.add('window-focused');
-    });
-    window.addEventListener('blur', () =>
-      window.document.body.classList.remove('window-focused')
-    );
-
     const currentVersion = window.getVersion();
     lastVersion = itemStorage.get('version');
     newVersion = !lastVersion || currentVersion !== lastVersion;
@@ -905,6 +961,33 @@ export async function startApp(): Promise<void> {
           `Clearing remoteBuildExpiration. Previous value was ${remoteBuildExpiration}`
         );
         await itemStorage.remove('remoteBuildExpiration');
+      }
+
+      try {
+        if (window.ConversationController.areWePrimaryDevice()) {
+          log.info(
+            `We are primary device; adding MigrateSVR job to registrationJobQueue`
+          );
+          await registrationJobQueue.add({
+            type: 'MigrateSVR',
+            reason: `New version ${newVersion}`,
+            id: generateUuid(),
+          });
+        }
+      } catch (error) {
+        log.error(
+          'Failed to add MigrateSVR job to registrationJobQueue:',
+          Errors.toLogFormat(error)
+        );
+      }
+
+      if (window.isBeforeVersion(lastVersion, '8.28.0-alpha')) {
+        await removeStorageKeyJobQueue.add({
+          key: 'isDirectVp9Enabled',
+        });
+        await removeStorageKeyJobQueue.add({
+          key: 'isGroupVp9Enabled',
+        });
       }
 
       if (window.isBeforeVersion(lastVersion, '6.45.0-alpha')) {
@@ -1010,19 +1093,12 @@ export async function startApp(): Promise<void> {
         await itemStorage.remove('backupMediaDownloadIdle');
       }
 
-      if (
-        window.isBeforeVersion(lastVersion, 'v7.57.0') &&
-        itemStorage.get('needProfileMovedModal') === undefined
-      ) {
-        await itemStorage.put('needProfileMovedModal', true);
-      }
-
       if (window.isBeforeVersion(lastVersion, 'v7.75.0-beta.1')) {
         const hasAllChatsChatFolder = await DataReader.hasAllChatsChatFolder();
         if (!hasAllChatsChatFolder) {
           log.info('Creating "all chats" chat folder');
           await DataWriter.createAllChatsChatFolder();
-          StorageService.storageServiceUploadJobAfterEnabled({
+          StorageService.runStorageServiceUploadJobAfterEnabled({
             reason: 'createAllChatsChatFolder',
           });
         }
@@ -1033,7 +1109,44 @@ export async function startApp(): Promise<void> {
         await itemStorage.remove('callQualitySurveyCooldownDisabled');
         await itemStorage.remove('localDeleteWarningShown');
       }
+
+      if (window.isBeforeVersion(lastVersion, 'v8.29.0-beta.1')) {
+        await itemStorage.put('callLinkAuthCredentials', []);
+      }
+
+      if (window.isBeforeVersion(lastVersion, 'v8.30.0-beta.1')) {
+        await itemStorage.remove('call-system-notification');
+      }
+
+      if (
+        itemStorage.get('backupKeyViewed') === true &&
+        itemStorage.get('backupKeyViewedHash') == null
+      ) {
+        const backupKey = itemStorage.get('accountEntropyPool');
+        if (backupKey) {
+          await itemStorage.put(
+            'backupKeyViewedHash',
+            getBackupKeyHash(backupKey)
+          );
+        }
+        await itemStorage.remove('backupKeyViewed');
+      }
     }
+
+    trackHeapSize(() => {
+      if (isProduction(currentVersion) || isBeta(currentVersion)) {
+        // Log line is sufficient
+        return;
+      }
+
+      if (!isRemoteConfigValueEnabled('desktop.heapSizeWarning')) {
+        return;
+      }
+
+      window.reduxActions?.toast.showToast({
+        toastType: ToastType._InternalHeapSizeWarning,
+      });
+    });
 
     setAppLoadingScreenMessage(i18n('icu:optimizingApplication'), i18n);
 
@@ -1062,7 +1175,7 @@ export async function startApp(): Promise<void> {
     log.info(
       `Starting background data migration. Target version: ${CURRENT_SCHEMA_VERSION}`
     );
-    idleDetector.on('idle', async () => {
+    idleDetector.onIdle(async () => {
       const NUM_MESSAGES_PER_BATCH = 250;
       const BATCH_DELAY = durations.SECOND / 4;
 
@@ -1179,7 +1292,7 @@ export async function startApp(): Promise<void> {
       await window.ConversationController.load();
 
       await Promise.all([
-        window.ConversationController.getOrCreateSignalConversation(),
+        window.ConversationController.ensureReservedConversations(),
         signalProtocolStore.hydrateCaches(),
         loadAll(),
       ]);
@@ -1192,13 +1305,22 @@ export async function startApp(): Promise<void> {
     } finally {
       setupAppState();
       drop(
+        // oxlint-disable-next-line promise/prefer-await-to-then
         start().catch(error => {
-          log.error('start: threw an unexpected error', error);
+          log.error(
+            'start: threw an unexpected error',
+            Errors.toLogFormat(error)
+          );
         })
       );
       initializeNetworkObserver(
         window.reduxActions.network,
-        () => window.getSocketStatus().authenticated.status
+        () => window.getSocketStatus().authenticated.status,
+        {
+          onOnline: onWebAPIOnline,
+          onOffline: onWebAPIOffline,
+          onSocketStatusChange,
+        }
       );
       initializeUpdateListener(window.reduxActions.updates);
       calling.initialize(
@@ -1212,6 +1334,7 @@ export async function startApp(): Promise<void> {
       window.reduxActions.expiration.hydrateExpirationStatus(
         window.getBuildExpiration()
       );
+      window.reduxActions.network.setClockSkew(getHasClockSkew());
 
       // Process crash reports if any. Note that the modal won't be visible
       // until the app will finish loading.
@@ -1223,7 +1346,7 @@ export async function startApp(): Promise<void> {
   // end of storage.onready() callback
 
   log.info('Storage fetch');
-  drop(itemStorage.fetch());
+  drop(itemStorage.fetch({ DataReader, DataWriter }));
 
   function pauseProcessing(reason: string) {
     strictAssert(
@@ -1233,17 +1356,17 @@ export async function startApp(): Promise<void> {
 
     StorageService.disableStorageService(reason);
     unregisterRequestHandler(messageReceiver);
-    messageReceiver.stopProcessing();
+    messageReceiver.stopProcessing(reason);
   }
 
   function setupAppState() {
     initializeRedux(getParametersForRedux());
 
-    window.Whisper.events.on('userChanged', (reconnect = false) => {
+    onUserChanged(reconnect => {
       const newDeviceId = itemStorage.user.getDeviceId();
-      const newNumber = itemStorage.user.getNumber();
+      const newNumber = itemStorage.user.getOptionalNumber();
       const newACI = itemStorage.user.getAci();
-      const newPNI = itemStorage.user.getPni();
+      const newPNI = itemStorage.user.getOptionalPni();
       const ourConversation =
         window.ConversationController.getOurConversation();
 
@@ -1265,26 +1388,26 @@ export async function startApp(): Promise<void> {
         enqueueReconnectToWebSocket();
       }
 
-      drop(keyTransparency.onKnownIdentifierChange());
+      drop(keyTransparency.onKnownIdentifierChange('e164'));
     });
 
-    window.Whisper.events.on('setMenuOptions', (options: MenuOptionsType) => {
+    window.IPC.onSetMenuOptions((options: MenuOptionsType) => {
       window.reduxActions.user.userChanged({ menuOptions: options });
     });
 
     addGlobalKeyboardShortcuts();
   }
 
-  window.Whisper.events.on('setupAsNewDevice', () => {
+  window.IPC.onSetupAsNewDevice(() => {
     window.IPC.readyForUpdates();
     window.reduxActions.installer.startInstaller();
   });
 
-  window.Whisper.events.on('setupAsStandalone', () => {
+  window.IPC.onSetupAsStandalone(() => {
     window.reduxActions.app.openStandalone();
   });
 
-  window.Whisper.events.on('openSettingsTab', async () => {
+  window.IPC.onOpenSettingsTab(async () => {
     window.reduxActions.nav.changeLocation({
       tab: NavTab.Settings,
       details: {
@@ -1307,24 +1430,24 @@ export async function startApp(): Promise<void> {
     }
   });
 
-  window.Whisper.events.on('stageLocalBackupForImport', () => {
+  window.IPC.onStageLocalBackupForImport(() => {
     drop(backupsService._internalStageLocalBackupForImport());
   });
 
-  window.Whisper.events.on('powerMonitorSuspend', () => {
+  window.IPC.onPowerMonitorSuspend(() => {
     log.info('powerMonitor: suspend');
     cancelInflightRequests(JobCancelReason.PowerMonitorSuspend);
     suspendTasksWithTimeout();
   });
 
-  window.Whisper.events.on('powerMonitorResume', () => {
+  window.IPC.onPowerMonitorResume(() => {
     log.info('powerMonitor: resume');
     checkSockets();
     cancelInflightRequests(JobCancelReason.PowerMonitorResume);
     resumeTasksWithTimeout();
   });
 
-  window.Whisper.events.on('powerMonitorLockScreen', () => {
+  window.IPC.onPowerMonitorLockScreen(() => {
     window.reduxActions.calling.hangUpActiveCall('powerMonitorLockScreen');
   });
 
@@ -1346,17 +1469,49 @@ export async function startApp(): Promise<void> {
     1000
   );
 
-  window.Whisper.events.on('mightBeUnlinked', () => {
+  onMightBeUnlinked(() => {
     if (Registration.everDone()) {
       throttledEnqueueReconnectToWebSocket();
     }
   });
 
-  window.Whisper.events.on('unlinkAndDisconnect', () => {
-    drop(unlinkAndDisconnect());
+  onAuthSuccess(async credentials => {
+    if (itemStorage.get('password') !== credentials.password) {
+      return;
+    }
+
+    if (itemStorage.get('fallbackPassword') == null) {
+      return;
+    }
+
+    // Successfully connected, don't keep old password around anymore
+    log.info('dropping fallback password');
+    await itemStorage.remove('fallbackPassword');
   });
 
-  window.Whisper.events.on('httpResponse499', () => {
+  onUnlinkRequested(async credentials => {
+    // Password has been changed (or we got unlinked already)
+    const fallbackPassword = itemStorage.get('fallbackPassword');
+    if (
+      credentials != null &&
+      itemStorage.user.getWebAPICredentials().password !== credentials.password
+    ) {
+      log.warn('out-of-date password, retrying');
+    } else if (fallbackPassword == null) {
+      drop(unlinkAndDisconnect());
+      return;
+    } else {
+      log.error('falling back to old password');
+      await Promise.all([
+        itemStorage.put('password', fallbackPassword),
+        itemStorage.remove('fallbackPassword'),
+      ]);
+    }
+
+    await authenticateWebAPI(itemStorage.user.getWebAPICredentials());
+  });
+
+  onRemoteBuildExpiration(() => {
     if (remotelyExpired) {
       return;
     }
@@ -1367,20 +1522,12 @@ export async function startApp(): Promise<void> {
     remotelyExpired = true;
   });
 
-  async function enableStorageService({ andSync }: { andSync?: string } = {}) {
-    log.info('enableStorageService: waiting for backupReady');
-    try {
-      await backupReady.promise;
-    } catch (error) {
-      log.warn('enableStorageService: backup is not ready; returning early');
-      return;
-    }
-
+  function enableStorageService({ andSync }: { andSync?: string } = {}) {
     log.info('enableStorageService: enabling and running');
-    StorageService.enableStorageService();
+    StorageService.enableStorageService('background');
 
     if (andSync != null) {
-      await StorageService.runStorageServiceSyncJob({
+      StorageService.runStorageServiceSyncJob({
         reason: andSync,
       });
       StorageService.runStorageServiceSyncJob.flush();
@@ -1393,6 +1540,7 @@ export async function startApp(): Promise<void> {
     initializeAllJobQueues({
       server: {
         isOnline,
+        onOnline: onWebAPIOnline,
         reportMessage,
       },
     });
@@ -1400,7 +1548,9 @@ export async function startApp(): Promise<void> {
     strictAssert(challengeHandler, 'start: challengeHandler');
     await challengeHandler.load();
 
-    if (!itemStorage.user.getNumber()) {
+    passwordRotationService.start();
+
+    if (!itemStorage.user.getOptionalNumber()) {
       const ourConversation =
         window.ConversationController.getOurConversation();
       const ourE164 = ourConversation?.get('e164');
@@ -1415,6 +1565,21 @@ export async function startApp(): Promise<void> {
         window.ConversationController.repairPinnedConversations();
       }
 
+      // Existing accounts keep notifying for calls in muted chats; new installs
+      // leave this unset, which means calls will not ring in muted chats.
+      if (
+        window.isBeforeVersion(lastVersion, '8.29.0-alpha') &&
+        itemStorage.get('notifyForCallsIfMuted') == null
+      ) {
+        log.info(
+          'Defaulting notifyForCallsIfMuted to true for existing account'
+        );
+        await itemStorage.put('notifyForCallsIfMuted', true);
+        window.ConversationController.getOurConversation()?.captureChange(
+          'notifyForCallsIfMuted'
+        );
+      }
+
       if (!itemStorage.get('avatarsHaveBeenMigrated', false)) {
         window.ConversationController.migrateAvatarsForNonAcceptedConversations();
       }
@@ -1424,17 +1589,58 @@ export async function startApp(): Promise<void> {
 
     initializeExpiringMessageService();
     initializeNotificationProfilesService();
-    keyTransparency.start();
+    await keyTransparency.start();
 
     log.info('Blocked uuids cleanup: starting...');
     const blockedUuids = itemStorage.get(BLOCKED_UUIDS_ID, []);
-    const blockedAcis = blockedUuids.filter(isAciString);
+    const blockedAcis = blockedUuids.filter(item =>
+      isAciString(item.serviceId)
+    );
     const diff = blockedUuids.length - blockedAcis.length;
     if (diff > 0) {
       log.warn(
         `Blocked uuids cleanup: Found ${diff} non-ACIs in blocked list. Removing.`
       );
       await itemStorage.put(BLOCKED_UUIDS_ID, blockedAcis);
+    }
+
+    log.info('profileKey cleanup: starting...');
+    const storageProfileKey = itemStorage.get('profileKey');
+    const storageProfileKeyBase64 = storageProfileKey
+      ? Bytes.toBase64(storageProfileKey)
+      : undefined;
+
+    const me = window.ConversationController.getOurConversation();
+    const convoProfileKeyBase64 = me?.get('profileKey');
+
+    if (
+      me &&
+      convoProfileKeyBase64 &&
+      convoProfileKeyBase64 !== storageProfileKeyBase64
+    ) {
+      log.info(
+        'profileKey cleanup: storage and convo profileKeys did not match. Updating storage.'
+      );
+      const convoProfileKey = Bytes.fromBase64(convoProfileKeyBase64);
+      await ourProfileKeyService.set(convoProfileKey);
+    }
+
+    const reservedItem = blockedAcis.find(item =>
+      isSignalServiceId(item.serviceId)
+    );
+    if (reservedItem) {
+      log.warn(
+        'Release notes chat block migration: found in blocked list. Moving.'
+      );
+      await itemStorage.blocked.setReleaseNotesChatBlocked(
+        true,
+        reservedItem.blockedAt
+      );
+      await itemStorage.put(
+        BLOCKED_UUIDS_ID,
+        blockedAcis.filter(item => !isSignalServiceId(item.serviceId))
+      );
+      log.info('Release notes chat block migration: complete');
     }
     log.info('Blocked uuids cleanup: complete');
 
@@ -1481,6 +1687,23 @@ export async function startApp(): Promise<void> {
     }
     log.info('Expiration start timestamp cleanup: complete');
 
+    if (
+      itemStorage.user.getAci() &&
+      (itemStorage.get('blockedMessageMigrationVersion') ?? 0) <
+        MESSAGE_VERSION_WITH_NORMALIZED_ATTACHMENTS
+    ) {
+      log.warn(
+        `Blocking while migrating all messages to version ${MESSAGE_VERSION_WITH_NORMALIZED_ATTACHMENTS}`
+      );
+      await migrateAllMessages({
+        maxVersion: MESSAGE_VERSION_WITH_NORMALIZED_ATTACHMENTS,
+      });
+      await itemStorage.put(
+        'blockedMessageMigrationVersion',
+        MESSAGE_VERSION_WITH_NORMALIZED_ATTACHMENTS
+      );
+    }
+
     try {
       await runAllSyncTasks();
     } catch (error) {
@@ -1499,14 +1722,19 @@ export async function startApp(): Promise<void> {
     window.IPC.setAutoHideMenuBar(hideMenuBar);
     window.IPC.setMenuBarVisibility(!hideMenuBar);
 
-    startTimeTravelDetector(() => {
-      window.Whisper.events.emit('timetravel');
+    startTimeTravelDetector();
+
+    startTimeZoneChangeDetector(() => {
+      log.info('time zone changed');
+      clearDateTimeFormatterCache();
+      // React-aria components rely on @internationalized/date
+      intlDateResetLocalTimeZone();
     });
 
     updateExpiringMessagesService();
     updateNotificationProfileService();
     tapToViewMessagesDeletionService.update();
-    window.Whisper.events.on('timetravel', () => {
+    onTimeTravel(() => {
       updateExpiringMessagesService();
       updateNotificationProfileService();
       tapToViewMessagesDeletionService.update();
@@ -1519,8 +1747,76 @@ export async function startApp(): Promise<void> {
 
     if (isCoreDataValid && Registration.everDone()) {
       idleDetector.start();
+
+      const registrationPartialState = itemStorage.get(
+        'standaloneRegistrationPartialState'
+      );
+
       if (itemStorage.get('backupDownloadPath')) {
         window.reduxActions.installer.showBackupImport();
+      } else if (
+        registrationPartialState &&
+        !window.ConversationController.areWePrimaryDevice()
+      ) {
+        log.error(
+          `start: standaloneRegistrationPartialState '${registrationPartialState}' found, but we are not a primary device. Clearing and opening inbox.`
+        );
+        window.reduxActions.app.openInbox();
+        await itemStorage.put('standaloneRegistrationPartialState', undefined);
+      } else if (
+        registrationPartialState &&
+        window.ConversationController.areWePrimaryDevice()
+      ) {
+        const startFromBeginning = false;
+        const phoneNumberDiscoverability =
+          itemStorage.get('phoneNumberDiscoverability') ??
+          PhoneNumberDiscoverability.Discoverable;
+        const profileData = await getProfileData(phoneNumberDiscoverability);
+        log.error(
+          `start: standaloneRegistrationPartialState '${registrationPartialState}' found, processing`
+        );
+        if (
+          registrationPartialState === PartialRegistrationType.EXISTING__PIN
+        ) {
+          StorageService.disableStorageService(
+            'EXISTING__PIN: Need to get PIN before we turn it on'
+          );
+          window.reduxActions.standaloneInstaller.goToVerifyPINStage();
+          window.reduxActions.app.openStandalone(startFromBeginning);
+        } else if (
+          registrationPartialState === PartialRegistrationType.EXISTING__PROFILE
+        ) {
+          StorageService.disableStorageService(
+            'EXISTING__PROFILE: Need to get PIN before we turn it on'
+          );
+          const hasPin = true;
+          window.reduxActions.standaloneInstaller.goToProfileEntryStage(
+            hasPin,
+            profileData
+          );
+          window.reduxActions.app.openStandalone(startFromBeginning);
+        } else if (
+          registrationPartialState ===
+          PartialRegistrationType.NEW_ACCOUNT__PROFILE
+        ) {
+          const hasPin = false;
+          window.reduxActions.standaloneInstaller.goToProfileEntryStage(
+            hasPin,
+            profileData
+          );
+          window.reduxActions.app.openStandalone(startFromBeginning);
+        } else if (
+          registrationPartialState === PartialRegistrationType.NEW_ACCOUNT__PIN
+        ) {
+          window.reduxActions.standaloneInstaller.goToCreatePINStage();
+          window.reduxActions.app.openStandalone(startFromBeginning);
+        } else {
+          const unexpectedState: never = registrationPartialState;
+          log.error(
+            `start: unexpected standaloneRegistrationPartialState '${unexpectedState}', opening inbox`
+          );
+          window.reduxActions.app.openInbox();
+        }
       } else {
         window.reduxActions.app.openInbox();
       }
@@ -1531,7 +1827,11 @@ export async function startApp(): Promise<void> {
           try {
             await window.IPC.whenWindowVisible();
           } finally {
-            window.reduxActions.installer.startInstaller();
+            if (isStandaloneEnabled(window.getVersion())) {
+              window.reduxActions.app.openEntryPoint();
+            } else {
+              window.reduxActions.installer.startInstaller();
+            }
           }
         })()
       );
@@ -1548,6 +1848,8 @@ export async function startApp(): Promise<void> {
         await maybeRefreshRemoteConfig({
           getConfig,
           storage: itemStorage,
+          ourVersion: window.getVersion(),
+          showToast: window.reduxActions.toast.showToast,
         });
       } catch (error) {
         if (error instanceof HTTPError) {
@@ -1561,11 +1863,18 @@ export async function startApp(): Promise<void> {
     });
 
     // Listen for changes to the `desktop.clientExpiration` remote flag
-    onRemoteConfigChange('desktop.clientExpiration', ({ enabled, value }) => {
-      if (!enabled) {
+    onRemoteConfigChange(['desktop.clientExpiration'], () => {
+      if (!isRemoteConfigValueEnabled('desktop.clientExpiration')) {
         return;
       }
-      const remoteBuildExpirationTimestamp = parseRemoteClientExpiration(value);
+      const value = getRemoteConfigValue('desktop.clientExpiration');
+      if (value == null) {
+        return;
+      }
+      const remoteBuildExpirationTimestamp = parseRemoteClientExpiration({
+        ourVersion: window.getVersion(),
+        remoteExpirationValue: value,
+      });
       if (remoteBuildExpirationTimestamp) {
         drop(
           itemStorage.put(
@@ -1590,7 +1899,7 @@ export async function startApp(): Promise<void> {
       drop(afterAuthSocketConnect());
     };
 
-    window.Whisper.events.on('online', onOnline);
+    onWebAPIOnline(onOnline);
 
     const onOffline = () => {
       const { hasInitialLoadCompleted, appView } =
@@ -1634,7 +1943,7 @@ export async function startApp(): Promise<void> {
         }
       }
     };
-    window.Whisper.events.on('offline', onOffline);
+    onWebAPIOffline(onOffline);
 
     // Because these events may have already fired, we manually call their handlers.
     // isOnline() will return undefined if neither of these events have been emitted.
@@ -1645,7 +1954,6 @@ export async function startApp(): Promise<void> {
     }
   }
 
-  let backupReady = explodePromise<{ wasBackupImported: boolean }>();
   let registrationCompleted: ExplodePromiseResultType<void> | undefined;
   let authSocketConnectCount = 0;
   let afterAuthSocketConnectPromise: ExplodePromiseResultType<void> | undefined;
@@ -1671,7 +1979,7 @@ export async function startApp(): Promise<void> {
 
     while (afterAuthSocketConnectPromise?.promise) {
       log.info(`${logId}: waiting for previous run to finish`);
-      // eslint-disable-next-line no-await-in-loop
+      // oxlint-disable-next-line no-await-in-loop
       await afterAuthSocketConnectPromise.promise;
     }
 
@@ -1687,19 +1995,19 @@ export async function startApp(): Promise<void> {
 
       if (!itemStorage.user.getAci()) {
         log.error(`${logId}: ACI not captured during registration, unlinking`);
-        return unlinkAndDisconnect();
-      }
-
-      if (!itemStorage.user.getPni()) {
-        log.error(`${logId}: PNI not captured during registration, unlinking`);
-        return unlinkAndDisconnect();
+        return await unlinkAndDisconnect();
       }
 
       // 2. Fetch remote config, before we process the message queue
       if (isFirstAuthSocketConnect) {
         try {
           await forceRefreshRemoteConfig(
-            { getConfig, storage: itemStorage },
+            {
+              getConfig,
+              storage: itemStorage,
+              ourVersion: window.getVersion(),
+              showToast: window.reduxActions.toast.showToast,
+            },
             'afterAuthSocketConnect/firstConnect'
           );
         } catch (error) {
@@ -1710,9 +2018,14 @@ export async function startApp(): Promise<void> {
               : Errors.toLogFormat(error)
           );
         }
+
+        if (window.ConversationController.areWePrimaryDevice()) {
+          window.reduxActions.linkedDevices.refreshDevices();
+        }
       }
 
       const postRegistrationSyncsComplete =
+        window.ConversationController.areWePrimaryDevice() ||
         itemStorage.get('postRegistrationSyncsStatus') !== 'incomplete';
 
       // 3. Send any critical sync requests after registration
@@ -1720,7 +2033,8 @@ export async function startApp(): Promise<void> {
         log.info(`${logId}: postRegistrationSyncs not complete, sending sync`);
 
         setIsInitialContactSync(true);
-        contactSyncComplete = waitForEvent('contactSync:complete');
+        contactSyncComplete = waitForContactSyncComplete();
+
         drop(sendSyncRequests());
         hasSentSyncRequests = true;
       }
@@ -1737,20 +2051,27 @@ export async function startApp(): Promise<void> {
       messageReceiver.startProcessingQueue();
       registerRequestHandler(messageReceiver);
 
-      // 6. Kickoff storage service sync
-      if (isFirstAuthSocketConnect || !postRegistrationSyncsComplete) {
+      // 6. Kickoff storage service sync if we're not still installing standalone
+      const step6State = window.reduxStore.getState();
+      const standaloneInstallInProgress = Boolean(
+        step6State.standaloneInstaller.workflow
+      );
+      if (
+        !standaloneInstallInProgress &&
+        (isFirstAuthSocketConnect || !postRegistrationSyncsComplete)
+      ) {
         log.info(`${logId}: triggering storage service sync`);
 
-        storageServiceSyncComplete = waitForEvent(
-          'storageService:syncComplete'
+        storageServiceSyncComplete = runTaskWithTimeout(
+          StorageService.waitForStorageServiceSyncComplete,
+          'waitForStorageServiceSyncComplete',
+          'short-lived'
         );
-        drop(
-          enableStorageService({
-            andSync: 'afterFirstAuthSocketConnect',
-          })
-        );
-      } else {
-        drop(enableStorageService());
+        enableStorageService({
+          andSync: 'afterFirstAuthSocketConnect',
+        });
+      } else if (!standaloneInstallInProgress) {
+        enableStorageService();
       }
 
       // 7. Wait for critical post-registration syncs before showing inbox
@@ -1764,6 +2085,8 @@ export async function startApp(): Promise<void> {
 
         try {
           log.info(`${logId}: waiting for postRegistrationSyncs`);
+          // FIXME
+          // oxlint-disable-next-line typescript/await-thenable
           await Promise.all(syncsToAwaitBeforeShowingInbox);
           await itemStorage.put('postRegistrationSyncsStatus', 'complete');
           log.info(`${logId}: postRegistrationSyncs complete`);
@@ -1775,9 +2098,9 @@ export async function startApp(): Promise<void> {
         }
       }
 
-      // 8. Show inbox
-      const state = window.reduxStore.getState();
-      if (state.app.appView === AppViewType.Installer) {
+      // 8. Show inbox if we were linking (standalone install might stll be happening)
+      const step8State = window.reduxStore.getState();
+      if (step8State.app.appView === AppViewType.Installer) {
         log.info(`${logId}: switching from installer to inbox`);
         window.reduxActions.app.openInbox();
       }
@@ -1812,67 +2135,64 @@ export async function startApp(): Promise<void> {
     const backupDownloadPath = itemStorage.get('backupDownloadPath');
     const isLocalBackupAvailable = backupsService.isLocalBackupStaged();
 
-    if (isLocalBackupAvailable || backupDownloadPath) {
-      tapToViewMessagesDeletionService.pause();
-
-      // Download backup before enabling request handler and storage service
-      try {
-        let wasBackupImported = false;
-        if (isLocalBackupAvailable) {
-          const result = await backupsService.importLocalBackup(
-            throttle((currentBytes: number, totalBytes: number) => {
-              window.reduxActions.installer.updateBackupImportProgress({
-                backupStep: InstallScreenBackupStep.Local,
-                currentBytes,
-                totalBytes,
-              });
-            }, 100)
-          );
-          wasBackupImported = result === 'imported';
-          if (result === 'added') {
-            window.reduxActions.installer.handleMissingBackup();
-          } else if (result !== 'imported') {
-            window.reduxActions.installer.handleMissingBackup();
-            const descriptions = {
-              'other-account': i18n('icu:PluginBackup__not-imported-body'),
-              'other-key': i18n('icu:PluginBackup__not-imported-key-body'),
-              'other-account-or-key': i18n(
-                'icu:PluginBackup__not-imported-unknown-body'
-              ),
-              failed: i18n('icu:PluginBackup__import-failed-body'),
-              'not-added': i18n('icu:PluginBackup__not-added-body'),
-            };
-            window.reduxActions.globalModals.showErrorModal({
-              title: i18n('icu:PluginBackup__not-imported-title'),
-              description: descriptions[result],
-            });
-          }
-        } else {
-          ({ wasBackupImported } = await backupsService.downloadAndImport({
-            onProgress: (backupStep, currentBytes, totalBytes) => {
-              window.reduxActions.installer.updateBackupImportProgress({
-                backupStep,
-                currentBytes,
-                totalBytes,
-              });
-            },
-          }));
-        }
-
-        log.info('afterAppStart: backup download attempt completed, resolving');
-        backupReady.resolve({ wasBackupImported });
-      } catch (error) {
-        log.error('afterAppStart: backup download failed, rejecting');
-        backupReady.reject(error);
-        throw error;
-      } finally {
-        tapToViewMessagesDeletionService.resume();
-      }
-    } else {
-      backupReady.resolve({ wasBackupImported: false });
+    if (!isLocalBackupAvailable && !backupDownloadPath) {
+      return { wasBackupImported: false };
     }
 
-    return backupReady.promise;
+    tapToViewMessagesDeletionService.pause();
+
+    // Download backup before enabling request handler and storage service
+    try {
+      let wasBackupImported = false;
+      if (isLocalBackupAvailable) {
+        const result = await backupsService.importLocalBackup(
+          throttle((currentBytes: number, totalBytes: number) => {
+            window.reduxActions.installer.updateBackupImportProgress({
+              backupStep: InstallScreenBackupStep.Local,
+              currentBytes,
+              totalBytes,
+            });
+          }, 100)
+        );
+        wasBackupImported = result === 'imported';
+        if (result === 'added') {
+          window.reduxActions.installer.handleMissingBackup();
+        } else if (result !== 'imported') {
+          window.reduxActions.installer.handleMissingBackup();
+          const descriptions = {
+            'other-account': i18n('icu:PluginBackup__not-imported-body'),
+            'other-key': i18n('icu:PluginBackup__not-imported-key-body'),
+            'other-account-or-key': i18n(
+              'icu:PluginBackup__not-imported-unknown-body'
+            ),
+            failed: i18n('icu:PluginBackup__import-failed-body'),
+            'not-added': i18n('icu:PluginBackup__not-added-body'),
+          };
+          window.reduxActions.globalModals.showErrorModal({
+            title: i18n('icu:PluginBackup__not-imported-title'),
+            description: descriptions[result],
+          });
+        }
+      } else {
+        ({ wasBackupImported } = await backupsService.downloadAndImport({
+          onProgress: (backupStep, currentBytes, totalBytes) => {
+            window.reduxActions.installer.updateBackupImportProgress({
+              backupStep,
+              currentBytes,
+              totalBytes,
+            });
+          },
+        }));
+      }
+
+      log.info('afterAppStart: backup download attempt completed');
+      return { wasBackupImported };
+    } catch (error) {
+      log.error('afterAppStart: backup download failed');
+      throw error;
+    } finally {
+      tapToViewMessagesDeletionService.resume();
+    }
   }
 
   function afterEveryLinkedStartup() {
@@ -1880,34 +2200,34 @@ export async function startApp(): Promise<void> {
 
     // Note: we always have to register our capabilities all at once, so we do this
     //   after connect on every startup
-    drop(registerCapabilities());
+    drop(updateCapabilities());
     drop(ensureAEP());
     drop(maybeQueueDeviceInfoFetch());
     Stickers.downloadQueuedPacks();
   }
 
   async function afterEveryLinkedStartupOnNewVersion({
-    skipSyncRequests = false,
+    skipSyncRequests,
   }: {
     skipSyncRequests: boolean;
   }) {
     log.info('afterAuthSocketConnect/afterEveryLinkedStartupOnNewVersion');
 
-    if (window.ConversationController.areWePrimaryDevice()) {
-      return;
-    }
-
     try {
-      if (!skipSyncRequests) {
+      if (
+        !skipSyncRequests &&
+        !window.ConversationController.areWePrimaryDevice()
+      ) {
         drop(sendSyncRequests());
       }
 
       drop(StorageService.reprocessUnknownFields());
 
-      await Promise.all([
-        accountManager.maybeUpdateDeviceName(),
-        itemStorage.user.removeSignalingKey(),
-      ]);
+      if (!window.ConversationController.areWePrimaryDevice()) {
+        await accountManager.maybeUpdateDeviceName();
+      }
+
+      await itemStorage.user.removeSignalingKey();
     } catch (e) {
       log.error(
         "Problem with 'afterLinkedStartupOnNewVersion' tasks: ",
@@ -1941,20 +2261,6 @@ export async function startApp(): Promise<void> {
     }
   }
 
-  async function registerCapabilities() {
-    try {
-      await doRegisterCapabilities({
-        attachmentBackfill: true,
-        spqr: true,
-      });
-    } catch (error) {
-      log.error(
-        'Error: Unable to register our capabilities.',
-        Errors.toLogFormat(error)
-      );
-    }
-  }
-
   function afterEveryAuthConnect() {
     log.info('afterAuthSocketConnect/afterEveryAuthConnect');
 
@@ -1975,7 +2281,7 @@ export async function startApp(): Promise<void> {
   window.addEventListener('online', onNavigatorOnline);
   window.addEventListener('offline', onNavigatorOffline);
 
-  window.Whisper.events.on('socketStatusChange', () => {
+  onSocketStatusChange(() => {
     if (window.getSocketStatus().authenticated.status === SocketStatus.OPEN) {
       pauseQueuesAndNotificationsOnSocketConnect();
     }
@@ -2019,19 +2325,25 @@ export async function startApp(): Promise<void> {
   // Note: once this function returns, there still might be messages being processed on
   //   a given conversation's queue. But we have processed all events from the websocket.
   async function waitForEmptyEventQueue() {
+    const logId = 'waitForEmptyEventQueue';
+
     if (!messageReceiver) {
-      log.info(
-        'waitForEmptyEventQueue: No messageReceiver available, returning early'
-      );
+      log.info(`${logId}: No messageReceiver available, returning early`);
       return;
     }
 
     const waitStart = Date.now();
 
+    const throwIfStoppingProcessing = () => {
+      const reason = messageReceiver?.getStoppingProcessing();
+      if (reason) {
+        throw new Error(`${logId}: Stopping processing because '${reason}'`);
+      }
+    };
+    throwIfStoppingProcessing();
+
     if (!messageReceiver.hasEmptied()) {
-      log.info(
-        'waitForEmptyEventQueue: Waiting for MessageReceiver empty event...'
-      );
+      log.info(`${logId}: Waiting for MessageReceiver empty event...`);
       const { resolve, reject, promise } = explodePromise<void>();
 
       const cleanup = () => {
@@ -2039,7 +2351,7 @@ export async function startApp(): Promise<void> {
         messageReceiver?.removeEventListener('envelopeQueued', onResetTimer);
 
         if (timeout !== undefined) {
-          Timers.clearTimeout(timeout);
+          clearTimeout(timeout);
           timeout = undefined;
         }
       };
@@ -2047,9 +2359,9 @@ export async function startApp(): Promise<void> {
       // Reject after 1 minutes of inactivity.
       const onTimeout = () => {
         cleanup();
-        reject(new Error('Empty queue never fired'));
+        reject(new Error(`${logId}: Empty queue never fired`));
       };
-      let timeout: Timers.Timeout | undefined = Timers.setTimeout(
+      let timeout: NodeJS.Timeout | undefined = setTimeout(
         onTimeout,
         durations.MINUTE
       );
@@ -2062,25 +2374,27 @@ export async function startApp(): Promise<void> {
 
       const onResetTimer = () => {
         if (timeout !== undefined) {
-          Timers.clearTimeout(timeout);
+          clearTimeout(timeout);
         }
-        timeout = Timers.setTimeout(onTimeout, durations.MINUTE);
+        timeout = setTimeout(onTimeout, durations.MINUTE);
       };
       messageReceiver.addEventListener('envelopeQueued', onResetTimer);
 
       await promise;
     }
 
+    throwIfStoppingProcessing();
+
     if (eventHandlerQueue.pending !== 0 || eventHandlerQueue.size !== 0) {
-      log.info(
-        'waitForEmptyEventQueue: Waiting for event handler queue idle...'
-      );
+      log.info(`${logId}: Waiting for event handler queue idle...`);
       await eventHandlerQueue.onIdle();
     }
 
+    throwIfStoppingProcessing();
+
     const duration = Date.now() - waitStart;
     if (duration > SECOND) {
-      log.info(`waitForEmptyEventQueue: resolving after ${duration}ms`);
+      log.info(`${logId}: resolving after ${duration}ms`);
     }
   }
 
@@ -2095,7 +2409,7 @@ export async function startApp(): Promise<void> {
     window.ConversationController.onEmpty();
 
     // Start listeners here, after we get through our queue.
-    UpdateKeysListener.init(window.Whisper.events, newVersion);
+    UpdateKeysListener.init(newVersion);
 
     restartQueuesAndNotificationsOnEmpty();
 
@@ -2143,13 +2457,15 @@ export async function startApp(): Promise<void> {
           getReleaseNotesManifest,
           getReleaseNotesManifestHash,
         },
-        window.Whisper.events,
         newVersion
       )
     );
 
     drop(initializeDonationService());
     initMegaphoneCheckService();
+    pinReminderService.init();
+    // delay unread reminders by some arbitrary amount to avoid reminding at startup
+    setTimeout(() => initializeUnreadReminderService(), FIVE_MINUTES);
 
     if (isFromMessageReceiver) {
       drop(
@@ -2157,7 +2473,7 @@ export async function startApp(): Promise<void> {
           let lastRowId: number | null = 0;
           while (lastRowId != null) {
             const result =
-              // eslint-disable-next-line no-await-in-loop
+              // oxlint-disable-next-line no-await-in-loop
               await DataWriter.dequeueOldestSyncTasks({
                 previousRowId: lastRowId,
                 incrementAttempts: false,
@@ -2171,9 +2487,9 @@ export async function startApp(): Promise<void> {
               log.info(
                 `onEmpty/syncTasks: Queueing ${syncTasks.length} sync tasks for reattempt`
               );
-              // eslint-disable-next-line no-await-in-loop
+              // oxlint-disable-next-line no-await-in-loop
               await queueSyncTasks(syncTasks, DataWriter.removeSyncTaskById);
-              // eslint-disable-next-line no-await-in-loop
+              // oxlint-disable-next-line no-await-in-loop
               await Promise.resolve(); // one tick
             }
 
@@ -2186,7 +2502,7 @@ export async function startApp(): Promise<void> {
     }
   }
 
-  window.Whisper.events.on('manualConnect', manualConnect);
+  onManualConnect(manualConnect);
   function manualConnect() {
     if (isSocketOnline()) {
       log.info('manualConnect: already online; not connecting again');
@@ -2288,6 +2604,13 @@ export async function startApp(): Promise<void> {
       }
     }
 
+    if (conversation?.get('terminated')) {
+      log.info(
+        `onTyping: conversation ${conversation.idForLogging()} is terminated group, dropping typing message`
+      );
+      return;
+    }
+
     if (conversation?.isBlocked()) {
       log.info(
         `onTyping: conversation ${conversation.idForLogging()} is blocked, dropping typing message`
@@ -2339,6 +2662,8 @@ export async function startApp(): Promise<void> {
             actionSource: 'syncMessage',
           });
         } else {
+          // Sync message from other desktops or primary to download packs. Note,
+          // sticker sync messages do not contain position but storage records do.
           void Stickers.downloadStickerPack(id, key, {
             finalStatus: 'installed',
             actionSource: 'syncMessage',
@@ -2365,12 +2690,21 @@ export async function startApp(): Promise<void> {
     );
     const sender = window.ConversationController.get(messageDescriptor.id);
 
-    if (sender) {
-      // Will do the save for us
-      await sender.setProfileKey(profileKey, {
-        reason: 'handleMessageReceivedProfileUpdate',
-      });
+    if (!sender) {
+      return confirm();
     }
+
+    if (isMe(sender.attributes)) {
+      log.info(
+        'handleMessageReceivedProfileUpdate: Rejecting, targeted our own contact'
+      );
+      return confirm();
+    }
+
+    // Will do the save for us
+    await sender.setProfileKey(profileKey, {
+      reason: 'handleMessageReceivedProfileUpdate',
+    });
 
     return confirm();
   }
@@ -2380,12 +2714,13 @@ export async function startApp(): Promise<void> {
     processBatch(batch) {
       const deduped = new Set(batch);
       deduped.forEach(async sender => {
-        if (!shouldRespondWithProfileKey(sender)) {
+        if (isMe(sender.attributes) || sender.isBlocked()) {
           return;
         }
-        sender.enableProfileSharing({
-          reason: 'shouldRespondWithProfileKey',
-        });
+
+        if (!isTrustedContact(sender.attributes)) {
+          return;
+        }
 
         drop(
           sender.queueJob('sendProfileKeyUpdate', () =>
@@ -2472,7 +2807,7 @@ export async function startApp(): Promise<void> {
     });
 
     const { PROFILE_KEY_UPDATE } = Proto.DataMessage.Flags;
-    // eslint-disable-next-line no-bitwise
+    // oxlint-disable-next-line no-bitwise
     const isProfileUpdate = Boolean(data.message.flags & PROFILE_KEY_UPDATE);
     if (isProfileUpdate) {
       return handleMessageReceivedProfileUpdate({
@@ -2525,7 +2860,13 @@ export async function startApp(): Promise<void> {
 
       const { reaction, timestamp } = data.message;
 
-      if (!isValidReactionEmoji(reaction.emoji)) {
+      if (reaction.emoji == null) {
+        log.warn('Received a reaction without an emoji. Dropping it');
+        confirm();
+        return;
+      }
+
+      if (!Emoji.isEmoji(reaction.emoji)) {
         log.warn('Received an invalid reaction emoji. Dropping it');
         confirm();
         return;
@@ -2556,17 +2897,13 @@ export async function startApp(): Promise<void> {
     }
 
     if (data.message.pinMessage != null) {
-      if (!isPinnedMessagesReceiveEnabled()) {
-        log.warn('Dropping PinMessage because the flag is disabled');
-        confirm();
-        return;
-      }
       await PinnedMessages.onPinnedMessageAdd({
         targetSentTimestamp: data.message.pinMessage.targetSentTimestamp,
         targetAuthorAci: data.message.pinMessage.targetAuthorAci,
         pinDuration: data.message.pinMessage.pinDuration,
         pinnedByAci: data.sourceAci,
         sentAtTimestamp: data.timestamp,
+        receivedAtCounter: data.receivedAtCounter,
         receivedAtTimestamp: data.receivedAtDate,
         expireTimer: data.message.expireTimer,
         expirationStartTimestamp: null,
@@ -2604,6 +2941,7 @@ export async function startApp(): Promise<void> {
         targetTimestamp: validatedVote.targetTimestamp,
         optionIndexes: validatedVote.optionIndexes,
         voteCount: validatedVote.voteCount,
+        receivedAtCounter: data.receivedAtCounter,
         receivedAtDate: data.receivedAtDate,
         timestamp,
       };
@@ -2635,6 +2973,7 @@ export async function startApp(): Promise<void> {
         fromConversationId: fromConversation.id,
         source: Polls.PollSource.FromSomeoneElse,
         targetTimestamp: parsedTerm.data.targetTimestamp,
+        receivedAtCounter: data.receivedAtCounter,
         receivedAtDate: data.receivedAtDate,
         timestamp,
         expireTimer,
@@ -2746,21 +3085,11 @@ export async function startApp(): Promise<void> {
     }
 
     if (data.message.unpinMessage != null) {
-      if (!isPinnedMessagesReceiveEnabled()) {
-        log.warn('Dropping UnpinMessage because the flag is disabled');
-        confirm();
-        return;
-      }
       await PinnedMessages.onPinnedMessageRemove({
         targetSentTimestamp: data.message.unpinMessage.targetSentTimestamp,
         targetAuthorAci: data.message.unpinMessage.targetAuthorAci,
         unpinnedByAci: data.sourceAci,
       });
-      confirm();
-      return;
-    }
-
-    if (handleGroupCallUpdateMessage(data.message, messageDescriptor)) {
       confirm();
       return;
     }
@@ -2788,6 +3117,13 @@ export async function startApp(): Promise<void> {
       e164: data.source,
       reason: logId,
     });
+
+    if (isMe(conversation.attributes)) {
+      log.info('onProfileKey: Rejecting, targeted our own information');
+      confirm();
+      return;
+    }
+
     const idForLogging = getConversationIdForLogging(conversation.attributes);
 
     if (!data.profileKey) {
@@ -2821,7 +3157,7 @@ export async function startApp(): Promise<void> {
   }) {
     // First set profileSharing = true for the conversation we sent to
     const { id } = messageDescriptor;
-    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+    // oxlint-disable-next-line typescript/no-non-null-assertion
     const conversation = window.ConversationController.get(id)!;
 
     conversation.enableProfileSharing({
@@ -2831,7 +3167,7 @@ export async function startApp(): Promise<void> {
 
     // Then we update our own profileKey if it's different from what we have
     const ourId = window.ConversationController.getOurConversationId();
-    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+    // oxlint-disable-next-line typescript/no-non-null-assertion
     const me = window.ConversationController.get(ourId)!;
     const { profileKey } = data.message;
     strictAssert(
@@ -2839,10 +3175,27 @@ export async function startApp(): Promise<void> {
       'handleMessageSentProfileUpdate: missing profileKey'
     );
 
+    if (window.ConversationController.areWePrimaryDevice()) {
+      const ourProfileKey = me.get('profileKey');
+      if (ourProfileKey !== profileKey) {
+        log.warn(
+          'handleMessageSentProfileUpdate: Rejecting attempt to change our profileKey since we are primary device!'
+        );
+      }
+
+      return confirm();
+    }
+
     // Will do the save for us if needed
-    await me.setProfileKey(profileKey, {
+    const didChange = await me.setProfileKey(profileKey, {
       reason: 'handleMessageSentProfileUpdate',
     });
+    if (didChange) {
+      window.SignalCI?.handleEvent('setProfileKey', {
+        profileKeyBase64: profileKey,
+        reason: 'handleMessageSentProfileUpdate',
+      });
+    }
 
     return confirm();
   }
@@ -2939,7 +3292,7 @@ export async function startApp(): Promise<void> {
       sendStateByConversationId,
       sent_at: timestamp,
       serverTimestamp: data.serverTimestamp,
-      source: itemStorage.user.getNumber(),
+      source: itemStorage.user.getOptionalNumber(),
       sourceDevice: data.device,
       sourceServiceId: itemStorage.user.getAci(),
       timestamp,
@@ -2999,6 +3352,7 @@ export async function startApp(): Promise<void> {
         masterKey: message.groupV2.masterKey,
         secretParams: message.groupV2.secretParams,
         publicParams: message.groupV2.publicParams,
+        needsGroupUpdate: true,
       });
 
       return {
@@ -3029,8 +3383,6 @@ export async function startApp(): Promise<void> {
   async function onSentMessage(event: SentEvent): Promise<void> {
     const { data, confirm } = event;
 
-    const source = itemStorage.user.getNumber();
-    strictAssert(source, 'Missing user number');
     const sourceServiceId = itemStorage.user.getAci();
     strictAssert(sourceServiceId, 'Missing user aci');
 
@@ -3063,7 +3415,7 @@ export async function startApp(): Promise<void> {
     });
 
     const { PROFILE_KEY_UPDATE } = Proto.DataMessage.Flags;
-    // eslint-disable-next-line no-bitwise
+    // oxlint-disable-next-line no-bitwise
     const isProfileUpdate = Boolean(data.message.flags & PROFILE_KEY_UPDATE);
     if (isProfileUpdate) {
       return handleMessageSentProfileUpdate({
@@ -3091,7 +3443,13 @@ export async function startApp(): Promise<void> {
         'Reaction without targetAuthorAci'
       );
 
-      if (!isValidReactionEmoji(reaction.emoji)) {
+      if (reaction.emoji == null) {
+        log.warn('Received a reaction without an emoji. Dropping it');
+        confirm();
+        return;
+      }
+
+      if (!Emoji.isEmoji(reaction.emoji)) {
         log.warn('Received an invalid reaction emoji. Dropping it');
         confirm();
         return;
@@ -3116,11 +3474,6 @@ export async function startApp(): Promise<void> {
     }
 
     if (data.message.pinMessage != null) {
-      if (!isPinnedMessagesReceiveEnabled()) {
-        log.warn('Dropping PinMessage because the flag is disabled');
-        confirm();
-        return;
-      }
       strictAssert(data.timestamp != null, 'Missing sent timestamp');
       await PinnedMessages.onPinnedMessageAdd({
         targetSentTimestamp: data.message.pinMessage.targetSentTimestamp,
@@ -3128,6 +3481,7 @@ export async function startApp(): Promise<void> {
         pinDuration: data.message.pinMessage.pinDuration,
         pinnedByAci: sourceServiceId,
         sentAtTimestamp: data.timestamp,
+        receivedAtCounter: data.receivedAtCounter,
         receivedAtTimestamp: data.receivedAtDate,
         expireTimer: data.message.expireTimer,
         expirationStartTimestamp: data.expirationStartTimestamp ?? null,
@@ -3168,6 +3522,7 @@ export async function startApp(): Promise<void> {
         targetTimestamp: validatedVote.targetTimestamp,
         optionIndexes: validatedVote.optionIndexes,
         voteCount: validatedVote.voteCount,
+        receivedAtCounter: data.receivedAtCounter,
         receivedAtDate: data.receivedAtDate,
         timestamp,
       };
@@ -3202,6 +3557,7 @@ export async function startApp(): Promise<void> {
         fromConversationId: ourConversationId,
         source: Polls.PollSource.FromSync,
         targetTimestamp: parsedTerm.data.targetTimestamp,
+        receivedAtCounter: data.receivedAtCounter,
         receivedAtDate: data.receivedAtDate,
         expireTimer,
         expirationStartTimestamp: data.expirationStartTimestamp,
@@ -3308,22 +3664,12 @@ export async function startApp(): Promise<void> {
     }
 
     if (data.message.unpinMessage != null) {
-      if (!isPinnedMessagesReceiveEnabled()) {
-        log.warn('Dropping UnpinMessage because the flag is disabled');
-        confirm();
-        return;
-      }
       await PinnedMessages.onPinnedMessageRemove({
         targetSentTimestamp: data.message.unpinMessage.targetSentTimestamp,
         targetAuthorAci: data.message.unpinMessage.targetAuthorAci,
         unpinnedByAci: sourceServiceId,
       });
       confirm();
-      return;
-    }
-
-    if (handleGroupCallUpdateMessage(data.message, messageDescriptor)) {
-      event.confirm();
       return;
     }
 
@@ -3377,49 +3723,7 @@ export async function startApp(): Promise<void> {
     return new MessageModel(partialMessage);
   }
 
-  // Returns `false` if this message isn't a group call message.
-  function handleGroupCallUpdateMessage(
-    message: ProcessedDataMessage,
-    messageDescriptor: MessageDescriptor
-  ): boolean {
-    if (message.groupCallUpdate) {
-      if (message.groupV2 && messageDescriptor.type === GROUP) {
-        const conversationId = messageDescriptor.id;
-        const callId =
-          message.groupCallUpdate?.eraId != null
-            ? getCallIdFromEra(message.groupCallUpdate.eraId)
-            : null;
-        log.info(
-          'handleGroupCallUpdateMessage',
-          message.timestamp,
-          callId,
-          conversationId
-        );
-        window.reduxActions.calling.peekNotConnectedGroupCall({
-          callMode: CallMode.Group,
-          conversationId,
-        });
-        if (callId != null) {
-          drop(
-            updateLocalGroupCallHistoryTimestamp(
-              conversationId,
-              callId,
-              message.timestamp
-            )
-          );
-        }
-        return true;
-      }
-      log.warn(
-        'Received a group call update for a conversation that is not a GV2 group. Ignoring that property and continuing.'
-      );
-    }
-    return false;
-  }
-
   async function unlinkAndDisconnect(): Promise<void> {
-    window.Whisper.events.emit('unauthorized');
-
     log.warn(
       'unlinkAndDisconnect: Client is no longer authorized; ' +
         'deleting local configuration'
@@ -3430,9 +3734,6 @@ export async function startApp(): Promise<void> {
 
       pauseProcessing('unlinkAndDisconnect');
 
-      backupReady.reject(new Error('Aborted'));
-      backupReady = explodePromise();
-
       await logout();
       await waitForAllBatchers();
     }
@@ -3441,29 +3742,21 @@ export async function startApp(): Promise<void> {
 
     void Registration.remove();
 
-    const NUMBER_ID_KEY = 'number_id';
-    const UUID_ID_KEY = 'uuid_id';
-    const PNI_KEY = 'pni';
-    const LAST_PROCESSED_INDEX_KEY = 'attachmentMigration_lastProcessedIndex';
-    const IS_MIGRATION_COMPLETE_KEY = 'attachmentMigration_isComplete';
-
-    const previousNumberId = itemStorage.get(NUMBER_ID_KEY);
-    const previousUuidId = itemStorage.get(UUID_ID_KEY);
-    const previousPni = itemStorage.get(PNI_KEY);
-    const lastProcessedIndex = itemStorage.get(LAST_PROCESSED_INDEX_KEY);
-    const isMigrationComplete = itemStorage.get(IS_MIGRATION_COMPLETE_KEY);
-
     try {
       log.info('unlinkAndDisconnect: removing configuration');
 
-      // We use username for integrity check
-      const ourConversation =
-        window.ConversationController.getOurConversation();
-      if (ourConversation) {
-        await ourConversation.updateUsername(undefined, {
-          shouldSave: true,
-          fromStorageService: false,
-        });
+      const weArePrimary = window.ConversationController.areWePrimaryDevice();
+      if (!weArePrimary) {
+        log.info('unlinkAndDisconnect: removing username');
+        // We use username for integrity check
+        const ourConversation =
+          window.ConversationController.getOurConversation();
+        if (ourConversation) {
+          await ourConversation.updateUsername(undefined, {
+            shouldSave: true,
+            fromStorageService: false,
+          });
+        }
       }
 
       // Then make sure outstanding conversation saves are flushed
@@ -3473,34 +3766,10 @@ export async function startApp(): Promise<void> {
       await DataReader.getItemById('manifestVersion');
 
       // Finally, conversations in the database, and delete all config tables
-      await signalProtocolStore.removeAllConfiguration();
-
-      // These three bits of data are important to ensure that the app loads up
-      //   the conversation list, instead of showing just the QR code screen.
-      if (previousNumberId !== undefined) {
-        await itemStorage.put(NUMBER_ID_KEY, previousNumberId);
-      }
-      if (previousUuidId !== undefined) {
-        await itemStorage.put(UUID_ID_KEY, previousUuidId);
-      }
-      if (previousPni !== undefined) {
-        await itemStorage.put(PNI_KEY, previousPni);
-      }
-
-      // These two are important to ensure we don't rip through every message
-      //   in the database attempting to upgrade it after starting up again.
-      await itemStorage.put(
-        IS_MIGRATION_COMPLETE_KEY,
-        isMigrationComplete || false
-      );
-      if (lastProcessedIndex !== undefined) {
-        await itemStorage.put(LAST_PROCESSED_INDEX_KEY, lastProcessedIndex);
-      } else {
-        await itemStorage.remove(LAST_PROCESSED_INDEX_KEY);
-      }
+      await signalProtocolStore.removeAllConfiguration(weArePrimary);
 
       // Re-hydrate items from memory; removeAllConfiguration above changed database
-      await itemStorage.fetch();
+      await itemStorage.fetch({ DataReader, DataWriter });
 
       log.info('unlinkAndDisconnect: Successfully cleared local configuration');
     } catch (eraseError) {
@@ -3510,8 +3779,6 @@ export async function startApp(): Promise<void> {
         Errors.toLogFormat(eraseError)
       );
     } finally {
-      await Registration.markEverDone();
-
       if (window.SignalCI) {
         window.SignalCI.handleEvent('unlinkCleanupComplete', null);
       }
@@ -3562,7 +3829,7 @@ export async function startApp(): Promise<void> {
       case FETCH_LATEST_ENUM.LOCAL_PROFILE: {
         log.info('onFetchLatestSync: fetching latest local profile');
         const ourAci = itemStorage.user.getAci() ?? null;
-        const ourE164 = itemStorage.user.getNumber() ?? null;
+        const ourE164 = itemStorage.user.getOptionalNumber() ?? null;
         await getProfile({
           serviceId: ourAci,
           e164: ourE164,
@@ -3578,6 +3845,7 @@ export async function startApp(): Promise<void> {
         log.info('onFetchLatestSync: fetching latest subscription status');
         areWeASubscriberService.update(itemStorage, {
           isOnline,
+          onOnline: onWebAPIOnline,
           getHasSubscription,
         });
         break;
@@ -3590,6 +3858,13 @@ export async function startApp(): Promise<void> {
 
   async function onKeysSync(ev: KeysEvent) {
     const { accountEntropyPool, masterKey, mediaRootBackupKey } = ev;
+
+    if (window.ConversationController.areWePrimaryDevice()) {
+      log.info(
+        'onKeysSync: Not processing incoming keys; we are primary device'
+      );
+      return;
+    }
 
     const prevMasterKeyBase64 = itemStorage.get('masterKey');
     const prevMasterKey = prevMasterKeyBase64
@@ -3643,33 +3918,8 @@ export async function startApp(): Promise<void> {
       await itemStorage.put('backupMediaRootKey', mediaRootBackupKey);
     }
 
-    if (derivedMasterKey != null) {
-      const storageServiceKey = deriveStorageServiceKey(derivedMasterKey);
-      const storageServiceKeyBase64 = Bytes.toBase64(storageServiceKey);
-      if (itemStorage.get('storageKey') === storageServiceKeyBase64) {
-        log.info(
-          "onKeysSync: storage service key didn't change, " +
-            'fetching manifest anyway'
-        );
-      } else {
-        log.info(
-          'onKeysSync: updated storage service key, erasing state and fetching'
-        );
-        try {
-          await itemStorage.put('storageKey', storageServiceKeyBase64);
-          await StorageService.eraseAllStorageServiceState({
-            keepUnknownFields: true,
-          });
-        } catch (error) {
-          log.info(
-            'onKeysSync: Failed to erase storage service data, starting sync job anyway',
-            Errors.toLogFormat(error)
-          );
-        }
-      }
+    await StorageService.syncAfterNewKey('onKeysSync');
 
-      await StorageService.runStorageServiceSyncJob({ reason: 'onKeysSync' });
-    }
     ev.confirm();
   }
 
@@ -3737,6 +3987,14 @@ export async function startApp(): Promise<void> {
   }>): Promise<void> {
     const { receipts, envelopeId, envelopeTimestamp, confirm } = event;
     const logId = `onReadOrViewReceipt(type=${type}, envelope=${envelopeTimestamp}, envelopeId=${envelopeId})`;
+
+    if (MessageReceipts.shouldDropAllReceiptsOfType(type)) {
+      log.info(
+        `${logId}: Dropping ${receipts.length} receipts, setting is off`
+      );
+      confirm();
+      return;
+    }
 
     const syncTasks = receipts
       .map((receipt): SyncTaskType | undefined => {
@@ -4061,12 +4319,23 @@ export async function startApp(): Promise<void> {
 
     log.info(`${logId}: Done`);
   }
+  async function onAttachmentBackfillRequestSync(
+    ev: AttachmentBackfillRequestSyncEvent
+  ) {
+    const { confirm } = ev;
+    await handleAttachmentBackfillRequest(ev);
+    confirm();
+  }
   async function onAttachmentBackfillResponseSync(
     ev: AttachmentBackfillResponseSyncEvent
   ) {
     const { confirm } = ev;
     await AttachmentDownloadManager.handleBackfillResponse(ev);
     confirm();
+  }
+  async function onUsernameChangeSync(ev: UsernameChangeSyncEvent) {
+    await keyTransparency.onKnownIdentifierChange('username');
+    ev.confirm();
   }
 }
 

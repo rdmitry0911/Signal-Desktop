@@ -1,30 +1,32 @@
 // Copyright 2022 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import React, { memo, useCallback } from 'react';
+import { memo, useCallback } from 'react';
 import { useSelector, useStore } from 'react-redux';
 import lodash from 'lodash';
-import type { StateType } from '../reducer.preload.js';
-import { ContactSpoofingReviewDialog } from '../../components/conversation/ContactSpoofingReviewDialog.dom.js';
-import { useConversationsActions } from '../ducks/conversations.preload.js';
+import type { StateType } from '../reducer.preload.ts';
+import { ContactSpoofingReviewDialog } from '../../components/conversation/ContactSpoofingReviewDialog.dom.tsx';
+import { useConversationsActions } from '../ducks/conversations.preload.ts';
 import {
   getConversationSelector,
   getConversationByServiceIdSelector,
   getSafeConversationWithSameTitle,
-} from '../selectors/conversations.dom.js';
-import { getSharedGroupNames } from '../../util/sharedGroupNames.dom.js';
-import { getOwn } from '../../util/getOwn.std.js';
-import { assertDev } from '../../util/assert.std.js';
-import { ContactSpoofingType } from '../../util/contactSpoofing.std.js';
-import { getGroupMemberships } from '../../util/getGroupMemberships.dom.js';
-import { isSignalConnection } from '../../util/getSignalConnections.preload.js';
+} from '../selectors/conversations.dom.ts';
+import { getSharedGroupNames } from '../../util/sharedGroupNames.dom.ts';
+import { getOwn } from '../../util/getOwn.std.ts';
+import { assertDev } from '../../util/assert.std.ts';
+import { ContactSpoofingType } from '../../util/contactSpoofing.std.ts';
+import { getGroupMemberships } from '../../util/getGroupMemberships.std.ts';
+import { isSignalConnection } from '../../util/getSignalConnections.dom.ts';
 import {
   getCollisionsFromMemberships,
   invertIdsByTitle,
-} from '../../util/groupMemberNameCollisions.std.js';
-import { useGlobalModalActions } from '../ducks/globalModals.preload.js';
-import { getPreferredBadgeSelector } from '../selectors/badges.preload.js';
-import { getIntl, getTheme } from '../selectors/user.std.js';
+} from '../../util/groupMemberNameCollisions.std.ts';
+import { useGlobalModalActions } from '../ducks/globalModals.preload.ts';
+import { getPreferredBadgeSelector } from '../selectors/badges.std.ts';
+import { getIntl, getTheme, getVersion } from '../selectors/user.std.ts';
+import { getItems } from '../selectors/items.dom.ts';
+import { isFeaturedEnabledSelector } from '../../util/isFeatureEnabled.dom.ts';
 
 const { mapValues } = lodash;
 
@@ -52,6 +54,16 @@ export const SmartContactSpoofingReviewDialog = memo(
     const getPreferredBadge = useSelector(getPreferredBadgeSelector);
     const i18n = useSelector(getIntl);
     const theme = useSelector(getTheme);
+
+    const version = useSelector(getVersion);
+    const items = useSelector(getItems);
+    const isGroupSuperRemoveEnabled = isFeaturedEnabledSelector({
+      betaKey: 'desktop.groupSuperRemove.send.beta',
+      currentVersion: version,
+      remoteConfig: items.remoteConfig,
+      prodKey: 'desktop.groupSuperRemove.send.prod',
+    });
+
     const getConversationByServiceId = useSelector(
       getConversationByServiceIdSelector
     );
@@ -85,6 +97,7 @@ export const SmartContactSpoofingReviewDialog = memo(
       deleteConversation,
       getPreferredBadge,
       i18n,
+      isGroupSuperRemoveEnabled,
       removeMember,
       showContactModal,
       toggleSignalConnectionsModal,

@@ -7,7 +7,7 @@
 import { BlockList, isIP, isIPv4 } from 'node:net';
 import { networkInterfaces } from 'node:os';
 
-import { PluginNetworkScope } from '../ts/types/PluginSurface.std.js';
+import { PluginNetworkScope } from '../ts/types/PluginSurface.std.ts';
 
 export type NetworkAddress = Readonly<{ host: string; port: number }>;
 

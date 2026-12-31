@@ -1,22 +1,25 @@
 // Copyright 2021 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { ReactNode } from 'react';
-import React, { useState } from 'react';
+import type { ReactNode, JSX } from 'react';
+import { useState } from 'react';
 
-import { Avatar, AvatarBlur, AvatarSize } from '../../Avatar.dom.js';
-import { AvatarLightbox } from '../../AvatarLightbox.dom.js';
-import type { ConversationType } from '../../../state/ducks/conversations.preload.js';
-import { GroupDescription } from '../GroupDescription.dom.js';
-import { About } from '../About.dom.js';
-import type { LocalizerType, ThemeType } from '../../../types/Util.std.js';
-import { assertDev } from '../../../util/assert.std.js';
-import { BadgeDialog } from '../../BadgeDialog.dom.js';
-import type { BadgeType } from '../../../badges/types.std.js';
-import { UserText } from '../../UserText.dom.js';
-import { isInSystemContacts } from '../../../util/isInSystemContacts.std.js';
-import { InContactsIcon } from '../../InContactsIcon.dom.js';
-import type { ContactModalStateType } from '../../../types/globalModals.std.js';
+import { Avatar, AvatarBlur, AvatarSize } from '../../Avatar.dom.tsx';
+import { AvatarLightbox } from '../../AvatarLightbox.dom.tsx';
+import type { ConversationType } from '../../../state/ducks/conversations.preload.ts';
+import { GroupDescription } from '../GroupDescription.dom.tsx';
+import { About } from '../About.dom.tsx';
+import type { LocalizerType, ThemeType } from '../../../types/Util.std.ts';
+import { assertDev } from '../../../util/assert.std.ts';
+import { BadgeDialog } from '../../BadgeDialog.dom.tsx';
+import type { BadgeType } from '../../../badges/types.std.ts';
+import { UserText } from '../../UserText.dom.tsx';
+import { isInSystemContacts } from '../../../util/isInSystemContacts.std.ts';
+import { AxoContactName } from '@signalapp/axo/AxoContactName';
+import type { ContactModalStateType } from '../../../types/globalModals.std.ts';
+import { tw } from '@signalapp/axo/tw';
+import { AxoSymbol } from '@signalapp/axo/AxoSymbol';
+import { OfficialChatInlineBadge } from '../OfficialChatInlineBadge.dom.tsx';
 
 export type Props = {
   areWeASubscriber: boolean;
@@ -28,6 +31,7 @@ export type Props = {
   isMe: boolean;
   isSignalConversation: boolean;
   membersCount: number | null;
+  onNavigateToDonate: () => void;
   pendingAvatarDownload: boolean;
   startAvatarDownload: () => void;
   startEditing: (isGroupTitle: boolean) => void;
@@ -50,12 +54,13 @@ export function ConversationDetailsHeader({
   isMe,
   isSignalConversation,
   membersCount,
+  onNavigateToDonate,
   pendingAvatarDownload,
   startAvatarDownload,
   startEditing,
   toggleAboutContactModal,
   theme,
-}: Props): React.JSX.Element {
+}: Props): JSX.Element {
   const [activeModal, setActiveModal] = useState<
     undefined | ConversationDetailsHeaderActiveModal
   >();
@@ -75,17 +80,21 @@ export function ConversationDetailsHeader({
       hasNestedButton = true;
     } else if (canEdit) {
       subtitle = i18n('icu:ConversationDetailsHeader--add-group-description');
+    } else if (conversation.deleteData) {
+      subtitle = null;
     } else {
       subtitle = i18n('icu:ConversationDetailsHeader--members', {
         number: membersCount ?? 0,
       });
     }
   } else if (!isMe) {
-    subtitle = (
-      <div className="ConversationDetailsHeader__subtitle__about">
-        <About text={conversation.about} />
-      </div>
-    );
+    if (conversation.about) {
+      subtitle = (
+        <div className="ConversationDetailsHeader__subtitle__about">
+          <About text={conversation.about} />
+        </div>
+      );
+    }
     preferredBadge = badges?.[0];
   }
 
@@ -152,6 +161,10 @@ export function ConversationDetailsHeader({
           onClose={() => {
             setActiveModal(undefined);
           }}
+          onDonate={() => {
+            setActiveModal(undefined);
+            onNavigateToDonate();
+          }}
           title={conversation.title}
         />
       );
@@ -209,20 +222,22 @@ export function ConversationDetailsHeader({
     );
   }
 
-  let title: React.JSX.Element;
+  let title: JSX.Element;
 
   if (isMe) {
     title = (
       <div className="ConversationDetailsHeader__title">
         {i18n('icu:noteToSelf')}
-        <span className="ContactModal__official-badge__large" />
+        &nbsp;
+        <OfficialChatInlineBadge />
       </div>
     );
   } else if (isSignalConversation) {
     title = (
       <div className="ConversationDetailsHeader__title">
         <UserText text={conversation.title} />
-        <span className="ContactModal__official-badge__large" />
+        &nbsp;
+        <OfficialChatInlineBadge />
       </div>
     );
   } else if (isGroup) {
@@ -245,13 +260,10 @@ export function ConversationDetailsHeader({
         <div className="ConversationDetailsHeader__title">
           <UserText text={conversation.title} />
           {isInSystemContacts(conversation) && (
-            <span>
-              {' '}
-              <InContactsIcon
-                className="ConversationDetailsHeader__title-contact-icon"
-                i18n={i18n}
-              />
-            </span>
+            <>
+              &nbsp;
+              <AxoContactName.SystemContactEmblemStatic />
+            </>
           )}
           <span className="ConversationDetailsHeader__about-icon" />
         </div>
@@ -267,7 +279,36 @@ export function ConversationDetailsHeader({
       {modal}
       {avatar}
       {title}
-      <div className="ConversationDetailsHeader__subtitle">{subtitle}</div>
+      {conversation.terminated && (
+        <div
+          className={tw(
+            'mb-3 px-2 py-1.25',
+            'curved-xl bg-primary text-primary',
+            'text-start type-body-small'
+          )}
+        >
+          <AxoSymbol.InlineGlyph symbol="group-x" label={null} />
+          <span className={tw('ms-1')}>
+            {i18n('icu:ConversationDetails__GroupTerminatedBanner')}
+          </span>
+        </div>
+      )}
+      {!conversation.terminated && conversation.left && (
+        <div
+          className={tw(
+            'mb-3 px-2 py-1.25',
+            'curved-xl bg-primary text-primary',
+            'text-start type-body-small'
+          )}
+        >
+          <span className={tw('ms-1')}>
+            {i18n('icu:ConversationDetails__NoLongerMemberBanner')}
+          </span>
+        </div>
+      )}
+      {subtitle ? (
+        <div className="ConversationDetailsHeader__subtitle">{subtitle}</div>
+      ) : null}
     </div>
   );
 }

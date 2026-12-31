@@ -27,8 +27,8 @@ import { app } from 'electron';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { createLogger } from '../ts/logging/log.std.js';
-import { getBaseUserDataPath } from '../ts/util/rinqProfileSelection.node.js';
+import { createLogger } from '../ts/logging/log.std.ts';
+import { getBaseUserDataPath } from '../ts/util/rinqProfileSelection.node.ts';
 
 const log = createLogger('GrantStore');
 
@@ -49,20 +49,20 @@ export type ValidationResult =
   | { ok: true; claim: GrantClaim }
   | { ok: false; reason: string };
 
-function b64url(buf: Buffer | string): string {
+function b64url(buf: Buffer<ArrayBuffer> | string): string {
   return Buffer.from(buf).toString('base64url');
 }
 
-function b64urlDecode(s: string): Buffer {
+function b64urlDecode(s: string): Buffer<ArrayBuffer> {
   return Buffer.from(s, 'base64url');
 }
 
 export class GrantStore {
-  #key: Buffer;
+  readonly #key: Buffer<ArrayBuffer>;
   // Sliding-window rate-limit state per (pluginId, capability).
-  #rate = new Map<string, Array<number>>();
+  readonly #rate = new Map<string, Array<number>>();
 
-  constructor(key?: Buffer) {
+  constructor(key?: Buffer<ArrayBuffer>) {
     if (key) {
       this.#key = key;
     } else {
@@ -103,10 +103,10 @@ export class GrantStore {
     if (typeof token !== 'string' || !token.includes('.')) {
       return { ok: false, reason: 'malformed token' };
     }
-    const [claimPart, macPart] = token.split('.', 2);
+    const [claimPart = '', macPart = ''] = token.split('.', 2);
     let claimJson: string;
-    let macBuf: Buffer;
-    let expected: Buffer;
+    let macBuf: Buffer<ArrayBuffer>;
+    let expected: Buffer<ArrayBuffer>;
     try {
       claimJson = b64urlDecode(claimPart).toString('utf8');
       macBuf = b64urlDecode(macPart);
@@ -162,7 +162,7 @@ export class GrantStore {
     return true;
   }
 
-  #loadOrCreateKey(): Buffer {
+  #loadOrCreateKey(): Buffer<ArrayBuffer> {
     const dir = join(
       getBaseUserDataPath() ?? app.getPath('userData'),
       'plugins'

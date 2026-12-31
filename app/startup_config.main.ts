@@ -3,8 +3,8 @@
 
 import { app } from 'electron';
 
-import { createLogger } from '../ts/logging/log.std.js';
-import * as GlobalErrors from './global_errors.main.js';
+import { createLogger } from '../ts/logging/log.std.ts';
+import * as GlobalErrors from './global_errors.main.ts';
 
 const log = createLogger('startup_config');
 

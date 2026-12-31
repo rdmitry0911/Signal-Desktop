@@ -1,33 +1,34 @@
 // Copyright 2025 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
-import React, { useMemo } from 'react';
+import { type JSX, type Ref } from 'react';
 import { VisuallyHidden } from 'react-aria';
-import { Button } from 'react-aria-components';
-import type { LocalizerType } from '../../types/I18N.std.js';
-import {
-  type EmojiVariantKey,
-  getEmojiVariantByKey,
-} from './data/emojis.std.js';
-import { FunStaticEmoji } from './FunEmoji.dom.js';
-import { useFunEmojiLocalizer } from './useFunEmojiLocalizer.dom.js';
+import type { LocalizerType } from '../../types/I18N.std.ts';
+import { FunStaticEmoji } from './FunEmoji.dom.tsx';
+import { Emoji } from '@signalapp/emoji';
+import { AxoIconButton } from '@signalapp/axo/AxoIconButton';
+import { forwardExtraPropsForRadix } from '@signalapp/axo/props';
 
 /**
  * Fun Picker Button
  */
 
 export type FunPickerButtonProps = Readonly<{
+  ref?: Ref<HTMLButtonElement>;
   i18n: LocalizerType;
 }>;
 
-export function FunPickerButton(
-  props: FunPickerButtonProps
-): React.JSX.Element {
-  const { i18n } = props;
+export function FunPickerButton(props: FunPickerButtonProps): JSX.Element {
+  const { ref, i18n, ...rest } = props;
   return (
-    <Button className="FunButton">
-      <span className="FunButton__Icon FunButton__Icon--FunPicker" />
-      <VisuallyHidden>{i18n('icu:FunButton__Label--FunPicker')}</VisuallyHidden>
-    </Button>
+    <AxoIconButton.Root
+      ref={ref}
+      symbol="face-smiling"
+      variant="implied-secondary"
+      label={i18n('icu:FunButton__Label--FunPicker')}
+      size="md"
+      tooltip={false}
+      {...forwardExtraPropsForRadix(rest)}
+    />
   );
 }
 
@@ -36,34 +37,29 @@ export function FunPickerButton(
  */
 
 export type FunEmojiPickerButtonProps = Readonly<{
-  selectedEmoji?: EmojiVariantKey | null;
+  ref?: Ref<HTMLButtonElement>;
+  selectedEmoji?: Emoji.Variant | null;
   i18n: LocalizerType;
 }>;
 
 export function FunEmojiPickerButton(
   props: FunEmojiPickerButtonProps
-): React.JSX.Element {
-  const { i18n } = props;
-  const emojiLocalizer = useFunEmojiLocalizer();
-
-  const emojiVarant = useMemo(() => {
-    if (props.selectedEmoji == null) {
-      return null;
-    }
-
-    const variantKey = props.selectedEmoji;
-    const variant = getEmojiVariantByKey(variantKey);
-    return variant;
-  }, [props.selectedEmoji]);
+): JSX.Element {
+  const { ref, selectedEmoji, i18n, ...rest } = props;
 
   return (
-    <Button className="FunButton">
-      {emojiVarant ? (
+    <button
+      ref={ref}
+      type="button"
+      className="FunButton"
+      {...forwardExtraPropsForRadix(rest)}
+    >
+      {selectedEmoji != null ? (
         <FunStaticEmoji
           role="img"
           size={20}
-          aria-label={emojiLocalizer.getLocaleShortName(emojiVarant.key)}
-          emoji={emojiVarant}
+          aria-label={Emoji.getDisplayLabel(selectedEmoji)}
+          emoji={selectedEmoji}
         />
       ) : (
         <span className="FunButton__Icon FunButton__Icon--EmojiPicker" />
@@ -71,7 +67,7 @@ export function FunEmojiPickerButton(
       <VisuallyHidden>
         {i18n('icu:FunButton__Label--EmojiPicker')}
       </VisuallyHidden>
-    </Button>
+    </button>
   );
 }
 
@@ -80,19 +76,25 @@ export function FunEmojiPickerButton(
  */
 
 export type FunStickerPickerButtonProps = Readonly<{
+  ref?: Ref<HTMLButtonElement>;
   i18n: LocalizerType;
 }>;
 
 export function FunStickerPickerButton(
   props: FunStickerPickerButtonProps
-): React.JSX.Element {
-  const { i18n } = props;
+): JSX.Element {
+  const { ref, i18n, ...rest } = props;
   return (
-    <Button className="FunButton">
+    <button
+      ref={ref}
+      type="button"
+      className="FunButton"
+      {...forwardExtraPropsForRadix(rest)}
+    >
       <span className="FunButton__Icon FunButton__Icon--StickerPicker" />
       <VisuallyHidden>
         {i18n('icu:FunButton__Label--StickerPicker')}
       </VisuallyHidden>
-    </Button>
+    </button>
   );
 }

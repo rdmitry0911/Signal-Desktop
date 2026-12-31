@@ -5,17 +5,14 @@ import { assert } from 'chai';
 import { ServiceIdKind, Proto, StorageState } from '@signalapp/mock-server';
 import type { PrimaryDevice } from '@signalapp/mock-server';
 import createDebug from 'debug';
+import { expect } from 'playwright/test';
 
-import * as durations from '../../util/durations/index.std.js';
-import { uuidToBytes } from '../../util/uuidToBytes.std.js';
-import { MY_STORY_ID } from '../../types/Stories.std.js';
-import { Bootstrap } from '../bootstrap.node.js';
-import type { App } from '../bootstrap.node.js';
-import {
-  expectSystemMessages,
-  typeIntoInput,
-  waitForEnabledComposer,
-} from '../helpers.node.js';
+import * as durations from '../../util/durations/index.std.ts';
+import { uuidToBytes } from '../../util/uuidToBytes.std.ts';
+import { MY_STORY_ID } from '../../types/Stories.std.ts';
+import { Bootstrap } from '../bootstrap.node.ts';
+import type { App } from '../bootstrap.node.ts';
+import { expectSystemMessages, sendComposerMessage } from '../helpers.node.ts';
 
 export const debug = createDebug('mock:test:merge');
 
@@ -28,7 +25,7 @@ describe('pnp/phone discovery', function (this: Mocha.Suite) {
   let bootstrap: Bootstrap;
   let app: App;
   let pniContact: PrimaryDevice;
-  let pniIdentityKey: Uint8Array;
+  let pniIdentityKey: Uint8Array<ArrayBuffer>;
 
   beforeEach(async () => {
     bootstrap = new Bootstrap({ contactCount: 0 });
@@ -100,10 +97,14 @@ describe('pnp/phone discovery', function (this: Mocha.Suite) {
 
     debug('Send message to PNI and establish a session');
     {
-      const compositionInput = await waitForEnabledComposer(window);
+      await sendComposerMessage(window, 'Hello PNI');
+    }
 
-      await typeIntoInput(compositionInput, 'Hello PNI', '');
-      await compositionInput.press('Enter');
+    debug('Wait for the message to be sent so that the PNI session exists');
+    {
+      const { source, body } = await pniContact.waitForMessage();
+      assert.strictEqual(source, bootstrap.desktop, 'message source');
+      assert.strictEqual(body, 'Hello PNI', 'message body');
     }
 
     debug(
@@ -127,17 +128,10 @@ describe('pnp/phone discovery', function (this: Mocha.Suite) {
       });
     }
 
-    await window.locator('.module-conversation-hero').waitFor();
+    await window.getByTestId('conversation-hero').waitFor();
 
     debug('Open ACI conversation');
     await leftPane.locator(`[data-testid="${pniContact.device.aci}"]`).click();
-
-    debug('Wait for PNI conversation to go away');
-    await window
-      .locator(`.module-conversation-hero >> ${pniContact.profileName}`)
-      .waitFor({
-        state: 'hidden',
-      });
 
     debug('Verify final state');
     {
@@ -145,7 +139,7 @@ describe('pnp/phone discovery', function (this: Mocha.Suite) {
       await window.locator('.module-message__text >> "Hello PNI"').waitFor();
 
       const messages = window.locator('.module-message__text');
-      assert.strictEqual(await messages.count(), 1, 'message count');
+      await expect(messages).toHaveCount(1);
 
       await expectSystemMessages(window, [/.* belongs to ACI Contact/]);
     }

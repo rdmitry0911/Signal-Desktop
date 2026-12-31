@@ -4,25 +4,29 @@
 import { assert } from 'chai';
 import * as sinon from 'sinon';
 
-import { actions, reducer } from '../../../state/ducks/installer.preload.js';
+import { actions, reducer } from '../../../state/ducks/installer.preload.ts';
 import type {
   InstallerActionType,
   InstallerStateType,
-} from '../../../state/ducks/installer.preload.js';
+} from '../../../state/ducks/installer.preload.ts';
 import {
   EventKind,
   Provisioner,
-} from '../../../textsecure/Provisioner.preload.js';
-import type { EventType } from '../../../textsecure/Provisioner.preload.js';
-import { accountManager } from '../../../textsecure/AccountManager.preload.js';
-import { backupsService } from '../../../services/backups/index.preload.js';
+} from '../../../textsecure/Provisioner.preload.ts';
+import type { EventType } from '../../../textsecure/Provisioner.preload.ts';
+import { accountManager } from '../../../textsecure/AccountManager.preload.ts';
+import { backupsService } from '../../../services/backups/index.preload.ts';
 import {
   InstallScreenBackupStep,
   InstallScreenError,
   InstallScreenStep,
-} from '../../../types/InstallScreen.std.js';
-import { HTTPError } from '../../../types/HTTPError.std.js';
-import { LoadingState } from '../../../util/loadable.std.js';
+} from '../../../types/InstallScreen.std.ts';
+import { HTTPError } from '../../../types/HTTPError.std.ts';
+import { explodePromise } from '../../../util/explodePromise.std.ts';
+import { LoadingState } from '../../../util/loadable.std.ts';
+import { getEmptyState as getEmptyNavState } from '../../../state/ducks/nav.std.ts';
+
+const NAV = getEmptyNavState();
 
 describe('installer duck', () => {
   let sandbox: sinon.SinonSandbox;
@@ -33,7 +37,7 @@ describe('installer duck', () => {
 
   const dispatch = (action: unknown): unknown => {
     if (typeof action === 'function') {
-      return action(dispatch, () => ({ installer }));
+      return action(dispatch, () => ({ installer, nav: NAV }));
     }
     installer = reducer(installer, action as InstallerActionType);
     steps.push(installer.step);
@@ -58,7 +62,7 @@ describe('installer duck', () => {
     sandbox.stub(Provisioner.prototype, 'subscribe').callsFake(callback => {
       subscribed += 1;
       onEvent = callback;
-      return () => undefined;
+      return async () => undefined;
     });
   });
   afterEach(() => sandbox.restore());
@@ -80,7 +84,7 @@ describe('installer duck', () => {
 
     it(`shows an error and then a new QR code when linking fails in ${step}`, async () => {
       sandbox
-        .stub(accountManager, 'registerSecondDevice')
+        .stub(accountManager, 'registerAsLinkedDevice')
         .rejects(new HTTPError('no connection', { code: -1, headers: {} }));
       await dispatch(actions.startInstaller());
       await scan(isLinkAndSync);
@@ -107,12 +111,10 @@ describe('installer duck', () => {
 
   it('shows the import of a backup on this device, and goes back if there is none', async () => {
     sandbox.stub(backupsService, 'isLocalBackupStaged').returns(true);
-    let link: () => void = () => undefined;
-    sandbox.stub(accountManager, 'registerSecondDevice').returns(
-      new Promise<void>(resolve => {
-        link = resolve;
-      })
-    );
+    const linked = explodePromise<never>();
+    sandbox
+      .stub(accountManager, 'registerAsLinkedDevice')
+      .returns(linked.promise);
     await dispatch(actions.startInstaller());
     await scan(false);
     assert.deepEqual(installer, {
@@ -125,6 +127,6 @@ describe('installer duck', () => {
 
     await dispatch(actions.handleMissingBackup());
     assert.deepEqual(installer, { step: InstallScreenStep.LinkInProgress });
-    link();
+    linked.resolve(undefined as never);
   });
 });

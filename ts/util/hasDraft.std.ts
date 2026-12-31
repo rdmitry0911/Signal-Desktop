@@ -1,7 +1,7 @@
 // Copyright 2023 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { ConversationAttributesType } from '../model-types.d.ts';
+import type { ConversationAttributesType } from '../model-types.std.ts';
 
 export function hasDraft(
   attrs: Pick<
@@ -10,8 +10,8 @@ export function hasDraft(
   >
 ): boolean {
   return (
-    (attrs.draft != null && attrs.draft.length > 1) ||
-    (attrs.draftAttachments != null && attrs.draftAttachments.length > 1) ||
+    (attrs.draft != null && attrs.draft.length > 0) ||
+    (attrs.draftAttachments != null && attrs.draftAttachments.length > 0) ||
     attrs.quotedMessageId != null
   );
 }

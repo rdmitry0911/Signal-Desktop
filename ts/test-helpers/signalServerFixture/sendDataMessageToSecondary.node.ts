@@ -1,5 +1,6 @@
-// Copyright 2026 Rinq Contributors
+// Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
+// Copyright 2026 Rinq Contributors
 
 /**
  * MP-007 substrate slice S2 — primary→secondary data-message send
@@ -52,26 +53,28 @@
  * inaccessible after `completePendingLink` returns.
  */
 
+import type {
+  KEMPublicKey,
+  KEMSecretKey,
+  PrivateKey,
+  PublicKey,
+} from '@signalapp/libsignal-client';
 import {
   CiphertextMessageType,
   type Direction,
   IdentityChange,
   IdentityKeyPair,
   IdentityKeyStore,
-  KEMPublicKey,
-  KEMSecretKey,
   PreKeyBundle,
-  PrivateKey,
   ProtocolAddress,
-  PublicKey,
   type SessionRecord,
   SessionStore,
   processPreKeyBundle,
   signalEncrypt,
 } from '@signalapp/libsignal-client';
 
-import { SignalService as Proto } from '../../protobuf/index.std.js';
-import type { RegisteredPrimaryDevice } from './registerPrimaryDevice.node.js';
+import { SignalService as Proto } from '../../protobuf/index.std.ts';
+import type { RegisteredPrimaryDevice } from './registerPrimaryDevice.node.ts';
 
 const PADDING_BUCKET_BYTES = 160;
 
@@ -88,14 +91,14 @@ export type SecondarySignedPreKeyRecord = Readonly<{
   keyId: number;
   publicKey: PublicKey;
   privateKey: PrivateKey;
-  signature: Uint8Array;
+  signature: Uint8Array<ArrayBuffer>;
 }>;
 
 export type SecondaryKyberPreKeyRecord = Readonly<{
   keyId: number;
   publicKey: KEMPublicKey;
   privateKey: KEMSecretKey;
-  signature: Uint8Array;
+  signature: Uint8Array<ArrayBuffer>;
 }>;
 
 /**
@@ -287,7 +290,9 @@ export class PrimarySessionStore extends SessionStore {
   }
 }
 
-function padToBucket(plaintext: Uint8Array): Uint8Array {
+function padToBucket(
+  plaintext: Uint8Array<ArrayBuffer>
+): Uint8Array<ArrayBuffer> {
   // Signal pads outgoing plaintext to the next 160-byte bucket by
   // appending a `0x80` marker followed by zeros. The receiving
   // side's unpad walks back from the tail looking for `0x80`. The
@@ -334,6 +339,12 @@ function emptyDataMessage(body: string): Proto.DataMessage.Params {
     payment: null,
     storyContext: null,
     giftBadge: null,
+    pollCreate: null,
+    pollTerminate: null,
+    pollVote: null,
+    pinMessage: null,
+    unpinMessage: null,
+    adminDelete: null,
   };
 }
 
@@ -385,11 +396,18 @@ export async function sendDataMessageToSecondary(
     options.secondary.aciLastResortKyberPreKey.signature
   );
 
+  const primaryAddress = ProtocolAddress.new(options.primary.aci, 1);
   const secondaryAddress = ProtocolAddress.new(
     options.secondary.aci,
     options.secondary.deviceId
   );
-  await processPreKeyBundle(bundle, secondaryAddress, sessionStore, identityStore);
+  await processPreKeyBundle(
+    bundle,
+    secondaryAddress,
+    primaryAddress,
+    sessionStore,
+    identityStore
+  );
 
   // 3. Encode `Proto.Content` with a single `dataMessage`, then
   //    pad and encrypt.
@@ -402,6 +420,7 @@ export async function sendDataMessageToSecondary(
   const ciphertextMessage = await signalEncrypt(
     paddedContent,
     secondaryAddress,
+    primaryAddress,
     sessionStore,
     identityStore
   );

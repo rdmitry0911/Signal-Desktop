@@ -3,11 +3,11 @@
 
 import type { Net } from '@signalapp/libsignal-client';
 
-import { isStagingServer } from '../util/isStagingServer.dom.js';
-import { resolveLibsignalNet } from '../util/resolveLibsignalNet.node.js';
-import { drop } from '../util/drop.std.js';
-import { toLogFormat } from '../types/errors.std.js';
-import { createLogger } from '../logging/log.std.js';
+import { isStagingServer } from '../util/isStagingServer.dom.ts';
+import { resolveLibsignalNet } from '../util/resolveLibsignalNet.node.ts';
+import { drop } from '../util/drop.std.ts';
+import { toLogFormat } from '../types/errors.std.ts';
+import { createLogger } from '../logging/log.std.ts';
 
 const log = createLogger('preconnect');
 

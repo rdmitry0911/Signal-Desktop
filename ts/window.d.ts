@@ -3,28 +3,38 @@
 
 // Captures the globals put in place by preload.js, background.js and others
 
-import type EventEmitter from 'node:events';
 import type { Store } from 'redux';
-import type { SystemPreferences } from 'electron';
+import type {
+  SystemPreferences,
+  DesktopCapturerSource,
+  ResolvedHost,
+} from 'electron';
 import type { assert } from 'chai';
 import type { MochaOptions } from 'mocha';
-import type { BackupAccount } from './types/IsolatedBackup.std.js';
+import type { BackupAccount } from './types/IsolatedBackup.std.ts';
+import type { TestElectronArgs } from './types/TestElectronArgs.std.ts';
 
-import type { IPCRequest as IPCChallengeRequest } from './challenge.dom.js';
-import type { OSType } from './util/os/shared.std.js';
-import type { SystemThemeType, ThemeType } from './types/Util.std.js';
-import type { ConversationController } from './ConversationController.preload.js';
-import type { ReduxActions } from './state/types.std.js';
-import type { ScreenShareStatus } from './types/Calling.std.js';
-import type { MessageCache } from './services/MessageCache.preload.js';
-import type { StateType } from './state/reducer.preload.js';
-import type { CIType } from './CI.preload.js';
-import type { IPCEventsType } from './util/createIPCEvents.preload.js';
-import type { SignalContextType } from './windows/context.preload.js';
-import type { PropsPreloadType as PreferencesPropsType } from './components/Preferences.dom.js';
-import type { WindowsNotificationData } from './services/notifications.preload.js';
-import type { QueryStatsOptions } from './sql/main.main.js';
-import type { SocketStatuses } from './textsecure/SocketManager.preload.js';
+import type {
+  IPCRequest as IPCChallengeRequest,
+  IPCResponse as IPCChallengeResponse,
+} from './challenge.dom.ts';
+import type { OSType } from './util/os/shared.std.ts';
+import type { SystemThemeType, ThemeType } from './types/Util.std.ts';
+import type { ConversationController } from './ConversationController.preload.ts';
+import type { ReduxActions } from './state/types.std.ts';
+import type { ScreenShareStatus } from './types/Calling.std.ts';
+import type { DialogType } from './types/Dialogs.std.ts';
+import type { UpdateDialogOptionsType } from './state/ducks/updates.dom.ts';
+import type { MessageCache } from './services/MessageCache.preload.ts';
+import type { StateType } from './state/reducer.preload.ts';
+import type { CIType } from './CI.preload.ts';
+import type { IPCEventsType } from './util/createIPCEvents.preload.ts';
+import type { promptOSAuth } from './util/promptOSAuth.sandbox.ts';
+import type { SignalContextType } from './windows/context.sandbox.ts';
+import type { PropsPreloadType as PreferencesPropsType } from './components/Preferences.dom.tsx';
+import type { WindowsNotificationData } from './services/notifications.dom.ts';
+import type { QueryStatsOptions } from './sql/main.main.ts';
+import type { SocketStatuses } from './textsecure/SocketManager.preload.ts';
 import type {
   PluginCallEvent,
   PluginCallInfo,
@@ -40,17 +50,56 @@ import type {
   PluginSurface,
   PluginSurfaceRequest,
   ReportProgress,
-} from './types/PluginSurface.std.js';
+} from './types/PluginSurface.std.ts';
+import type { SignalClipboardType } from './windows/clipboard.sandbox.ts';
+import type { PDFWindowPropsType } from './windows/pdf/types.std.ts';
+import type * as sqlChannels from './sql/channels.sandbox.ts';
+import type { Unsubscribe } from './services/expiring/createExpiringEntityCleanupService.std.ts';
+import type { MenuOptionsType } from './types/menu.std.ts';
 
 export type IPCType = {
   addSetupMenuItems: () => void;
   clearAllWindowsNotifications: () => Promise<void>;
   closeAbout: () => void;
+  updater: {
+    startUpdate: () => Promise<void>;
+    forceCheck: () => Promise<void>;
+    onShowUpdateDialog: (
+      fn: (dialogType: DialogType, options: UpdateDialogOptionsType) => void
+    ) => void;
+  };
   crashReports: {
     getCount: () => Promise<number>;
     writeToLog: () => Promise<void>;
     erase: () => Promise<void>;
   };
+  sqlChannels: typeof sqlChannels;
+  CI:
+    | {
+        getArgs: () => TestElectronArgs;
+        testEvent: (event: unknown) => Promise<void>;
+        debug: (info: unknown) => Promise<void>;
+        onEvent: (handler: (event: string, data: unknown) => void) => void;
+      }
+    | undefined;
+  resolveHost: (
+    hostname: string,
+    queryType?: 'A' | 'AAAA'
+  ) => Promise<Pick<ResolvedHost, 'endpoints'>>;
+  donations: {
+    onValidationComplete: (handler: (token: string) => Promise<void>) => void;
+    onPaypalApproved: (
+      handler: (data: {
+        payerId: string | undefined;
+        paymentToken: string | undefined;
+        returnToken: string;
+      }) => Promise<void>
+    ) => void;
+    onPaypalCanceled: (handler: (returnToken: string) => Promise<void>) => void;
+  };
+  promptOSAuth: typeof promptOSAuth;
+  openFileInFolder: (target: string) => void;
+  deleteAllLogs: () => Promise<void>;
   drawAttention: () => void;
   getAutoLaunch: () => Promise<boolean | undefined>;
   getMediaAccessStatus: (
@@ -93,12 +142,26 @@ export type IPCType = {
   removeSetupMenuItems: () => unknown;
   setAutoHideMenuBar: (value: boolean) => void;
   setAutoLaunch: (value: boolean) => Promise<void>;
-  setBadge: (badge: number | 'marked-unread') => void;
+  setBadgeCount: (badgeCount: number) => void;
   setMediaPermissions: (value: boolean) => Promise<void>;
   setMediaCameraPermissions: (value: boolean) => Promise<void>;
   setMenuBarVisibility: (value: boolean) => void;
   showDebugLog: (options?: { mode?: 'submit' | 'close' }) => void;
   showCallDiagnostic: () => void;
+  showSaveDialog: (defaultPath: string) => Promise<{
+    canceled: boolean;
+    filePath?: string;
+  }>;
+  saveHeapSnapshot: () => Promise<void>;
+  showOpenFolderDialog: (options?: {
+    useMainWindow?: boolean;
+    title?: string;
+    buttonLabel?: string;
+  }) => Promise<{
+    canceled: boolean;
+    dirPath?: string;
+  }>;
+  shareDebugLog: () => Promise<string>;
   closeCallDiagnostic: () => void;
   closeDebugLog: () => void;
   updateCallDiagnosticData: (data: string) => void;
@@ -114,6 +177,51 @@ export type IPCType = {
   stopTrackingQueryStats: (options?: QueryStatsOptions) => void;
   titleBarDoubleClick: () => void;
   updateTrayIcon: (count: number) => void;
+  onStopScreenShare: (fn: () => void) => void;
+  onSetupAsNewDevice: (listener: () => void) => Unsubscribe;
+  onSetupAsStandalone: (listener: () => void) => Unsubscribe;
+  onStageLocalBackupForImport: (listener: () => void) => Unsubscribe;
+  onSetMenuOptions: (
+    listener: (options: MenuOptionsType) => void
+  ) => Unsubscribe;
+  onPowerMonitorSuspend: (listener: () => void) => Unsubscribe;
+  onPowerMonitorResume: (listener: () => void) => Unsubscribe;
+  onPowerMonitorLockScreen: (listener: () => void) => Unsubscribe;
+  onOpenSettingsTab: (listener: () => void) => Unsubscribe;
+  onChallengeResponse: (
+    listener: (response: IPCChallengeResponse) => void
+  ) => Unsubscribe;
+  screenShareStatusChange: (status: ScreenShareStatus) => void;
+  showScreenShare: (source: string | undefined) => void;
+  setIsCallActive: (isCallActive: boolean) => void;
+  getOptionalResourceData: (name: string) => Promise<Uint8Array<ArrayBuffer>>;
+  getFreeDiskSpace: () => Promise<number>;
+  preferencesChanged: () => void;
+  bounceAppIconStart: (isCritical?: boolean) => void;
+  bounceAppIconStop: () => void;
+  convertHeicImage: (
+    uuid: string,
+    data: Uint8Array<ArrayBuffer>
+  ) => Promise<Uint8Array<ArrayBuffer>>;
+  selectCaptureSources: (
+    selector: (
+      sources: ReadonlyArray<DesktopCapturerSource>
+    ) => Promise<DesktopCapturerSource | undefined>
+  ) => void;
+  copyAttachment: (
+    options: {
+      path: string;
+    } & (
+      | {
+          from: 'attachment';
+          to: 'temporary';
+        }
+      | {
+          from: 'draft';
+          to: 'attachment';
+        }
+    )
+  ) => Promise<string>;
 };
 
 export type FeatureFlagType = {
@@ -148,6 +256,7 @@ type PermissionsWindowPropsType = {
   forCalling: boolean;
   onAccept: () => void;
   onClose: () => void;
+  onHeightChange: (height: number) => void;
 };
 
 type ScreenShareWindowPropsType = {
@@ -165,6 +274,7 @@ type SettingsWindowPropsType = {
 
 export type SignalCoreType = {
   AboutWindowProps?: AboutWindowPropsType;
+  PDFWindowProps?: PDFWindowPropsType;
   CallDiagnosticWindowProps?: CallDiagnosticWindowPropsType;
   DebugLogWindowProps?: DebugLogWindowPropsType;
   PermissionsWindowProps?: PermissionsWindowPropsType;
@@ -186,15 +296,12 @@ export type SignalCoreType = {
 
 declare global {
   // We want to extend various globals, so we need to use interfaces.
-  /* eslint-disable no-restricted-syntax */
+  // oxlint-disable-next-line typescript/consistent-type-definitions
   interface Window {
-    enterKeyboardMode: () => void;
-    enterMouseMode: () => void;
     getAppInstance: () => string | undefined;
     getBuildCreation: () => number;
     getBuildExpiration: () => number;
     getHostName: () => string;
-    getInteractionMode: () => 'mouse' | 'keyboard';
     getServerPublicParams: () => string;
     getGenericServerPublicParams: () => string;
     getBackupServerPublicParams: () => string;
@@ -207,9 +314,9 @@ declare global {
     isAfterVersion: (version: string, anotherVersion: string) => boolean;
     isBeforeVersion: (version: string, anotherVersion: string) => boolean;
     initialTheme?: ThemeType;
-    nodeSetImmediate: typeof setImmediate;
+    nodeSetImmediate: typeof globalThis.setImmediate;
     platform: string;
-    setImmediate: typeof setImmediate;
+    setImmediate: typeof globalThis.setImmediate;
     sendChallengeRequest: (request: IPCChallengeRequest) => void;
     systemTheme: SystemThemeType;
 
@@ -225,7 +332,6 @@ declare global {
     ConversationController: ConversationController;
     Events: IPCEventsType;
     MessageCache: MessageCache;
-    Whisper: WhisperType;
     // Note: used in background.html, and not type-checked
     startApp: () => void;
 
@@ -245,11 +351,7 @@ declare global {
     // TODO DESKTOP-4801
     SignalContext: SignalContextType;
 
-    SignalClipboard: {
-      clear: () => void;
-      clearIfNeeded: () => void;
-      copyTextTemporarily: (text: string, clearAfterMs: number) => void;
-    };
+    SignalClipboard: SignalClipboardType;
 
     // Used only in preload to calculate load time
     preloadCompileStartTime: number;
@@ -261,6 +363,7 @@ declare global {
     assert: typeof assert;
     testUtilities: {
       setup: MochaOptions;
+      timeout: number | undefined;
       debug: (info: unknown) => void;
       onTestEvent: (event: unknown) => void;
       initialize: () => Promise<void>;
@@ -268,6 +371,7 @@ declare global {
     };
   }
 
+  // oxlint-disable-next-line typescript/consistent-type-definitions
   interface Element {
     // WebKit-specific
     scrollIntoViewIfNeeded: (bringToCenter?: boolean) => void;
@@ -275,19 +379,50 @@ declare global {
 
   // Uint8Array and ArrayBuffer are type-compatible in TypeScript's covariant
   // type checker, but in reality they are not. Let's assert correct use!
+  // oxlint-disable-next-line typescript/consistent-type-definitions
   interface Uint8Array {
     __uint8array: never;
   }
 
+  // oxlint-disable-next-line typescript/consistent-type-definitions
   interface ArrayBuffer {
     __arrayBuffer: never;
   }
 
+  // oxlint-disable-next-line typescript/consistent-type-definitions
   interface SharedArrayBuffer {
     __arrayBuffer: never;
   }
-}
 
-export type WhisperType = {
-  events: EventEmitter;
-};
+  // oxlint-disable-next-line typescript/consistent-type-definitions
+  interface StringSplitSplitter<T> {
+    [Symbol.split]: (string: string, limit?: number) => T;
+  }
+
+  // oxlint-disable-next-line typescript/consistent-type-definitions
+  interface String {
+    split(splitter: string | RegExp): [string, ...Array<string>];
+    split(splitter: string | RegExp, limit: 0): [];
+    split(splitter: string | RegExp, limit: 1): [string];
+    split(splitter: string | RegExp, limit: 2): [string, string?];
+    split(splitter: string | RegExp, limit: 3): [string, string?, string?];
+    split(
+      splitter: string | RegExp,
+      limit: 4
+    ): [string, string?, string?, string?];
+    split(
+      splitter: string | RegExp,
+      limit: 5
+    ): [string, string?, string?, string?, string?];
+    split(splitter: string | RegExp, limit: number): [string, ...Array<string>];
+    split(
+      splitter: string | RegExp,
+      limit?: number
+    ): [string, ...Array<string>];
+    split<T>(splitter: StringSplitSplitter<T>, limit?: number): T;
+    split(
+      splitter: string | RegExp | StringSplitSplitter<Array<string>>,
+      limit?: number
+    ): [string, ...Array<string>];
+  }
+}

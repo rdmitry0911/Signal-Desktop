@@ -3,8 +3,8 @@
 
 import { assert } from 'chai';
 
-import { renderWindowsToast } from '../../../app/renderWindowsToast.std.js';
-import { NotificationType } from '../../types/notifications.std.js';
+import { renderWindowsToast } from '../../../app/renderWindowsToast.std.tsx';
+import { NotificationType } from '../../types/notifications.std.ts';
 
 describe('renderWindowsToast', () => {
   it('handles toast with image', () => {
@@ -138,6 +138,29 @@ describe('renderWindowsToast', () => {
       '<text id="2">Hi there!</text>',
       '</binding>',
       '</visual>',
+      '</toast>',
+    ].join('');
+
+    assert.strictEqual(xml, expected);
+  });
+
+  it('removes characters that XML does not allow', () => {
+    const xml = renderWindowsToast({
+      body: 'Hi\u0000 there',
+      heading: 'Alice\uFFFF',
+      token: 'token',
+      type: NotificationType.Message,
+    });
+
+    const expected = [
+      '<toast launch="sgnl://show-conversation?token=token" activationType="protocol">',
+      '<visual>',
+      '<binding template="ToastText02">',
+      '<text id="1">Alice</text>',
+      '<text id="2">Hi there</text>',
+      '</binding>',
+      '</visual>',
+      '<audio src="ms-winsoundevent:Notification.IM"></audio>',
       '</toast>',
     ].join('');
 

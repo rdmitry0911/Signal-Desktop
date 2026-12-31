@@ -31,7 +31,7 @@
 //     instances + factory-rebind + open the PRIOR profile's resources;
 //     emit `swap_failed`. Mounted id remains the prior profile.
 
-export interface ProfileResource {
+export type ProfileResource = {
   /** Acquire backing handles (file locks, open file, etc.) for the
    *  currently-bound profile. Idempotent for the same profileId; throws
    *  on real failure (substrate aborts swap and rolls back). */
@@ -42,56 +42,66 @@ export interface ProfileResource {
   /** Profile id this resource instance is currently bound to.
    *  Set at construction time via factory(profileId). */
   getMountedProfileId(): string;
-}
+};
 
-export type ProfileResourceFactory<T extends ProfileResource> =
-  (profileId: string) => T;
+export type ProfileResourceFactory<T extends ProfileResource> = (
+  profileId: string
+) => T;
 
-interface RegisteredResource {
+type RegisteredResource = {
   name: string;
   factory: ProfileResourceFactory<ProfileResource>;
   current: ProfileResource | null;
-}
+};
 
-export interface MountedRuntime {
+export type MountedRuntime = {
   register<T extends ProfileResource>(
     name: string,
-    factory: ProfileResourceFactory<T>,
+    factory: ProfileResourceFactory<T>
   ): Promise<void>;
   swap(targetProfileId: string, reason: string): Promise<boolean>;
   getMountedProfileId(): string;
   getResource(name: string): ProfileResource | undefined;
-}
+};
 
 export class MountedRuntimeImpl implements MountedRuntime {
-  private resources: RegisteredResource[] = [];
+  private readonly resources: Array<RegisteredResource> = [];
   private mountedProfileId: string;
-  private readonly logger: { info: (s: string) => void; warn: (s: string) => void };
+  private readonly logger: {
+    info: (s: string) => void;
+    warn: (s: string) => void;
+  };
 
   constructor(
     initialProfileId: string,
-    logger: { info: (s: string) => void; warn: (s: string) => void },
+    logger: { info: (s: string) => void; warn: (s: string) => void }
   ) {
     this.mountedProfileId = initialProfileId;
     this.logger = logger;
-    this.logger.info(`MountedRuntime: initialized mounted_profile=${initialProfileId}`);
+    this.logger.info(
+      `MountedRuntime: initialized mounted_profile=${initialProfileId}`
+    );
   }
 
   async register<T extends ProfileResource>(
     name: string,
-    factory: ProfileResourceFactory<T>,
+    factory: ProfileResourceFactory<T>
   ): Promise<void> {
-    if (this.resources.some((r) => r.name === name)) {
-      throw new Error(`MountedRuntime.register: duplicate resource name "${name}"`);
+    if (this.resources.some(r => r.name === name)) {
+      throw new Error(
+        `MountedRuntime.register: duplicate resource name "${name}"`
+      );
     }
     const initial = factory(this.mountedProfileId);
     await initial.open();
     this.resources.push({
       name,
-      factory: factory as ProfileResourceFactory<ProfileResource>,
+      factory: factory,
       current: initial,
     });
-    this.logger.info(`MountedRuntime: registered resource=${name} profile=${this.mountedProfileId}`);
+    this.logger.info(
+      `MountedRuntime: registered resource=${name} profile=${this.mountedProfileId}`
+    );
   }
 
   async swap(targetProfileId: string, reason: string): Promise<boolean> {
@@ -102,18 +112,20 @@ export class MountedRuntimeImpl implements MountedRuntime {
     if (this.resources.length === 0) {
       // C-DESKTOP-REMOUNT-SUBSTRATE-IDENTITY-INSUFFICIENT — identity-only
       // swap with no registered resources is explicitly forbidden.
-      this.logger.warn(`MountedRuntime: swap_aborted reason=no_registered_resources`);
+      this.logger.warn(
+        `MountedRuntime: swap_aborted reason=no_registered_resources`
+      );
       return false;
     }
     const prev = this.mountedProfileId;
     if (prev === targetProfileId) {
       this.logger.info(
-        `MountedRuntime: swap no-op mounted_profile=${targetProfileId} reason=${reason}`,
+        `MountedRuntime: swap no-op mounted_profile=${targetProfileId} reason=${reason}`
       );
       return true;
     }
     this.logger.info(
-      `MountedRuntime: swap_start prev=${prev} next=${targetProfileId} reason=${reason}`,
+      `MountedRuntime: swap_start prev=${prev} next=${targetProfileId} reason=${reason}`
     );
 
     // Phase 1: close all current resources (best-effort).
@@ -123,14 +135,17 @@ export class MountedRuntimeImpl implements MountedRuntime {
           await r.current.close();
         } catch (err) {
           this.logger.warn(
-            `MountedRuntime: close warning resource=${r.name} err=${String(err)}`,
+            `MountedRuntime: close warning resource=${r.name} err=${String(err)}`
           );
         }
       }
     }
 
     // Phase 2: factory-rebind + open() each resource for the target profile.
-    const newInstances: Array<{ r: RegisteredResource; instance: ProfileResource }> = [];
+    const newInstances: Array<{
+      r: RegisteredResource;
+      instance: ProfileResource;
+    }> = [];
     let openError: Error | null = null;
     for (const r of this.resources) {
       try {
@@ -145,11 +160,15 @@ export class MountedRuntimeImpl implements MountedRuntime {
 
     if (openError) {
       this.logger.warn(
-        `MountedRuntime: swap_failed prev=${prev} target=${targetProfileId} error=${openError.message}`,
+        `MountedRuntime: swap_failed prev=${prev} target=${targetProfileId} error=${openError.message}`
       );
       // Rollback: close partial new instances + reopen prior profile's resources.
       for (const { instance } of newInstances) {
-        try { await instance.close(); } catch { /* best-effort */ }
+        try {
+          await instance.close();
+        } catch {
+          /* best-effort */
+        }
       }
       for (const r of this.resources) {
         try {
@@ -158,7 +177,7 @@ export class MountedRuntimeImpl implements MountedRuntime {
           r.current = restored;
         } catch (rollErr) {
           this.logger.warn(
-            `MountedRuntime: rollback open failed resource=${r.name} err=${String(rollErr)}`,
+            `MountedRuntime: rollback open failed resource=${r.name} err=${String(rollErr)}`
           );
         }
       }
@@ -172,7 +191,7 @@ export class MountedRuntimeImpl implements MountedRuntime {
     }
     this.mountedProfileId = targetProfileId;
     this.logger.info(
-      `MountedRuntime: mounted_profile_changed prev=${prev} next=${targetProfileId} reason=${reason}`,
+      `MountedRuntime: mounted_profile_changed prev=${prev} next=${targetProfileId} reason=${reason}`
     );
     return true;
   }
@@ -182,7 +201,7 @@ export class MountedRuntimeImpl implements MountedRuntime {
   }
 
   getResource(name: string): ProfileResource | undefined {
-    return this.resources.find((r) => r.name === name)?.current ?? undefined;
+    return this.resources.find(r => r.name === name)?.current ?? undefined;
   }
 }
 
@@ -196,7 +215,7 @@ export function getMountedRuntime(): MountedRuntimeImpl | null {
 
 export function createMountedRuntime(
   initialProfileId: string,
-  logger: { info: (s: string) => void; warn: (s: string) => void },
+  logger: { info: (s: string) => void; warn: (s: string) => void }
 ): MountedRuntimeImpl {
   _mountedRuntime = new MountedRuntimeImpl(initialProfileId, logger);
   return _mountedRuntime;

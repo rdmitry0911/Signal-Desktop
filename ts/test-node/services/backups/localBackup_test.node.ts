@@ -15,10 +15,10 @@ import {
   writeLocalBackupFilesList,
   verifyLocalBackupMetadata,
   writeLocalBackupMetadata,
-} from '../../../services/backups/util/localBackup.node.js';
-import { LOCAL_BACKUP_VERSION } from '../../../services/backups/constants.std.js';
-import { encryptAesCtr } from '../../../Crypto.node.js';
-import { Signal } from '../../../protobuf/index.std.js';
+} from '../../../services/backups/util/localBackup.node.ts';
+import { LOCAL_BACKUP_VERSION } from '../../../services/backups/constants.std.ts';
+import { encryptAesCtr } from '../../../Crypto.node.ts';
+import { Signal } from '../../../protobuf/index.std.ts';
 
 async function createSnapshot({
   backupsBaseDir,

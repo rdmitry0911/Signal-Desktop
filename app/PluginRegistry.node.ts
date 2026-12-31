@@ -12,7 +12,7 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import semver from 'semver';
 
-import { createLogger } from '../ts/logging/log.std.js';
+import { createLogger } from '../ts/logging/log.std.ts';
 import {
   PluginConsentState,
   PluginProblem,
@@ -22,13 +22,13 @@ import {
   type PluginPackageInfo,
   type PluginProblemInfo,
   type PluginSandboxProblemInfo,
-} from '../ts/types/PluginSurface.std.js';
+} from '../ts/types/PluginSurface.std.ts';
 import type {
   ConsentRecord,
   PluginConsentStore,
-} from './PluginConsentStore.node.js';
-import type { PluginDirectory, PluginOrigin } from './PluginDiscovery.main.js';
-import type { PluginManifest } from './PluginManifest.std.js';
+} from './PluginConsentStore.node.ts';
+import type { PluginDirectory, PluginOrigin } from './PluginDiscovery.main.ts';
+import type { PluginManifest } from './PluginManifest.std.ts';
 import {
   formatAddress,
   getStatedScope,
@@ -37,19 +37,19 @@ import {
   parseCapability,
   toCapability,
   type NetworkAddress,
-} from './PluginNetwork.node.js';
+} from './PluginNetwork.node.ts';
 import {
   PluginPackageError,
   copyPluginPackage,
   getKeyFingerprint,
   readPluginPackage,
   type PluginPackage,
-} from './PluginPackage.node.js';
-import { checkSandbox } from './PluginSandbox.node.js';
+} from './PluginPackage.node.ts';
+import { checkSandbox } from './PluginSandbox.node.ts';
 import {
   preparePluginDirectories,
   type PluginDirectories,
-} from './PluginState.node.js';
+} from './PluginState.node.ts';
 
 const log = createLogger('PluginRegistry');
 

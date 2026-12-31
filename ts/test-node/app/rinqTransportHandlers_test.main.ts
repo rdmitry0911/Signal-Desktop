@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createTransportHandlers } from '../../../app/rinqTransportHandlers.main.js';
+import { createTransportHandlers } from '../../../app/rinqTransportHandlers.main.ts';
 
 describe('rinqTransportHandlers', () => {
   it('stops receiving only for the plugin that is stopped', async () => {

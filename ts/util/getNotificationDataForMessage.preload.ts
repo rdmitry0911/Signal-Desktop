@@ -3,35 +3,35 @@
 
 import type { ReadonlyDeep } from 'type-fest';
 
-import type { RawBodyRange } from '../types/BodyRange.std.js';
-import type { ReadonlyMessageAttributesType } from '../model-types.d.ts';
-import type { ICUStringMessageParamsByKeyType } from '../types/Util.std.js';
-import * as Attachment from './Attachment.std.js';
-import * as EmbeddedContact from '../types/EmbeddedContact.std.js';
-import * as GroupChange from '../groupChange.std.js';
-import * as MIME from '../types/MIME.std.js';
-import * as Stickers from '../types/Stickers.preload.js';
-import * as expirationTimer from './expirationTimer.std.js';
-import { createLogger } from '../logging/log.std.js';
-import { GiftBadgeStates } from '../types/GiftBadgeStates.std.js';
-import { dropNull } from './dropNull.std.js';
-import { getCallHistorySelector } from '../state/selectors/callHistory.std.js';
+import type { RawBodyRange } from '../types/BodyRange.std.ts';
+import type { ReadonlyMessageAttributesType } from '../model-types.std.ts';
+import type { ICUStringMessageParamsByKeyType } from '../types/Util.std.ts';
+import * as Attachment from './Attachment.std.ts';
+import * as EmbeddedContact from '../types/EmbeddedContact.std.ts';
+import * as GroupChange from '../groupChange.std.ts';
+import * as MIME from '../types/MIME.std.ts';
+import * as Stickers from '../types/Stickers.preload.ts';
+import * as expirationTimer from './expirationTimer.std.ts';
+import { createLogger } from '../logging/log.std.ts';
+import { GiftBadgeStates } from '../types/GiftBadgeStates.std.ts';
+import { dropNull } from './dropNull.std.ts';
+import { getCallHistorySelector } from '../state/selectors/callHistory.std.ts';
 import {
   getCallSelector,
   getActiveCall,
-} from '../state/selectors/calling.std.js';
-import { getCallingNotificationText } from './callingNotification.std.js';
+} from '../state/selectors/calling.std.ts';
+import { getCallingNotificationText } from './callingNotification.std.ts';
 import {
   getConversationSelector,
   getSelectedMessageIds,
   getTargetedMessage,
-} from '../state/selectors/conversations.dom.js';
-import { getStringForConversationMerge } from './getStringForConversationMerge.std.js';
-import { getStringForProfileChange } from './getStringForProfileChange.std.js';
-import { getTitleNoDefault, getNumber } from './getTitle.preload.js';
-import { findAndFormatContact } from './findAndFormatContact.preload.js';
-import { isGroup, isMe } from './whatTypeOfConversation.dom.js';
-import { strictAssert } from './assert.std.js';
+} from '../state/selectors/conversations.dom.ts';
+import { getStringForConversationMerge } from './getStringForConversationMerge.std.ts';
+import { getStringForProfileChange } from './getStringForProfileChange.std.ts';
+import { getTitleNoDefault, getNumber } from './getTitle.dom.ts';
+import { findAndFormatContact } from './findAndFormatContact.dom.ts';
+import { isGroup, isMe } from './whatTypeOfConversation.dom.ts';
+import { strictAssert } from './assert.std.ts';
 import {
   getPropsForCallHistory,
   hasErrors,
@@ -52,16 +52,22 @@ import {
   isConversationMerge,
   isMessageRequestResponse,
   isPinnedMessageNotification,
-} from '../state/selectors/message.preload.js';
-import { getAuthor } from '../messages/sources.preload.js';
+} from '../state/selectors/message.preload.ts';
+import { getAuthor } from '../messages/sources.dom.ts';
 import {
   messageHasPaymentEvent,
   getPaymentEventNotificationText,
-} from '../messages/payments.std.js';
-import { MessageRequestResponseEvent } from '../types/MessageRequestResponseEvent.std.js';
-import { missingCaseError } from './missingCaseError.std.js';
-import { getUserConversationId } from '../state/selectors/user.std.js';
-import { itemStorage } from '../textsecure/Storage.preload.js';
+} from '../messages/payments.std.ts';
+import { MessageRequestResponseEvent } from '../types/MessageRequestResponseEvent.std.ts';
+import { missingCaseError } from './missingCaseError.std.ts';
+import { getUserConversationId } from '../state/selectors/user.std.ts';
+import { itemStorage } from '../textsecure/Storage.dom.ts';
+import { Emoji } from '@signalapp/emoji';
+
+const BAR_CHART = Emoji.assertVariant('📊');
+const CAMERA = Emoji.assertVariant('📷');
+const MOVIE_CAMERA = Emoji.assertVariant('🎥');
+const PAPERCLIP = Emoji.assertVariant('📎');
 
 const log = createLogger('getNotificationDataForMessage');
 const { i18n } = window.SignalContext;
@@ -78,12 +84,12 @@ export function getNotificationDataForMessage(
   attributes: ReadonlyMessageAttributesType
 ): {
   bodyRanges?: ReadonlyArray<ReadonlyDeep<RawBodyRange>>;
-  emoji?: string;
+  emoji?: Emoji.Variant;
   text: string;
 } {
   if (isDeliveryIssue(attributes)) {
     return {
-      emoji: '⚠️',
+      emoji: Emoji.assertVariant('⚠️'),
       text: i18n('icu:DeliveryIssue--preview'),
     };
   }
@@ -117,7 +123,7 @@ export function getNotificationDataForMessage(
 
   if (isChatSessionRefreshed(attributes)) {
     return {
-      emoji: '🔁',
+      emoji: Emoji.assertVariant('🔁'),
       text: i18n('icu:ChatRefresh--notification'),
     };
   }
@@ -153,10 +159,15 @@ export function getNotificationDataForMessage(
       'getNotificationData: isGroupV2Change true, but no groupV2Change!'
     );
 
+    const areWeAdmin = Boolean(
+      window.ConversationController.get(attributes.conversationId)?.areWeAdmin()
+    );
+
     const changes = GroupChange.renderChange<string>(change, {
+      areWeAdmin,
       i18n,
       ourAci: itemStorage.user.getCheckedAci(),
-      ourPni: itemStorage.user.getCheckedPni(),
+      ourPni: itemStorage.user.getOptionalPni(),
       renderContact: (conversationId: string) => {
         const conversation = window.ConversationController.get(conversationId);
         return conversation
@@ -168,7 +179,7 @@ export function getNotificationDataForMessage(
         _i18n: unknown,
         components: ICUStringMessageParamsByKeyType[Key]
       ) => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        // oxlint-disable-next-line typescript/no-explicit-any
         return i18n(key, components as any);
       },
     });
@@ -187,7 +198,7 @@ export function getNotificationDataForMessage(
         sender.isMe,
         i18n
       ),
-      emoji: '💳',
+      emoji: Emoji.assertVariant('💳'),
     };
   }
 
@@ -249,18 +260,18 @@ export function getNotificationDataForMessage(
     if (Attachment.isImage(attachments)) {
       return {
         text: i18n('icu:message--getDescription--disappearing-photo'),
-        emoji: '📷',
+        emoji: CAMERA,
       };
     }
     if (Attachment.isVideo(attachments)) {
       return {
         text: i18n('icu:message--getDescription--disappearing-video'),
-        emoji: '🎥',
+        emoji: MOVIE_CAMERA,
       };
     }
     // There should be an image or video attachment, but we have a fallback just in
     //   case.
-    return { text: i18n('icu:mediaMessage'), emoji: '📎' };
+    return { text: i18n('icu:mediaMessage'), emoji: PAPERCLIP };
   }
 
   if (isGroupUpdate(attributes)) {
@@ -318,7 +329,8 @@ export function getNotificationDataForMessage(
         }
       } else {
         const joinedContact = window.ConversationController.getOrCreate(
-          groupUpdate.joined[0],
+          // oxlint-disable-next-line typescript/no-non-null-assertion
+          groupUpdate.joined[0]!,
           'private'
         );
         if (isMe(joinedContact.attributes)) {
@@ -326,7 +338,8 @@ export function getNotificationDataForMessage(
         } else {
           messages.push(
             i18n('icu:joinedTheGroup', {
-              name: joinedContacts[0].getTitle(),
+              // oxlint-disable-next-line typescript/no-non-null-assertion
+              name: joinedContacts[0]!.getTitle(),
             })
           );
         }
@@ -356,9 +369,10 @@ export function getNotificationDataForMessage(
   const { body: untrimmedBody = '', bodyRanges = [] } = attributes;
   const body = untrimmedBody.trim();
 
-  if (attachments.length) {
+  const attachment = attachments.at(0);
+  if (attachment != null) {
     // This should never happen but we want to be extra-careful.
-    const attachment = attachments[0] || {};
+
     const { contentType } = attachment;
 
     const tooBigAttachmentCount = attachments.filter(
@@ -366,43 +380,43 @@ export function getNotificationDataForMessage(
     ).length;
     if (tooBigAttachmentCount === attachments.length) {
       return {
-        emoji: '📎',
+        emoji: PAPERCLIP,
         text: i18n('icu:message--attachmentTooBig--one'),
       };
     }
 
-    if (contentType === MIME.IMAGE_GIF || Attachment.isGIF(attachments)) {
+    if (contentType === MIME.IMAGE_GIF || Attachment.isGIF(attachment)) {
       return {
         bodyRanges,
-        emoji: '🎡',
+        emoji: Emoji.assertVariant('🎡'),
         text: body || i18n('icu:message--getNotificationText--gif'),
       };
     }
     if (Attachment.isImage(attachments)) {
       return {
         bodyRanges,
-        emoji: '📷',
+        emoji: CAMERA,
         text: body || i18n('icu:message--getNotificationText--photo'),
       };
     }
     if (Attachment.isVideo(attachments)) {
       return {
         bodyRanges,
-        emoji: '🎥',
+        emoji: MOVIE_CAMERA,
         text: body || i18n('icu:message--getNotificationText--video'),
       };
     }
     if (Attachment.isVoiceMessage(attachment)) {
       return {
         bodyRanges,
-        emoji: '🎤',
+        emoji: Emoji.assertVariant('🎤'),
         text: body || i18n('icu:message--getNotificationText--voice-message'),
       };
     }
     if (Attachment.isAudio(attachments)) {
       return {
         bodyRanges,
-        emoji: '🔈',
+        emoji: Emoji.assertVariant('🔈'),
         text: body || i18n('icu:message--getNotificationText--audio-message'),
       };
     }
@@ -410,7 +424,7 @@ export function getNotificationDataForMessage(
     return {
       bodyRanges,
       text: body || i18n('icu:message--getNotificationText--file'),
-      emoji: '📎',
+      emoji: PAPERCLIP,
     };
   }
 
@@ -438,7 +452,7 @@ export function getNotificationDataForMessage(
       callHistorySelector: getCallHistorySelector(state),
       conversationSelector: getConversationSelector(state),
       selectedMessageIds: getSelectedMessageIds(state),
-      targetedMessageId: getTargetedMessage(state)?.id,
+      targetedMessageId: getTargetedMessage(state)?.id ?? null,
     });
     if (callingNotification) {
       const text = getCallingNotificationText(callingNotification, i18n);
@@ -476,14 +490,17 @@ export function getNotificationDataForMessage(
   const { contact: contacts } = attributes;
   if (contacts && contacts.length) {
     return {
-      text: EmbeddedContact.getName(contacts[0]) || i18n('icu:unknownContact'),
-      emoji: '👤',
+      text:
+        // oxlint-disable-next-line typescript/no-non-null-assertion
+        EmbeddedContact.getDisplayName(contacts[0]!) ||
+        i18n('icu:unknownContact'),
+      emoji: Emoji.assertVariant('👤'),
     };
   }
 
   const { giftBadge } = attributes;
   if (giftBadge) {
-    const emoji = '✨';
+    const emoji = Emoji.assertVariant('✨');
 
     if (isOutgoing(attributes)) {
       const toContact = window.ConversationController.get(
@@ -524,7 +541,7 @@ export function getNotificationDataForMessage(
     }
 
     return {
-      emoji: '📌',
+      emoji: Emoji.assertVariant('📌'),
       text,
     };
   }
@@ -532,7 +549,7 @@ export function getNotificationDataForMessage(
   const { poll } = attributes;
   if (poll) {
     return {
-      emoji: '📊',
+      emoji: BAR_CHART,
       text: i18n('icu:Poll--preview', {
         pollQuestion: poll.question,
       }),
@@ -554,7 +571,7 @@ export function getNotificationDataForMessage(
         });
 
     return {
-      emoji: '📊',
+      emoji: BAR_CHART,
       text,
     };
   }

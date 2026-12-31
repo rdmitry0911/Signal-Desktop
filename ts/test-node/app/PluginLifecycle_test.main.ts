@@ -3,8 +3,8 @@
 
 import { assert } from 'chai';
 
-import { GrantStore } from '../../../app/GrantStore.main.js';
-import { startGrantRenewal } from '../../../app/PluginLifecycle.main.js';
+import { GrantStore } from '../../../app/GrantStore.main.ts';
+import { startGrantRenewal } from '../../../app/PluginLifecycle.main.ts';
 
 describe('PluginLifecycle', () => {
   it('lets a plugin sign only if it may export', () => {

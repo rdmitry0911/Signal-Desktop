@@ -10,15 +10,19 @@ import {
   IMAGE_JPEG,
   IMAGE_WEBP,
   stringToMIMEType,
-} from '../../types/MIME.std.js';
-import type { LoggerType } from '../../types/Logging.std.js';
+} from '../../types/MIME.std.ts';
+import type { LoggerType } from '../../types/Logging.std.ts';
 
 import {
   fetchLinkPreviewImage,
   fetchLinkPreviewMetadata,
-} from '../../linkPreviews/linkPreviewFetch.preload.js';
+} from '../../linkPreviews/linkPreviewFetch.dom.ts';
 
-async function readFixtureImage(filename: string): Promise<Uint8Array> {
+async function readFixtureImage(
+  filename: string
+  // node-fetch's Response body type needs a Buffer
+  // oxlint-disable-next-line typescript/no-restricted-types
+): Promise<Buffer<ArrayBuffer>> {
   const result = await fs.promises.readFile(
     path.join(__dirname, '..', '..', '..', 'fixtures', filename)
   );
@@ -30,7 +34,7 @@ describe('link preview fetching', () => {
   // We'll use this to create a fake `fetch`. We'll want to call `.resolves` or
   //   `.rejects` on it (meaning that it needs to be a Sinon Stub type), but we'll also
   //   want it to be a fake `fetch`. `any` seems like the best "supertype" there.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // oxlint-disable-next-line typescript/no-explicit-any
   function stub(): any {
     return sinon.stub();
   }
@@ -56,15 +60,19 @@ describe('link preview fetching', () => {
       status = 200,
       headers = {},
       body = makeHtml(['<title>test title</title>']),
-      url = 'https://example.com',
+      url = 'https://signal.org',
     }: {
       status?: number;
       headers?: { [key: string]: null | string };
-      body?: null | string | Uint8Array | AsyncIterable<Uint8Array>;
+      body?:
+        | null
+        | string
+        | Uint8Array<ArrayBuffer>
+        | AsyncIterable<Uint8Array<ArrayBuffer>>;
       url?: string;
     } = {}) => {
       let bodyLength: null | number;
-      let bodyStream: null | AsyncIterable<Uint8Array>;
+      let bodyStream: null | AsyncIterable<Uint8Array<ArrayBuffer>>;
       if (!body) {
         bodyLength = 0;
         bodyStream = null;
@@ -110,7 +118,7 @@ describe('link preview fetching', () => {
           body: makeHtml([
             '<meta property="og:title" content="test title">',
             '<meta property="og:description" content="test description">',
-            '<meta property="og:image" content="https://example.com/image.jpg">',
+            '<meta property="og:image" content="https://signal.org/image.jpg">',
             '<meta property="og:published_time" content="2020-04-20T12:34:56.009Z">',
           ]),
         })
@@ -119,14 +127,14 @@ describe('link preview fetching', () => {
       assert.deepEqual(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal
         ),
         {
           title: 'test title',
           description: 'test description',
           date: 1587386096009,
-          image: 'https://example.com/image.jpg',
+          image: 'https://signal.org/image.jpg',
         }
       );
     });
@@ -134,31 +142,34 @@ describe('link preview fetching', () => {
     it('handles image href sources in the correct order', async () => {
       const orderedImageHrefSources = [
         {
-          tag: '<meta property="og:image" content="https://example.com/og-image.jpg">',
-          expectedHref: 'https://example.com/og-image.jpg',
+          tag: '<meta property="og:image" content="https://signal.org/og-image.jpg">',
+          expectedHref: 'https://signal.org/og-image.jpg',
         },
         {
-          tag: '<meta property="og:image:url" content="https://example.com/og-image-url.jpg">',
-          expectedHref: 'https://example.com/og-image-url.jpg',
+          tag: '<meta property="og:image:url" content="https://signal.org/og-image-url.jpg">',
+          expectedHref: 'https://signal.org/og-image-url.jpg',
         },
         {
-          tag: '<link rel="apple-touch-icon" href="https://example.com/apple-touch-icon.jpg">',
-          expectedHref: 'https://example.com/apple-touch-icon.jpg',
+          tag: '<link rel="apple-touch-icon" href="https://signal.org/apple-touch-icon.jpg">',
+          expectedHref: 'https://signal.org/apple-touch-icon.jpg',
         },
         {
-          tag: '<link rel="apple-touch-icon-precomposed" href="https://example.com/apple-touch-icon-precomposed.jpg">',
-          expectedHref: 'https://example.com/apple-touch-icon-precomposed.jpg',
+          tag: '<link rel="apple-touch-icon-precomposed" href="https://signal.org/apple-touch-icon-precomposed.jpg">',
+          expectedHref: 'https://signal.org/apple-touch-icon-precomposed.jpg',
         },
         {
-          tag: '<link rel="shortcut icon" href="https://example.com/shortcut-icon.jpg">',
-          expectedHref: 'https://example.com/shortcut-icon.jpg',
+          tag: '<link rel="shortcut icon" href="https://signal.org/shortcut-icon.jpg">',
+          expectedHref: 'https://signal.org/shortcut-icon.jpg',
         },
         {
-          tag: '<link rel="icon" href="https://example.com/icon.jpg">',
-          expectedHref: 'https://example.com/icon.jpg',
+          tag: '<link rel="icon" href="https://signal.org/icon.jpg">',
+          expectedHref: 'https://signal.org/icon.jpg',
         },
-      ];
-      for (let i = orderedImageHrefSources.length - 1; i >= 0; i -= 1) {
+      ] as const;
+      for (const [i, orderedImageHrefSource] of orderedImageHrefSources
+        .entries()
+        .toArray()
+        .toReversed()) {
         const imageTags = orderedImageHrefSources
           .slice(i)
           .map(({ tag }) => tag)
@@ -174,17 +185,13 @@ describe('link preview fetching', () => {
           })
         );
 
-        // eslint-disable-next-line no-await-in-loop
+        // oxlint-disable-next-line no-await-in-loop
         const val = await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal
         );
-        assert.propertyVal(
-          val,
-          'image',
-          orderedImageHrefSources[i].expectedHref
-        );
+        assert.propertyVal(val, 'image', orderedImageHrefSource.expectedHref);
       }
     });
 
@@ -194,7 +201,7 @@ describe('link preview fetching', () => {
           body: makeHtml([
             '<meta property="og:title" content="test title">',
             '<meta property="og:description" content="test description">',
-            '<meta property="og:image" content="https://example.com/image.jpg">',
+            '<meta property="og:image" content="https://signal.org/image.jpg">',
             '<meta property="og:published_time" content="2020-04-20T12:34:56.009Z">',
           ]),
         })
@@ -202,7 +209,7 @@ describe('link preview fetching', () => {
 
       await fetchLinkPreviewMetadata(
         fakeFetch,
-        'https://example.com',
+        'https://signal.org',
         new AbortController().signal,
         logger
       );
@@ -215,13 +222,13 @@ describe('link preview fetching', () => {
 
       await fetchLinkPreviewMetadata(
         fakeFetch,
-        'https://example.com',
+        'https://signal.org',
         new AbortController().signal
       );
 
       sinon.assert.calledWith(
         fakeFetch,
-        'https://example.com',
+        'https://signal.org',
         sinon.match({
           headers: {
             'User-Agent': 'WhatsApp/2',
@@ -236,7 +243,7 @@ describe('link preview fetching', () => {
       assert.isNull(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal,
           logger
         )
@@ -257,7 +264,7 @@ describe('link preview fetching', () => {
           assert.isNull(
             await fetchLinkPreviewMetadata(
               fakeFetch,
-              'https://example.com',
+              'https://signal.org',
               new AbortController().signal,
               logger
             )
@@ -276,13 +283,13 @@ describe('link preview fetching', () => {
 
       await fetchLinkPreviewMetadata(
         fakeFetch,
-        'https://example.com',
+        'https://signal.org',
         new AbortController().signal
       );
 
       sinon.assert.calledWith(
         fakeFetch,
-        'https://example.com',
+        'https://signal.org',
         sinon.match({ redirect: 'manual' })
       );
     });
@@ -293,7 +300,7 @@ describe('link preview fetching', () => {
         fakeFetch.onFirstCall().resolves(
           makeResponse({
             status,
-            headers: { Location: 'https://example.com/2' },
+            headers: { Location: 'https://signal.org/2' },
             body: null,
           })
         );
@@ -302,7 +309,7 @@ describe('link preview fetching', () => {
         assert.deepEqual(
           await fetchLinkPreviewMetadata(
             fakeFetch,
-            'https://example.com',
+            'https://signal.org',
             new AbortController().signal
           ),
           {
@@ -314,8 +321,8 @@ describe('link preview fetching', () => {
         );
 
         sinon.assert.calledTwice(fakeFetch);
-        sinon.assert.calledWith(fakeFetch.getCall(0), 'https://example.com');
-        sinon.assert.calledWith(fakeFetch.getCall(1), 'https://example.com/2');
+        sinon.assert.calledWith(fakeFetch.getCall(0), 'https://signal.org');
+        sinon.assert.calledWith(fakeFetch.getCall(1), 'https://signal.org/2');
       });
 
       it(`returns null when seeing a ${status} status with no Location header`, async () => {
@@ -324,7 +331,7 @@ describe('link preview fetching', () => {
         assert.isNull(
           await fetchLinkPreviewMetadata(
             fakeFetch,
-            'https://example.com',
+            'https://signal.org',
             new AbortController().signal
           )
         );
@@ -352,7 +359,7 @@ describe('link preview fetching', () => {
       assert.deepEqual(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal
         ),
         {
@@ -364,16 +371,16 @@ describe('link preview fetching', () => {
       );
 
       sinon.assert.calledThrice(fakeFetch);
-      sinon.assert.calledWith(fakeFetch.getCall(0), 'https://example.com');
-      sinon.assert.calledWith(fakeFetch.getCall(1), 'https://example.com/2/');
-      sinon.assert.calledWith(fakeFetch.getCall(2), 'https://example.com/2/3');
+      sinon.assert.calledWith(fakeFetch.getCall(0), 'https://signal.org');
+      sinon.assert.calledWith(fakeFetch.getCall(1), 'https://signal.org/2/');
+      sinon.assert.calledWith(fakeFetch.getCall(2), 'https://signal.org/2/3');
     });
 
     it('returns null if redirecting to an insecure HTTP URL', async () => {
       const fakeFetch = stub().resolves(
         makeResponse({
           status: 301,
-          headers: { Location: 'http://example.com' },
+          headers: { Location: 'http://signal.org' },
           body: null,
         })
       );
@@ -381,12 +388,38 @@ describe('link preview fetching', () => {
       assert.isNull(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal
         )
       );
 
       sinon.assert.calledOnce(fakeFetch);
+    });
+
+    [
+      'https://localhost:8443/scary',
+      'https://internal.test/bad',
+      'https://example.com/ohno',
+    ].forEach(redirectTarget => {
+      it(`returns null if redirecting to excluded domain ${redirectTarget}`, async () => {
+        const fakeFetch = stub().resolves(
+          makeResponse({
+            status: 301,
+            headers: { Location: redirectTarget },
+            body: null,
+          })
+        );
+
+        assert.isNull(
+          await fetchLinkPreviewMetadata(
+            fakeFetch,
+            'https://signal.org',
+            new AbortController().signal
+          )
+        );
+
+        sinon.assert.calledOnce(fakeFetch);
+      });
     });
 
     it("returns null if there's a redirection loop", async () => {
@@ -409,7 +442,7 @@ describe('link preview fetching', () => {
       assert.isNull(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com/start',
+          'https://signal.org/start',
           new AbortController().signal
         )
       );
@@ -429,7 +462,7 @@ describe('link preview fetching', () => {
       assert.isNull(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com/start',
+          'https://signal.org/start',
           new AbortController().signal
         )
       );
@@ -443,7 +476,7 @@ describe('link preview fetching', () => {
       assert.isNull(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal,
           logger
         )
@@ -461,7 +494,7 @@ describe('link preview fetching', () => {
       assert.isNull(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal,
           logger
         )
@@ -484,7 +517,7 @@ describe('link preview fetching', () => {
       assert.isNull(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal,
           logger
         )
@@ -507,7 +540,7 @@ describe('link preview fetching', () => {
       assert.deepEqual(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal
         ),
         {
@@ -529,7 +562,7 @@ describe('link preview fetching', () => {
       assert.isNull(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal,
           logger
         )
@@ -552,7 +585,7 @@ describe('link preview fetching', () => {
       assert.deepEqual(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal
         ),
         {
@@ -582,7 +615,7 @@ describe('link preview fetching', () => {
       assert.deepEqual(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal
         ),
         {
@@ -612,7 +645,7 @@ describe('link preview fetching', () => {
       assert.propertyVal(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal
         ),
         'title',
@@ -643,7 +676,7 @@ describe('link preview fetching', () => {
       assert.propertyVal(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal
         ),
         'title',
@@ -674,7 +707,7 @@ describe('link preview fetching', () => {
       assert.propertyVal(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal
         ),
         'title',
@@ -704,7 +737,7 @@ describe('link preview fetching', () => {
         assert.propertyVal(
           await fetchLinkPreviewMetadata(
             fakeFetch,
-            'https://example.com',
+            'https://signal.org',
             new AbortController().signal
           ),
           'title',
@@ -730,7 +763,7 @@ describe('link preview fetching', () => {
         assert.propertyVal(
           await fetchLinkPreviewMetadata(
             fakeFetch,
-            'https://example.com',
+            'https://signal.org',
             new AbortController().signal
           ),
           'title',
@@ -756,7 +789,55 @@ describe('link preview fetching', () => {
       assert.propertyVal(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
+          new AbortController().signal
+        ),
+        'title',
+        '🎉'
+      );
+    });
+
+    it('ignores an unsupported <meta charset> and falls back to UTF-8', async () => {
+      const fakeFetch = stub().resolves(
+        makeResponse({
+          headers: {
+            'Content-Type': 'text/html',
+          },
+          body: makeHtml([
+            '<meta charset="no-such-charset">',
+            '<title>\u{1F389}</title>',
+          ]),
+        })
+      );
+
+      assert.propertyVal(
+        await fetchLinkPreviewMetadata(
+          fakeFetch,
+          'https://signal.org',
+          new AbortController().signal
+        ),
+        'title',
+        '🎉'
+      );
+    });
+
+    it('ignores an unsupported charset in the Content-Type http-equiv and falls back to UTF-8', async () => {
+      const fakeFetch = stub().resolves(
+        makeResponse({
+          headers: {
+            'Content-Type': 'text/html',
+          },
+          body: makeHtml([
+            '<meta http-equiv="content-type" content="text/html; charset=no-such-charset">',
+            '<title>\u{1F389}</title>',
+          ]),
+        })
+      );
+
+      assert.propertyVal(
+        await fetchLinkPreviewMetadata(
+          fakeFetch,
+          'https://signal.org',
           new AbortController().signal
         ),
         'title',
@@ -788,7 +869,7 @@ describe('link preview fetching', () => {
       assert.propertyVal(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal
         ),
         'title',
@@ -811,7 +892,7 @@ describe('link preview fetching', () => {
       assert.propertyVal(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal,
           logger
         ),
@@ -845,7 +926,7 @@ describe('link preview fetching', () => {
       assert.isNull(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           abortController.signal
         )
       );
@@ -879,7 +960,7 @@ describe('link preview fetching', () => {
       assert.deepEqual(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal
         ),
         {
@@ -898,7 +979,7 @@ describe('link preview fetching', () => {
         makeResponse({
           body: makeHtml([
             '<meta property="og:description" content="ignored">',
-            '<meta property="og:image" content="https://example.com/ignored.jpg">',
+            '<meta property="og:image" content="https://signal.org/ignored.jpg">',
             `<meta property="og:published_time" content="${new Date().toISOString()}">`,
           ]),
         })
@@ -907,7 +988,7 @@ describe('link preview fetching', () => {
       assert.isNull(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal,
           logger
         )
@@ -933,7 +1014,7 @@ describe('link preview fetching', () => {
       assert.propertyVal(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal
         ),
         'title',
@@ -955,7 +1036,7 @@ describe('link preview fetching', () => {
       assert.propertyVal(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal
         ),
         'description',
@@ -976,7 +1057,7 @@ describe('link preview fetching', () => {
       assert.propertyVal(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal
         ),
         'description',
@@ -997,7 +1078,7 @@ describe('link preview fetching', () => {
       assert.propertyVal(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal
         ),
         'description',
@@ -1010,7 +1091,7 @@ describe('link preview fetching', () => {
         makeResponse({
           body: makeHtml([
             '<title>foo</title>',
-            '<meta property="og:image" content="https://example.com/image.jpg">',
+            '<meta property="og:image" content="https://signal.org/image.jpg">',
           ]),
         })
       );
@@ -1018,11 +1099,11 @@ describe('link preview fetching', () => {
       assert.propertyVal(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal
         ),
         'image',
-        'https://example.com/image.jpg'
+        'https://signal.org/image.jpg'
       );
     });
 
@@ -1039,11 +1120,11 @@ describe('link preview fetching', () => {
       assert.propertyVal(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal
         ),
         'image',
-        'https://example.com/assets/image.jpg'
+        'https://signal.org/assets/image.jpg'
       );
     });
 
@@ -1054,18 +1135,18 @@ describe('link preview fetching', () => {
             '<title>foo</title>',
             '<meta property="og:image" content="image.jpg">',
           ]),
-          url: 'https://bar.example/assets/',
+          url: 'https://bar.signal.org/assets/',
         })
       );
 
       assert.propertyVal(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://foo.example',
+          'https://foo.signal.org',
           new AbortController().signal
         ),
         'image',
-        'https://bar.example/assets/image.jpg'
+        'https://bar.signal.org/assets/image.jpg'
       );
     });
 
@@ -1082,7 +1163,7 @@ describe('link preview fetching', () => {
       assert.propertyVal(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal
         ),
         'image',
@@ -1103,7 +1184,7 @@ describe('link preview fetching', () => {
       assert.propertyVal(
         await fetchLinkPreviewMetadata(
           fakeFetch,
-          'https://example.com',
+          'https://signal.org',
           new AbortController().signal
         ),
         'image',
@@ -1119,13 +1200,12 @@ describe('link preview fetching', () => {
             'Content-Type': IMAGE_WEBP,
             'Content-Length': fixture.length.toString(),
           },
-          url: 'https://example.com/d/lincoln.webp?spurious=true',
         })
       );
 
       const result = await fetchLinkPreviewMetadata(
         fakeFetch,
-        'https://example.com/d/lincoln.webp?spurious=true',
+        'https://signal.org/d/lincoln.webp?spurious=true',
         new AbortController().signal
       );
       assert.hasAllDeepKeys(result, {
@@ -1156,7 +1236,6 @@ describe('link preview fetching', () => {
       {
         title: 'Large PNG',
         contentType: 'image/png',
-        scaledContentType: 'image/jpeg',
         fixtureFilename:
           'freepngs-2cd43b_bed7d1327e88454487397574d87b64dc_mv2.png',
       },
@@ -1175,7 +1254,7 @@ describe('link preview fetching', () => {
         contentType: 'image/x-icon',
         fixtureFilename: 'kitten-1-64-64.ico',
       },
-    ].forEach(({ title, contentType, scaledContentType, fixtureFilename }) => {
+    ].forEach(({ title, contentType, fixtureFilename }) => {
       it(`handles ${title} images`, async () => {
         const fixture = await readFixtureImage(fixtureFilename);
 
@@ -1192,11 +1271,11 @@ describe('link preview fetching', () => {
           (
             await fetchLinkPreviewImage(
               fakeFetch,
-              'https://example.com/img',
+              'https://signal.org/img',
               new AbortController().signal
             )
           )?.contentType,
-          stringToMIMEType(scaledContentType ?? contentType)
+          stringToMIMEType(contentType)
         );
       });
     });
@@ -1207,7 +1286,7 @@ describe('link preview fetching', () => {
       assert.isNull(
         await fetchLinkPreviewImage(
           fakeFetch,
-          'https://example.com/img',
+          'https://signal.org/img',
           new AbortController().signal,
           logger
         )
@@ -1238,7 +1317,7 @@ describe('link preview fetching', () => {
           assert.isNull(
             await fetchLinkPreviewImage(
               fakeFetch,
-              'https://example.com/img',
+              'https://signal.org/img',
               new AbortController().signal,
               logger
             )
@@ -1258,7 +1337,7 @@ describe('link preview fetching', () => {
 
       const fakeFetch = stub();
       fakeFetch.onFirstCall().resolves(
-        new Response(Buffer.from(''), {
+        new Response('', {
           status: 301,
           headers: {
             Location: '/result.jpg',
@@ -1278,7 +1357,7 @@ describe('link preview fetching', () => {
         (
           await fetchLinkPreviewImage(
             fakeFetch,
-            'https://example.com/img',
+            'https://signal.org/img',
             new AbortController().signal
           )
         )?.contentType,
@@ -1286,10 +1365,10 @@ describe('link preview fetching', () => {
       );
 
       sinon.assert.calledTwice(fakeFetch);
-      sinon.assert.calledWith(fakeFetch.getCall(0), 'https://example.com/img');
+      sinon.assert.calledWith(fakeFetch.getCall(0), 'https://signal.org/img');
       sinon.assert.calledWith(
         fakeFetch.getCall(1),
-        'https://example.com/result.jpg'
+        'https://signal.org/result.jpg'
       );
     });
 
@@ -1306,7 +1385,7 @@ describe('link preview fetching', () => {
       assert.isNull(
         await fetchLinkPreviewImage(
           fakeFetch,
-          'https://example.com/img',
+          'https://signal.org/img',
           new AbortController().signal,
           logger
         )
@@ -1337,7 +1416,7 @@ describe('link preview fetching', () => {
             assert.isNull(
               await fetchLinkPreviewImage(
                 fakeFetch,
-                'https://example.com/img',
+                'https://signal.org/img',
                 new AbortController().signal,
                 logger
               )
@@ -1353,17 +1432,17 @@ describe('link preview fetching', () => {
     });
 
     it('sends WhatsApp as the User-Agent for compatibility', async () => {
-      const fakeFetch = stub().resolves(new Response(Buffer.from('')));
+      const fakeFetch = stub().resolves(new Response(''));
 
       await fetchLinkPreviewImage(
         fakeFetch,
-        'https://example.com/img',
+        'https://signal.org/img',
         new AbortController().signal
       );
 
       sinon.assert.calledWith(
         fakeFetch,
-        'https://example.com/img',
+        'https://signal.org/img',
         sinon.match({
           headers: {
             'User-Agent': 'WhatsApp/2',
@@ -1401,7 +1480,7 @@ describe('link preview fetching', () => {
       assert.isNull(
         await fetchLinkPreviewImage(
           fakeFetch,
-          'https://example.com/img',
+          'https://signal.org/img',
           abortController.signal
         )
       );
@@ -1419,8 +1498,8 @@ describe('link preview fetching', () => {
             'Content-Length': fixture.length.toString(),
           },
         });
-        const oldBufferMethod = response.buffer.bind(response);
-        sinon.stub(response, 'buffer').callsFake(async () => {
+        const oldBufferMethod = response.arrayBuffer.bind(response);
+        sinon.stub(response, 'arrayBuffer').callsFake(async () => {
           const data = await oldBufferMethod();
           abortController.abort();
           return data;
@@ -1431,7 +1510,7 @@ describe('link preview fetching', () => {
       assert.isNull(
         await fetchLinkPreviewImage(
           fakeFetch,
-          'https://example.com/img',
+          'https://signal.org/img',
           abortController.signal
         )
       );

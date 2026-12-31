@@ -3,15 +3,16 @@
 
 import type { CallLinkRootKey } from '@signalapp/ringrtc';
 import { Aci } from '@signalapp/libsignal-client';
-import { getCheckedCallLinkAuthCredentialsForToday } from '../../services/groupCredentialFetcher.preload.js';
-import { itemStorage } from '../../textsecure/Storage.preload.js';
-import type { CallLinkAuthCredentialPresentation } from '../zkgroup.node.js';
-import * as durations from '../durations/index.std.js';
+import { getCheckedCallLinkAuthCredentialsForToday } from '../../services/groupCredentialFetcher.preload.ts';
+import { itemStorage } from '../../textsecure/Storage.dom.ts';
+import * as Bytes from '../../Bytes.std.ts';
+import type { CallLinkAuthCredentialPresentation } from '../zkgroup.node.ts';
+import * as durations from '../durations/index.std.ts';
 import {
   CallLinkAuthCredential,
   CallLinkSecretParams,
   GenericServerPublicParams,
-} from '../zkgroup.node.js';
+} from '../zkgroup.node.ts';
 
 export async function getCallLinkAuthCredentialPresentation(
   callLinkRootKey: CallLinkRootKey
@@ -21,12 +22,12 @@ export async function getCallLinkAuthCredentialPresentation(
   );
   const todaysCredentials = credentials.today.credential;
   const credential = new CallLinkAuthCredential(
-    Buffer.from(todaysCredentials, 'base64')
+    Bytes.fromBase64(todaysCredentials)
   );
 
   const genericServerPublicParamsBase64 = window.getGenericServerPublicParams();
   const genericServerPublicParams = new GenericServerPublicParams(
-    Buffer.from(genericServerPublicParamsBase64, 'base64')
+    Bytes.fromBase64(genericServerPublicParamsBase64)
   );
 
   const ourAci = itemStorage.user.getAci();
@@ -35,9 +36,10 @@ export async function getCallLinkAuthCredentialPresentation(
   }
   const userId = Aci.fromUuid(ourAci);
 
-  const callLinkSecretParams = CallLinkSecretParams.deriveFromRootKey(
-    callLinkRootKey.bytes
-  );
+  const rootKeyBytes: Uint8Array<ArrayBuffer> = callLinkRootKey.bytes;
+
+  const callLinkSecretParams =
+    CallLinkSecretParams.deriveFromRootKey(rootKeyBytes);
   const presentation = credential.present(
     userId,
     credentials.today.redemptionTime / durations.SECOND,

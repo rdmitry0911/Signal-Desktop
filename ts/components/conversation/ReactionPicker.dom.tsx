@@ -1,35 +1,44 @@
 // Copyright 2020 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import React, { useCallback, useState, useEffect } from 'react';
-import { Button } from 'react-aria-components';
-import { useDelayedRestoreFocus } from '../../hooks/useRestoreFocus.dom.js';
-import type { LocalizerType, ThemeType } from '../../types/Util.std.js';
+import {
+  useCallback,
+  useState,
+  useEffect,
+  type HTMLProps,
+  forwardRef,
+  useEffectEvent,
+} from 'react';
+import { useDelayedRestoreFocus } from '../../hooks/useRestoreFocus.dom.ts';
+import type { LocalizerType, ThemeType } from '../../types/Util.std.ts';
 import {
   ReactionPickerPicker,
   ReactionPickerPickerEmojiButton,
   ReactionPickerPickerStyle,
-} from '../ReactionPickerPicker.dom.js';
-import type { EmojiVariantKey } from '../fun/data/emojis.std.js';
-import { getEmojiVariantByKey } from '../fun/data/emojis.std.js';
-import { FunEmojiPicker } from '../fun/FunEmojiPicker.dom.js';
-import type { FunEmojiSelection } from '../fun/panels/FunPanelEmojis.dom.js';
+} from '../ReactionPickerPicker.dom.tsx';
+import { FunEmojiPicker } from '../fun/FunEmojiPicker.dom.tsx';
+import type { FunEmojiSelection } from '../fun/panels/FunPanelEmojis.dom.tsx';
+import type { Emoji } from '@signalapp/emoji';
+import { tinykeys } from 'tinykeys';
 
 export type OwnProps = {
+  /** Focus the first emoji button on mount; defaults to true */
+  autoFocus?: boolean;
   i18n: LocalizerType;
-  selected?: string;
+  selected?: Emoji.Variant;
   onClose?: () => unknown;
-  onPick: (emoji: string) => unknown;
-  preferredReactionEmoji: ReadonlyArray<string>;
+  onPick: (emoji: Emoji.Variant) => unknown;
+  preferredReactionEmoji: ReadonlyArray<Emoji.Variant>;
   theme?: ThemeType;
-  messageEmojis?: ReadonlyArray<EmojiVariantKey>;
+  messageEmojis?: ReadonlyArray<Emoji.Variant>;
 };
 
-export type Props = OwnProps & Pick<React.HTMLProps<HTMLDivElement>, 'style'>;
+export type Props = OwnProps & Pick<HTMLProps<HTMLDivElement>, 'style'>;
 
-export const ReactionPicker = React.forwardRef<HTMLDivElement, Props>(
+export const ReactionPicker = forwardRef<HTMLDivElement, Props>(
   function ReactionPickerInner(
     {
+      autoFocus = true,
       i18n,
       onClose,
       onPick,
@@ -43,20 +52,25 @@ export const ReactionPicker = React.forwardRef<HTMLDivElement, Props>(
   ) {
     const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
 
-    // Handle escape key
+    const onEscapeShortcut = useEffectEvent((event: KeyboardEvent) => {
+      if (onClose == null) {
+        return;
+      }
+
+      if (emojiPickerOpen) {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    });
+
     useEffect(() => {
-      const handler = (e: KeyboardEvent) => {
-        if (onClose && e.key === 'Escape' && !emojiPickerOpen) {
-          onClose();
-        }
-      };
-
-      document.addEventListener('keydown', handler);
-
-      return () => {
-        document.removeEventListener('keydown', handler);
-      };
-    }, [onClose, emojiPickerOpen]);
+      return tinykeys(document, {
+        Escape: onEscapeShortcut,
+      });
+    }, []);
 
     const handleFunEmojiPickerOpenChange = useCallback((open: boolean) => {
       setEmojiPickerOpen(open);
@@ -64,8 +78,7 @@ export const ReactionPicker = React.forwardRef<HTMLDivElement, Props>(
 
     const onSelectEmoji = useCallback(
       (emojiSelection: FunEmojiSelection) => {
-        const variant = getEmojiVariantByKey(emojiSelection.variantKey);
-        onPick(variant.value);
+        onPick(emojiSelection.emoji);
       },
       [onPick]
     );
@@ -84,7 +97,7 @@ export const ReactionPicker = React.forwardRef<HTMLDivElement, Props>(
         style={style}
       >
         {preferredReactionEmoji.map((emoji, index) => {
-          const maybeFocusRef = index === 0 ? focusRef : undefined;
+          const maybeFocusRef = autoFocus && index === 0 ? focusRef : undefined;
           const isSelected = emoji === selected;
 
           return (
@@ -93,7 +106,7 @@ export const ReactionPicker = React.forwardRef<HTMLDivElement, Props>(
               isSelected={isSelected}
               // The index is the only thing that uniquely identifies the emoji, because
               //   there can be duplicates in the list.
-              // eslint-disable-next-line react/no-array-index-key
+              // oxlint-disable-next-line react/no-array-index-key
               key={index}
               onClick={() => {
                 onPick(emoji);
@@ -121,7 +134,8 @@ export const ReactionPicker = React.forwardRef<HTMLDivElement, Props>(
             closeOnSelect
             messageEmojis={messageEmojis}
           >
-            <Button
+            <button
+              type="button"
               aria-label={i18n('icu:Reactions--more')}
               className="module-ReactionPickerPicker__button module-ReactionPickerPicker__button--more"
             />

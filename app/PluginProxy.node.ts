@@ -16,7 +16,7 @@ import {
   formatAddress,
   parseAddress,
   type NetworkAddress,
-} from './PluginNetwork.node.js';
+} from './PluginNetwork.node.ts';
 
 const CONNECT_TIMEOUT_MS = 15_000;
 const MAX_CONNECTIONS = 64;

@@ -1,19 +1,16 @@
 // Copyright 2019 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
-
-import type { ThunkAction, ThunkDispatch } from 'redux-thunk';
 import lodash from 'lodash';
-
 import type { ReadonlyDeep } from 'type-fest';
-import type { StateType as RootStateType } from '../reducer.preload.js';
-import { filterAndSortConversations } from '../../util/filterAndSortConversations.std.js';
-import type { ClientSearchResultMessageType } from '../../sql/Interface.std.js';
-import { DataReader } from '../../sql/Client.preload.js';
-import { makeLookup } from '../../util/makeLookup.std.js';
-import { isNotNil } from '../../util/isNotNil.std.js';
-import type { ServiceIdString } from '../../types/ServiceId.std.js';
-import type { BoundActionCreatorsMapObject } from '../../hooks/useBoundActions.std.js';
-import { useBoundActions } from '../../hooks/useBoundActions.std.js';
+import type { StateType as RootStateType } from '../reducer.preload.ts';
+import { filterAndSortConversations } from '../../util/filterAndSortConversations.std.ts';
+import type { ClientSearchResultMessageType } from '../../sql/Interface.std.ts';
+import { DataReader } from '../../sql/Client.dom.ts';
+import { makeLookup } from '../../util/makeLookup.std.ts';
+import { isNotNil } from '../../util/isNotNil.std.ts';
+import type { ServiceIdString } from '../../types/ServiceId.std.ts';
+import type { BoundActionCreatorsMapObject } from '../../hooks/useBoundActions.std.ts';
+import { useBoundActions } from '../../hooks/useBoundActions.std.ts';
 
 import type {
   ConversationType,
@@ -24,31 +21,36 @@ import type {
   ShowArchivedConversationsActionType,
   MessageType,
   ConversationLookupType,
-} from './conversations.preload.js';
+} from './conversations.preload.ts';
 import {
   getFilterByUnread,
   getIsActivelySearching,
   getQuery,
   getSearchConversation,
-} from '../selectors/search.preload.js';
-import { getAllConversations } from '../selectors/conversations.dom.js';
+} from '../selectors/search.preload.ts';
+import { getAllConversations } from '../selectors/conversations.dom.ts';
 import {
   getIntl,
   getRegionCode,
   getUserConversationId,
-} from '../selectors/user.std.js';
-import { strictAssert } from '../../util/assert.std.js';
+} from '../selectors/user.std.ts';
+import { strictAssert } from '../../util/assert.std.ts';
 import {
   CONVERSATION_UNLOADED,
   TARGETED_CONVERSATION_CHANGED,
-} from './conversations.preload.js';
-import { removeDiacritics } from '../../util/removeDiacritics.std.js';
-import { createLogger } from '../../logging/log.std.js';
-import { searchConversationTitles } from '../../util/searchConversationTitles.std.js';
-import { isDirectConversation } from '../../util/whatTypeOfConversation.dom.js';
-import { isConversationSMSOnly } from '../../util/isConversationSMSOnly.std.js';
-import { isConversationUnread } from '../../util/countUnreadStats.std.js';
-import { getSelectedConversationId } from '../selectors/nav.std.js';
+} from './conversations.preload.ts';
+import { removeDiacritics } from '../../util/removeDiacritics.std.ts';
+import { createLogger } from '../../logging/log.std.ts';
+import { searchConversationTitles } from '../../util/searchConversationTitles.std.ts';
+import { isDirectConversation } from '../../util/whatTypeOfConversation.dom.ts';
+import { isConversationSMSOnly } from '../../util/isConversationSMSOnly.std.ts';
+import { isConversationUnread } from '../../util/countUnreadStats.std.ts';
+import { getSelectedConversationId } from '../selectors/nav.std.ts';
+import type {
+  AsyncStateThunk,
+  StateDispatch,
+  SyncStateThunk,
+} from '../types.std.ts';
 
 const { debounce, omit, reject } = lodash;
 
@@ -197,12 +199,7 @@ function startSearch(): StartSearchActionType {
     payload: null,
   };
 }
-function clearSearchQuery(): ThunkAction<
-  void,
-  RootStateType,
-  unknown,
-  ClearSearchQueryActionType
-> {
+function clearSearchQuery(): AsyncStateThunk<ClearSearchQueryActionType> {
   return async (dispatch, getState) => {
     dispatch({
       type: 'SEARCH_QUERY_CLEAR',
@@ -227,12 +224,7 @@ function endSearch(): EndSearchActionType {
     payload: null,
   };
 }
-function endConversationSearch(): ThunkAction<
-  void,
-  RootStateType,
-  unknown,
-  EndConversationSearchActionType
-> {
+function endConversationSearch(): AsyncStateThunk<EndConversationSearchActionType> {
   return async (dispatch, getState) => {
     dispatch({
       type: 'END_CONVERSATION_SEARCH',
@@ -254,12 +246,7 @@ function searchInConversation(
   };
 }
 
-function refreshSearch(): ThunkAction<
-  void,
-  RootStateType,
-  unknown,
-  RefreshSearchActionType
-> {
+function refreshSearch(): SyncStateThunk<RefreshSearchActionType> {
   return (dispatch, getState) => {
     const state = getState();
 
@@ -282,12 +269,7 @@ function refreshSearch(): ThunkAction<
 export function updateSearchResultsOnConversationUpdate(
   oldConversationLookup: ConversationLookupType,
   updatedConversations: Array<ConversationType>
-): ThunkAction<
-  void,
-  RootStateType,
-  unknown,
-  MaybeRemoveReadConversationsActionType
-> {
+): SyncStateThunk<MaybeRemoveReadConversationsActionType> {
   return (dispatch, getState) => {
     const state = getState();
 
@@ -347,12 +329,7 @@ function shouldRemoveConversationFromUnreadList(
 
 export function maybeRemoveReadConversations(
   conversationIds: Array<string>
-): ThunkAction<
-  void,
-  RootStateType,
-  unknown,
-  MaybeRemoveReadConversationsActionType
-> {
+): SyncStateThunk<MaybeRemoveReadConversationsActionType> {
   return (dispatch, getState) => {
     const state = getState();
     const {
@@ -376,7 +353,7 @@ export function maybeRemoveReadConversations(
 
 function updateFilterByUnread(
   filterByUnread: boolean
-): ThunkAction<void, RootStateType, unknown, UpdateFilterByUnreadActionType> {
+): SyncStateThunk<UpdateFilterByUnreadActionType> {
   return (dispatch, getState) => {
     dispatch({
       type: 'FILTER_BY_UNREAD_UPDATE',
@@ -394,7 +371,7 @@ function updateFilterByUnread(
 
 function updateSearchTerm(
   query: string
-): ThunkAction<void, RootStateType, unknown, UpdateSearchTermActionType> {
+): SyncStateThunk<UpdateSearchTermActionType> {
   return (dispatch, getState) => {
     dispatch({
       type: 'SEARCH_UPDATE',
@@ -413,9 +390,7 @@ const doSearch = debounce(
     dispatch,
     state,
   }: Readonly<{
-    dispatch: ThunkDispatch<
-      RootStateType,
-      unknown,
+    dispatch: StateDispatch<
       | SearchMessagesResultsFulfilledActionType
       | SearchDiscussionsResultsFulfilledActionType
     >;
@@ -441,16 +416,6 @@ const doSearch = debounce(
     const MAX_MATCHING_CONTACTS = 100;
 
     void (async () => {
-      if (filterByUnread) {
-        dispatch({
-          type: 'SEARCH_MESSAGES_RESULTS_FULFILLED',
-          payload: {
-            messages: [],
-            query,
-          },
-        });
-        return;
-      }
       const segmenter = new Intl.Segmenter([], { granularity: 'word' });
       const queryWords = [...segmenter.segment(query)]
         .filter(word => word.isWordLike)
@@ -468,6 +433,7 @@ const doSearch = debounce(
         query,
         searchConversationId,
         contactServiceIdsMatchingQuery,
+        filterByUnread,
       });
 
       dispatch({
@@ -529,10 +495,12 @@ async function queryMessages({
   query,
   searchConversationId,
   contactServiceIdsMatchingQuery,
+  filterByUnread,
 }: {
   query: string;
   searchConversationId?: string;
   contactServiceIdsMatchingQuery?: Array<ServiceIdString>;
+  filterByUnread: boolean;
 }): Promise<Array<ClientSearchResultMessageType>> {
   try {
     if (query.trim().length === 0) {
@@ -540,16 +508,18 @@ async function queryMessages({
     }
 
     if (searchConversationId) {
-      return dataSearchMessages({
+      return await dataSearchMessages({
         query,
         conversationId: searchConversationId,
         contactServiceIdsMatchingQuery,
+        filterByUnread: false,
       });
     }
 
-    return dataSearchMessages({
+    return await dataSearchMessages({
       query,
       contactServiceIdsMatchingQuery,
+      filterByUnread,
     });
   } catch (e) {
     return [];
@@ -624,10 +594,7 @@ async function queryConversationsAndContacts(
   // Split into two groups - active conversations and items just from address book
   let conversationIds: Array<string> = [];
   let contactIds: Array<string> = [];
-  const max = searchResults.length;
-  for (let i = 0; i < max; i += 1) {
-    const conversation = searchResults[i];
-
+  for (const conversation of searchResults) {
     if (conversation.type === 'direct' && !conversation.lastMessage) {
       contactIds.push(conversation.id);
     } else {
@@ -639,7 +606,7 @@ async function queryConversationsAndContacts(
   // inject synthetic Note to Self only in the contacts list.
   // If we're filtering by unread, no contacts are shown anyway, so we show it in the
   // normal flow of the conversations list.
-  if (!filterByUnread && noteToSelf.indexOf(query.toLowerCase()) !== -1) {
+  if (!filterByUnread && noteToSelf.includes(query.toLowerCase())) {
     // ensure that we don't have duplicates in our results
     contactIds = contactIds.filter(id => id !== ourConversationId);
     conversationIds = conversationIds.filter(id => id !== ourConversationId);

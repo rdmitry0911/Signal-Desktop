@@ -3,34 +3,32 @@
 
 import {
   ErrorCode,
-  KEMPublicKey,
   LibSignalErrorBase,
-  PreKeyBundle,
+  type PreKeyBundle,
   processPreKeyBundle,
   ProtocolAddress,
-  PublicKey,
 } from '@signalapp/libsignal-client';
+import { GroupSendFullToken } from '@signalapp/libsignal-client/zkgroup.js';
 
 import {
   OutgoingIdentityKeyError,
   UnregisteredUserError,
-} from './Errors.std.js';
-import { Sessions, IdentityKeys } from '../LibSignalStores.preload.js';
-import { Address } from '../types/Address.std.js';
-import { QualifiedAddress } from '../types/QualifiedAddress.std.js';
-import type { ServiceIdString } from '../types/ServiceId.std.js';
+} from './Errors.std.ts';
+import { Sessions, IdentityKeys } from '../LibSignalStores.node.ts';
+import { Address } from '../types/Address.std.ts';
+import { QualifiedAddress } from '../types/QualifiedAddress.std.ts';
+import type { ServiceIdString } from '../types/ServiceId.std.ts';
 import type {
   getKeysForServiceId as doGetKeysForServiceId,
   getKeysForServiceIdUnauth,
-  ServerKeysType,
-} from './WebAPI.preload.js';
-import { createLogger } from '../logging/log.std.js';
-import { isRecord } from '../util/isRecord.std.js';
-import type { GroupSendToken } from '../types/GroupSendEndorsements.std.js';
-import { HTTPError } from '../types/HTTPError.std.js';
-import { onFailedToSendWithEndorsements } from '../util/groupSendEndorsements.preload.js';
-import { signalProtocolStore } from '../SignalProtocolStore.preload.js';
-import { itemStorage } from './Storage.preload.js';
+  PreKeysAuthType,
+} from './WebAPI.preload.ts';
+import { createLogger } from '../logging/log.std.ts';
+import * as Bytes from '../Bytes.std.ts';
+import type { GroupSendToken } from '../types/GroupSendEndorsements.std.ts';
+import { ZERO_ACCESS_KEY } from '../types/SealedSender.std.ts';
+import { signalProtocolStore } from '../SignalProtocolStore.preload.ts';
+import { itemStorage } from './Storage.dom.ts';
 
 const log = createLogger('getKeysForServiceId');
 
@@ -47,20 +45,23 @@ export async function getKeysForServiceId(
   groupSendToken: GroupSendToken | null
 ): Promise<{ accessKeyFailed?: boolean }> {
   try {
-    const { keys, accessKeyFailed } = await getServerKeys(
+    const { preKeyBundles, accessKeyFailed } = await getServerKeys(
       serviceId,
       server,
       accessKey,
       groupSendToken
     );
 
-    await handleServerKeys(serviceId, keys, devicesToUpdate);
+    await handleServerKeys(serviceId, preKeyBundles, devicesToUpdate);
 
     return {
       accessKeyFailed,
     };
   } catch (error) {
-    if (error instanceof HTTPError && error.code === 404) {
+    if (
+      error instanceof LibSignalErrorBase &&
+      error.is(ErrorCode.ServiceIdNotFound)
+    ) {
       await signalProtocolStore.archiveAllSessions(serviceId);
 
       throw new UnregisteredUserError(serviceId, error);
@@ -70,12 +71,25 @@ export async function getKeysForServiceId(
   }
 }
 
-function isUnauthorizedError(error: unknown) {
+function isUnauthorizedError(error: unknown): boolean {
   return (
-    isRecord(error) &&
-    typeof error.code === 'number' &&
-    (error.code === 401 || error.code === 403)
+    error instanceof LibSignalErrorBase &&
+    error.is(ErrorCode.RequestUnauthorized)
   );
+}
+
+function toPreKeysAuth(accessKey: string): PreKeysAuthType {
+  if (accessKey === ZERO_ACCESS_KEY) {
+    return 'unrestricted';
+  }
+  return { accessKey: Bytes.fromBase64(accessKey) };
+}
+
+function shouldUpdateDevice(
+  deviceId: number,
+  devicesToUpdate: ReadonlyArray<number> | null
+): boolean {
+  return devicesToUpdate == null || devicesToUpdate.includes(deviceId);
 }
 
 async function getServerKeys(
@@ -83,19 +97,21 @@ async function getServerKeys(
   server: ServerType,
   accessKey: string | null,
   groupSendToken: GroupSendToken | null
-): Promise<{ accessKeyFailed: boolean; keys: ServerKeysType }> {
+): Promise<{
+  accessKeyFailed: boolean;
+  preKeyBundles: ReadonlyArray<PreKeyBundle>;
+}> {
   // Return true only when attempted with access key
   let accessKeyFailed = false;
 
   if (accessKey != null) {
     // Try the access key first
     try {
-      const keys = await server.getKeysForServiceIdUnauth(
+      const { preKeyBundles } = await server.getKeysForServiceIdUnauth(
         serviceId,
-        undefined,
-        { accessKey }
+        toPreKeysAuth(accessKey)
       );
-      return { keys, accessKeyFailed };
+      return { preKeyBundles, accessKeyFailed };
     } catch (error) {
       accessKeyFailed = true;
       if (!isUnauthorizedError(error)) {
@@ -106,83 +122,52 @@ async function getServerKeys(
 
   if (groupSendToken != null) {
     try {
-      const keys = await server.getKeysForServiceIdUnauth(
+      const { preKeyBundles } = await server.getKeysForServiceIdUnauth(
         serviceId,
-        undefined,
-        { groupSendToken }
+        new GroupSendFullToken(groupSendToken)
       );
-      return { keys, accessKeyFailed };
+      return { preKeyBundles, accessKeyFailed };
     } catch (error) {
       if (!isUnauthorizedError(error)) {
         throw error;
-      } else {
-        onFailedToSendWithEndorsements(error);
       }
     }
   }
 
-  return {
-    keys: await server.getKeysForServiceId(serviceId),
-    accessKeyFailed,
-  };
+  const { preKeyBundles } = await server.getKeysForServiceId(serviceId);
+  return { preKeyBundles, accessKeyFailed };
 }
 
 async function handleServerKeys(
   serviceId: ServiceIdString,
-  response: ServerKeysType,
-  devicesToUpdate: Array<number> | null
+  preKeyBundles: ReadonlyArray<PreKeyBundle>,
+  devicesToUpdate: ReadonlyArray<number> | null
 ): Promise<void> {
   const ourAci = itemStorage.user.getCheckedAci();
-  const sessionStore = new Sessions({ ourServiceId: ourAci });
-  const identityKeyStore = new IdentityKeys({ ourServiceId: ourAci });
+  const ourDeviceId = itemStorage.user.getCheckedDeviceId();
+  const sessionStore = new Sessions({
+    signalProtocolStore,
+    ourServiceId: ourAci,
+  });
+  const identityKeyStore = new IdentityKeys({
+    signalProtocolStore,
+    ourServiceId: ourAci,
+  });
 
   await Promise.all(
-    response.devices.map(async device => {
-      const { deviceId, registrationId, pqPreKey, preKey, signedPreKey } =
-        device;
-      if (devicesToUpdate != null && !devicesToUpdate.includes(deviceId)) {
+    preKeyBundles.map(async preKeyBundle => {
+      const deviceId = preKeyBundle.deviceId();
+      if (!shouldUpdateDevice(deviceId, devicesToUpdate)) {
         return;
       }
 
-      if (device.registrationId === 0) {
+      if (preKeyBundle.registrationId() === 0) {
         log.info(
           `handleServerKeys/${serviceId}: Got device registrationId zero!`
         );
       }
-      if (!signedPreKey) {
-        throw new Error(
-          `getKeysForIdentifier/${serviceId}: Missing signed prekey for deviceId ${deviceId}`
-        );
-      }
-      if (!pqPreKey) {
-        throw new Error(
-          `getKeysForIdentifier/${serviceId}: Missing signed PQ prekey for deviceId ${deviceId}`
-        );
-      }
       const protocolAddress = ProtocolAddress.new(serviceId, deviceId);
-      const preKeyId = preKey?.keyId || null;
-      const preKeyObject = preKey
-        ? PublicKey.deserialize(preKey.publicKey)
-        : null;
-      const signedPreKeyObject = PublicKey.deserialize(signedPreKey.publicKey);
-      const identityKey = PublicKey.deserialize(response.identityKey);
-
-      const { keyId: pqPreKeyId, signature: pqPreKeySignature } = pqPreKey;
-      const pqPreKeyPublic = KEMPublicKey.deserialize(pqPreKey.publicKey);
-
-      const preKeyBundle = PreKeyBundle.new(
-        registrationId,
-        deviceId,
-        preKeyId,
-        preKeyObject,
-        signedPreKey.keyId,
-        signedPreKeyObject,
-        signedPreKey.signature,
-        identityKey,
-        pqPreKeyId,
-        pqPreKeyPublic,
-        pqPreKeySignature
-      );
+      const localAddress = ProtocolAddress.new(ourAci, ourDeviceId);
 
       const address = new QualifiedAddress(
         ourAci,
@@ -194,6 +179,7 @@ async function handleServerKeys(
           processPreKeyBundle(
             preKeyBundle,
             protocolAddress,
+            localAddress,
             sessionStore,
             identityKeyStore
           )
@@ -201,7 +187,7 @@ async function handleServerKeys(
       } catch (error) {
         if (
           error instanceof LibSignalErrorBase &&
-          error.code === ErrorCode.UntrustedIdentity
+          error.is(ErrorCode.UntrustedIdentity)
         ) {
           throw new OutgoingIdentityKeyError(serviceId, error);
         }

@@ -8,17 +8,16 @@ import { join } from 'node:path';
 import SQL from '@signalapp/sqlcipher';
 
 import {
-  MAX_SCHEMA_VERSION,
   OUR_SCHEMA_VERSION,
   prepareHistoryDatabase,
-} from '../../../app/historyDatabase.main.js';
+} from '../../../app/historyDatabase.main.ts';
 import {
   createHistoryDatabase,
   HISTORY_ACI,
   HISTORY_KEY,
   HISTORY_POOL,
   historyIdentity,
-} from '../../test-helpers/desktopHistory.node.js';
+} from '../../test-helpers/desktopHistory.node.ts';
 
 const DAY = 24 * 60 * 60;
 
@@ -140,50 +139,17 @@ describe('historyDatabase', () => {
     assert.deepEqual([messages, stories, shortLived, viewOnce], [7, 1, 2, 1]);
   });
 
-  it('reads the newest version it knows, and says so for a newer one', () => {
-    create(
-      {
-        version: MAX_SCHEMA_VERSION,
-        items: {
-          blocked: [{ e164: '+1', blockedAt: 1 }],
-          'blocked-uuids': [{ serviceId: HISTORY_ACI, blockedAt: 1 }],
-          'blocked-groups': [{ groupId: 'group', blockedAt: 1 }],
-          avatarUrl: 'https://cdn.example.com/profiles/one',
-        },
-      },
-      db =>
-        db.exec(`
-          ALTER TABLE conversations ADD COLUMN bubbleColorPreset TEXT;
-          INSERT INTO conversations VALUES
-            ('a', '{"notifyForMentionsIfMuted":false}', 'teal'),
-            ('b', '{"notifyForMentionsIfMuted":true}', NULL);
-        `)
-    );
-    prepareHistoryDatabase(path, HISTORY_KEY);
-    const items = getItems();
-    assert.deepEqual(items.blocked, ['+1']);
-    assert.deepEqual(items['blocked-uuids'], [HISTORY_ACI]);
-    assert.deepEqual(items['blocked-groups'], ['group']);
-    assert.strictEqual(items.avatarUrl, 'profiles/one');
-    const [a, b] = read(db =>
-      db
-        .prepare('SELECT json FROM conversations ORDER BY id', { pluck: true })
-        .all<string>()
-    ).map(json => JSON.parse(json));
-    assert.isTrue(a.dontNotifyForMentionsIfMuted);
-    assert.strictEqual(a.conversationColor, 'teal');
-    assert.notProperty(b, 'dontNotifyForMentionsIfMuted');
-    assert.notProperty(b, 'conversationColor');
-    const version = () =>
-      read(db => db.pragma('user_version', { simple: true }));
-    assert.strictEqual(version(), OUR_SCHEMA_VERSION);
-
-    read(db => db.pragma(`user_version = ${MAX_SCHEMA_VERSION + 1}`));
+  it('says so if Signal Desktop is newer than it', () => {
+    create({ version: OUR_SCHEMA_VERSION + 1 });
     assert.throws(
       () => prepareHistoryDatabase(path, HISTORY_KEY),
       /newer than this version of Rinq knows/
     );
-    assert.strictEqual(version(), MAX_SCHEMA_VERSION + 1);
+    // It is left as it was.
+    assert.strictEqual(
+      read(db => db.pragma('user_version', { simple: true })),
+      OUR_SCHEMA_VERSION + 1
+    );
   });
 
   it('says what is wrong when the account is not complete', () => {
