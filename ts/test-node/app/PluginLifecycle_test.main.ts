@@ -23,6 +23,10 @@ describe('PluginLifecycle', () => {
     const tokens = getTokens(['signal/exportLocalBackup']);
     assert.hasAllKeys(tokens, ['signal/exportLocalBackup', sign]);
     assert.isTrue(grants.validate(tokens[sign], 'test', sign).ok);
+    assert.hasAllKeys(getTokens(['signal/openDesktopHistory']), [
+      'signal/openDesktopHistory',
+      sign,
+    ]);
     assert.hasAllKeys(getTokens(['signal/importLocalBackup']), [
       'signal/importLocalBackup',
     ]);

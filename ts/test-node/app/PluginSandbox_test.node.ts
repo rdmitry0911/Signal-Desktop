@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { assert } from 'chai';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
   existsSync,
   mkdirSync,
@@ -13,11 +14,14 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 
 import {
   checkSandbox,
+  getIsolatedAppCommand,
   getMacProfile,
   getSandboxCommand,
 } from '../../../app/PluginSandbox.node.js';
@@ -102,6 +106,49 @@ describe('PluginSandbox', () => {
     );
     // Only the loopback of its own network.
     assert.match(output, /\n1\n$/);
+  });
+
+  it('gives the app itself no network, and lets it write in one place', async function (this: Mocha.Context) {
+    if (await checkSandbox()) {
+      this.skip();
+    }
+    const listener = createServer(socket => socket.destroy());
+    listener.listen(0, '127.0.0.1');
+    await once(listener, 'listening');
+    const { port } = listener.address() as AddressInfo;
+    const { DISPLAY } = process.env;
+    process.env.DISPLAY ??= ':0';
+    const work = join(root, 'exchange');
+    const script = `
+      (echo > /dev/tcp/127.0.0.1/${port}) 2>/dev/null && echo connects
+      (echo x > ${root}/state/new) 2>/dev/null && echo "writes elsewhere"
+      echo $TZ > ${work}/new; cat ${root}/package/file`;
+    const command = getIsolatedAppCommand({
+      program: '/bin/bash',
+      args: ['-c', script],
+      appPaths: [join(root, 'package'), '/bin'].map(it => realpathSync(it)),
+      directory: work,
+      timeZone: 'Asia/Tokyo',
+    });
+    const run = promisify(execFile);
+    try {
+      // The same without the sandbox does connect.
+      const free = await run('/bin/bash', ['-c', script]);
+      assert.include(free.stdout, 'connects\nwrites elsewhere\n');
+      rmSync(join(root, 'state', 'new'));
+
+      const { stdout } = await run(command.file, command.args, command);
+      assert.strictEqual(stdout, 'packaged');
+      assert.strictEqual(
+        readFileSync(join(work, 'new'), 'utf8'),
+        'Asia/Tokyo\n'
+      );
+    } finally {
+      listener.close();
+      if (DISPLAY == null) {
+        delete process.env.DISPLAY;
+      }
+    }
   });
 
   describe('preparePluginDirectories', () => {

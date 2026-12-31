@@ -9,7 +9,7 @@
 
 import { execFile } from 'node:child_process';
 import { lstatSync, readlinkSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 import {
@@ -238,6 +238,102 @@ function getMacCommand(options: SandboxOptions): SandboxCommand {
     env: options.env,
     cwd: options.pluginDir,
   };
+}
+
+// ---- The app itself without network; see IsolatedBackup.main.ts
+
+export type IsolatedAppOptions = Readonly<{
+  program: string;
+  args: ReadonlyArray<string>;
+  appPaths: ReadonlyArray<string>;
+  /** The only place where it may write. All paths must be real paths, without links. */
+  directory: string;
+  /** Such as `Europe/Paris`: the sandbox of Linux hides where the system has it. */
+  timeZone: string;
+}>;
+
+/** Even a window that nobody sees needs a display on Linux. */
+function getDisplay(): { args: Array<string>; env: Record<string, string> } {
+  const { DISPLAY, WAYLAND_DISPLAY, XDG_RUNTIME_DIR, XAUTHORITY, HOME } =
+    process.env;
+  const screen = /^(?:unix)?:(\d+)/.exec(DISPLAY ?? '')?.[1];
+  if (screen != null) {
+    const socket = `/tmp/.X11-unix/X${screen}`;
+    const authority = XAUTHORITY || join(HOME ?? '/', '.Xauthority');
+    return {
+      args: [
+        ...['--ro-bind-try', socket, socket],
+        ...['--ro-bind-try', authority, authority],
+      ],
+      env: { DISPLAY: `:${screen}`, XAUTHORITY: authority },
+    };
+  }
+  if (WAYLAND_DISPLAY && XDG_RUNTIME_DIR) {
+    const socket = resolve(XDG_RUNTIME_DIR, WAYLAND_DISPLAY);
+    return {
+      args: ['--ro-bind', socket, socket],
+      env: { WAYLAND_DISPLAY: socket, XDG_RUNTIME_DIR: dirname(socket) },
+    };
+  }
+  throw new Error('no display on this computer');
+}
+
+function getLinuxIsolatedCommand(options: IsolatedAppOptions): SandboxCommand {
+  const display = getDisplay();
+  const args = [...getSystemArgs(), ...display.args];
+  for (const path of options.appPaths) {
+    args.push('--ro-bind', path, path);
+  }
+  args.push('--bind', options.directory, options.directory);
+  const env = {
+    ...display.env,
+    HOME: options.directory,
+    TZ: options.timeZone,
+  };
+  for (const [name, value] of Object.entries(env)) {
+    args.push('--setenv', name, value);
+  }
+  const ozone = `--ozone-platform=${display.env.DISPLAY ? 'x11' : 'wayland'}`;
+  args.push('--chdir', options.directory, '--', options.program);
+  return getBwrap([...args, ...options.args, ozone]);
+}
+
+/** It is our own code, so this only takes away what it must not use by mistake. */
+function getMacIsolatedCommand(options: IsolatedAppOptions): SandboxCommand {
+  const profile = `(version 1)
+(allow default)
+(deny network*)
+(deny mach-lookup
+  (global-name "com.apple.nsurlsessiond")
+  (global-name "com.apple.nsurlstorage-cache"))
+(deny process-exec*)
+(allow process-exec* ${subpaths(options.appPaths)})
+(deny file-write*)
+(allow file-write* (literal "/dev/null") ${subpaths([options.directory])})
+`;
+  return {
+    file: SANDBOX_EXEC,
+    args: ['-p', profile, options.program, ...options.args],
+    env: {
+      HOME: options.directory,
+      TMPDIR: options.directory,
+      TZ: options.timeZone,
+    },
+    cwd: options.directory,
+  };
+}
+
+export function getIsolatedAppCommand(
+  options: IsolatedAppOptions
+): SandboxCommand {
+  switch (process.platform) {
+    case 'linux':
+      return getLinuxIsolatedCommand(options);
+    case 'darwin':
+      return getMacIsolatedCommand(options);
+    default:
+      throw new Error(`no sandbox for ${process.platform}`);
+  }
 }
 
 // ----

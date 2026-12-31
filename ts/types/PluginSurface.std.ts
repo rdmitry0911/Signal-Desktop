@@ -303,8 +303,16 @@ export type PluginWindowRequest =
       reason: string | null;
       pluginName: string;
     }>
-  | Readonly<{ type: 'history'; pluginName: string }>
+  | Readonly<{
+      type: 'history';
+      pluginName: string;
+      /** Rinq imports the messages while it links. Otherwise they go into a file. */
+      isForImport: boolean;
+    }>
   | Readonly<{ type: 'sign'; statement: string; aci: string }>;
+
+/** Comes before the statement in what the key of the account signs. */
+export const STATEMENT_PREFIX = 'rinq-backup-statement-v1\0';
 
 export const pluginWindowResultSchema = z.discriminatedUnion('ok', [
   z.object({

@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Aci, Pni, ServiceId } from '@signalapp/libsignal-client';
-import { BackupJsonExporter } from '@signalapp/libsignal-client/dist/MessageBackup.js';
+import {
+  BackupJsonExporter,
+  OnlineBackupValidator,
+  Purpose,
+} from '@signalapp/libsignal-client/dist/MessageBackup.js';
 import pMap from 'p-map';
 import pTimeout from 'p-timeout';
 import { Readable } from 'node:stream';
@@ -297,6 +301,8 @@ export class BackupExportStream extends Readable {
   #nextRecipientId = 1n;
   #flushResolve: (() => void) | undefined;
   #jsonExporter: BackupJsonExporter | undefined;
+  // Only to leave out broken messages.
+  #validator: OnlineBackupValidator | undefined;
 
   // Map from custom color uuid to an index in accountSettings.customColors
   // array.
@@ -414,9 +420,14 @@ export class BackupExportStream extends Readable {
       this.#jsonExporter = exporter;
       this.push(`${initialChunk}\n`);
     } else {
-      for (const chunk of encodeDelimited(
-        Backups.BackupInfo.encode(backupInfo)
-      )) {
+      const encodedInfo = Backups.BackupInfo.encode(backupInfo);
+      if (this.#skipsBrokenMessages) {
+        this.#validator = new OnlineBackupValidator(
+          encodedInfo,
+          Purpose.RemoteBackup
+        );
+      }
+      for (const chunk of encodeDelimited(encodedInfo)) {
         this.push(chunk);
       }
     }
@@ -836,13 +847,21 @@ export class BackupExportStream extends Readable {
               return;
             }
 
-            const chatItem = await this.#toChatItem(message, {
-              aboutMe,
-              callHistoryByCallId,
-              pinnedMessagesByMessageId,
-            });
+            let chatItem: Backups.ChatItem.Params | undefined;
+            try {
+              chatItem = await this.#toChatItem(message, {
+                aboutMe,
+                callHistoryByCallId,
+                pinnedMessagesByMessageId,
+              });
+            } catch (error) {
+              if (!this.#skipsBrokenMessages) {
+                throw error;
+              }
+              log.warn('skipping a broken message', toLogFormat(error));
+            }
 
-            if (chatItem === undefined) {
+            if (chatItem === undefined || !this.#isValidFrame({ chatItem })) {
               this.#stats.skippedMessages += 1;
               // Can't be backed up.
               return;
@@ -899,7 +918,28 @@ export class BackupExportStream extends Readable {
     this.push(null);
   }
 
+  get #skipsBrokenMessages(): boolean {
+    return (
+      this.options.type === 'local-encrypted' &&
+      this.options.skipsBrokenMessages === true
+    );
+  }
+
+  /** Always true without a validator. The whole file is checked at the end, too. */
+  #isValidFrame(frame: Backups.Frame.Params['item']): boolean {
+    try {
+      this.#validator?.addFrame(Backups.Frame.encode({ item: frame }));
+      return true;
+    } catch (error) {
+      log.warn('not a valid frame', toLogFormat(error));
+      return false;
+    }
+  }
+
   #pushFrame(frame: Backups.Frame.Params['item']): void {
+    if (frame && !('chatItem' in frame)) {
+      this.#isValidFrame(frame);
+    }
     const encodedFrame = Backups.Frame.encode({ item: frame });
     if (this.options.type === 'plaintext-export') {
       const delimitedFrame = Buffer.concat(encodeDelimited(encodedFrame));

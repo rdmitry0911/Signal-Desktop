@@ -74,6 +74,7 @@ export type GrantRenewal = Readonly<{
 const INCLUDED_METHODS: Readonly<Record<string, ReadonlyArray<string>>> = {
   // It signs what the plugin has just exported.
   'signal/exportLocalBackup': ['signal/signBackupStatement'],
+  'signal/openDesktopHistory': ['signal/signBackupStatement'],
 };
 
 /**

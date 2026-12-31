@@ -1,63 +1,85 @@
 // Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The way for the messages of the official Signal Desktop on this computer to a
-// plugin that can import them.
+// The way for the messages of the official Signal Desktop on this computer to a plugin,
+// as a backup of its account. This app may be linked to another account, or to none.
 //
-//   signal/openDesktopHistory {} -> { directory, key, size } | { directory: null }
-//     `directory` is the name of a copy in SPP_PLUGIN_FILES_DIR, chosen by the host:
-//     `sql/db.sqlite`, a SQLCipher database that `key` opens (64 hex digits), and the
-//     encrypted files in `attachments.noindex`. Null when the user has said no.
-//     The copy goes away with `{ done: directory }` -> { directory: null }, or when
-//     the plugin stops. `{ cancel: true }` ends the copying; then the call fails.
-//   plugin/onHostProgress says meanwhile who has to answer, or how much is copied.
+//   signal/openDesktopHistory { directory, for_import? }
+//       -> as signal/exportLocalBackup, and { not_included }
+//     Signal's own code writes the backup from a copy, in a process without network;
+//     see IsolatedBackup.main.ts. `not_included` counts the messages that no backup of
+//     Signal takes: { stories, disappearing, other }, and the pictures that it takes out
+//     of messages that can be viewed once: { view_once_pictures }. With `for_import` this
+//     app will import it while it links, so the user is also asked about messages in the
+//     way.
+//     `{ cancel: true }` ends the work; then the call fails.
+//   signal/signBackupStatement signs afterwards with the key of the account in the copy.
+//   plugin/onHostProgress says meanwhile who has to answer, or how much is done.
 //
-// The user confirms every copy. Signal Desktop must not run meanwhile, its own files
+// The user confirms every backup. Signal Desktop must not run meanwhile, its own files
 // are only read, and its database is never opened, only the copy.
 
-import { randomBytes } from 'node:crypto';
 import { constants, type BigIntStats } from 'node:fs';
 import {
   copyFile,
   lstat,
   mkdir,
+  mkdtemp,
   readFile,
   readdir,
   readlink,
+  realpath,
+  rename,
   rm,
   stat,
 } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
-import SQL from '@signalapp/sqlcipher';
+import { basename, dirname, join, relative } from 'node:path';
+import { PrivateKey } from '@signalapp/libsignal-client';
+import { z } from 'zod';
 
 import { createLogger } from '../ts/logging/log.std.js';
-import type {
-  PluginHostProgress,
-  PluginWindowRequest,
-  PluginWindowResult,
+import {
+  STATEMENT_PREFIX,
+  type PluginHostProgress,
+  type PluginWindowRequest,
+  type PluginWindowResult,
 } from '../ts/types/PluginSurface.std.js';
+import {
+  prepareHistoryDatabase,
+  type HistoryDatabase,
+} from './historyDatabase.main.js';
+import { BACKUP, PROFILE } from './IsolatedBackup.main.js';
+import type { writeIsolatedBackup } from './IsolatedBackup.main.js';
 import type { PluginAccount } from './PluginAccount.main.js';
 import type { PluginDialogs } from './PluginDialogs.main.js';
 import { requireSpace, withoutPaths } from './pluginFileHandlers.main.js';
+import {
+  getDirectoryParam,
+  type PluginExports,
+  type WrittenBackup,
+} from './pluginExports.main.js';
 import type { PluginDirectories } from './PluginState.node.js';
 import {
   ERR_INTERNAL,
   ERR_INVALID_PARAMS,
   RpcError,
-  type JsonValue,
   type SignalHandlerMap,
 } from './SPPDispatcher.main.js';
 
 const log = createLogger('pluginHistoryHandlers');
 
 const METHOD = 'signal/openDesktopHistory';
-const COPY_PATTERN = /^[0-9a-f]{32}$/;
 const KEY_PATTERN = /^[0-9a-f]{64}$/i;
 const ATTACHMENTS = 'attachments.noindex';
 const DATABASE = join('sql', 'db.sqlite');
 // Beside the database only while Signal Desktop runs, or after a crash.
 const DATABASE_LOG = `${DATABASE}-wal`;
 const PROGRESS_INTERVAL_MS = 200;
+
+const paramsSchema = z.object({
+  directory: z.string(),
+  for_import: z.boolean().optional(),
+});
 
 /** Asks the system for the key of Signal Desktop; see HistoryKey.main.ts. */
 export type DecryptKey = (
@@ -208,27 +230,26 @@ async function copyFiles(
   }
 }
 
-/** One file that can be opened in a directory where the plugin cannot write. */
-function finishDatabase(path: string, key: string): void {
-  const db = new SQL(path);
-  try {
-    db.pragma(`key = "x'${key}'"`);
-    // Nobody needs this copy after a crash. To make it safe, the disk would first write
-    // all the files that were just copied, and this process would wait for that.
-    db.pragma('synchronous = OFF');
-    db.pragma('journal_mode = DELETE');
-    db.exec('SELECT count(*) FROM sqlite_schema');
-  } catch (error) {
-    log.warn(`cannot open the copy: ${String(error)}`);
-    throw new RpcError(ERR_INTERNAL, 'the messages of Signal do not open');
-  } finally {
-    db.close();
+function throwIfCanceled(signal: AbortSignal): void {
+  if (signal.aborted) {
+    throw new RpcError(ERR_INTERNAL, 'canceled');
   }
+}
+
+const toBase64url = (data: Uint8Array) =>
+  Buffer.from(data).toString('base64url');
+
+function signFor({ identityKey }: HistoryDatabase, statement: string) {
+  const signature = PrivateKey.deserialize(identityKey.privateKey).sign(
+    Buffer.from(STATEMENT_PREFIX + statement)
+  );
+  return { signature: toBase64url(signature) };
 }
 
 export function createHistoryHandlers({
   account,
   dialogs,
+  exports,
   askWindow,
   decryptKey,
   findProfile,
@@ -236,9 +257,11 @@ export function createHistoryHandlers({
   getName,
   onCopied,
   sendProgress,
+  writeBackup,
 }: Readonly<{
   account: PluginAccount;
   dialogs: PluginDialogs;
+  exports: PluginExports;
   askWindow: (request: PluginWindowRequest) => Promise<PluginWindowResult>;
   decryptKey: DecryptKey;
   /** See `findSignalDesktop`. */
@@ -253,57 +276,107 @@ export function createHistoryHandlers({
     method: string,
     progress: PluginHostProgress
   ) => void;
+  writeBackup: typeof writeIsolatedBackup;
 }>): SignalHandlerMap {
-  const canceled = new Set<string>();
-  const throwIfCanceled = (pluginId: string) => {
-    if (canceled.has(pluginId)) {
-      throw new RpcError(ERR_INTERNAL, 'canceled');
-    }
-  };
+  const running = new Map<string, AbortController>();
 
-  async function copyForPlugin(
-    pluginId: string,
+  async function copyProfile(
     source: string,
-    key: string
-  ): Promise<JsonValue> {
-    const { exchangeDir } = getDirectories(pluginId);
-    const files = await listFiles(source);
+    target: string,
+    files: ReadonlyArray<FileToCopy>,
+    signal: AbortSignal,
+    onCopy: (done: number) => void
+  ): Promise<void> {
     const total = getSize(files);
-    await requireSpace(exchangeDir, total);
-    const directory = randomBytes(16).toString('hex');
-    const target = join(exchangeDir, directory);
-    try {
-      const version = await getVersion(source);
-      let done = 0;
-      let reportedAt = -Infinity;
-      await copyFiles(files, source, target, copied => {
-        throwIfCanceled(pluginId);
-        done += copied;
-        const now = performance.now();
-        if (done === total || now - reportedAt >= PROGRESS_INTERVAL_MS) {
-          reportedAt = now;
-          sendProgress(pluginId, METHOD, { done, total });
-        }
-      });
-      await requireStopped(source);
-      if ((await getVersion(source)) !== version) {
-        throw new RpcError(
-          ERR_INTERNAL,
-          'Signal Desktop was started meanwhile. Quit it, then try again.'
-        );
+    const version = await getVersion(source);
+    let done = 0;
+    let reportedAt = -Infinity;
+    await copyFiles(files, source, target, copied => {
+      throwIfCanceled(signal);
+      done += copied;
+      const now = performance.now();
+      if (done === total || now - reportedAt >= PROGRESS_INTERVAL_MS) {
+        reportedAt = now;
+        onCopy(done);
       }
-      finishDatabase(join(target, DATABASE), key);
-      const size = getSize(await listFiles(target));
-      getDirectories(pluginId); // It may have stopped, and nobody would clean up.
-      onCopied(pluginId, METHOD, size);
-      return { directory, key, size };
-    } catch (error) {
-      await rm(target, { recursive: true, force: true });
-      throw error;
+    });
+    await requireStopped(source);
+    if ((await getVersion(source)) !== version) {
+      throw new RpcError(
+        ERR_INTERNAL,
+        'Signal Desktop was started meanwhile. Quit it, then try again.'
+      );
     }
   }
 
-  async function open(pluginId: string): Promise<JsonValue> {
+  /** Copies, and lets the other process write. Both are the same part of the progress. */
+  async function write(
+    pluginId: string,
+    source: string,
+    key: string,
+    directory: string,
+    report: (progress: PluginHostProgress) => void,
+    signal: AbortSignal
+  ): Promise<WrittenBackup> {
+    const { exchangeDir } = getDirectories(pluginId);
+    const files = await listFiles(source);
+    const size = getSize(files);
+    // Where the file system cannot share the data, the files are there twice for a time.
+    await requireSpace(exchangeDir, size * 2);
+    const work = await mkdtemp(join(await realpath(exchangeDir), 'history-'));
+    try {
+      const profile = join(work, PROFILE);
+      await copyProfile(source, profile, files, signal, done =>
+        report({ done, total: size * 2 })
+      );
+      onCopied(pluginId, METHOD, size);
+      const database = prepareHistoryDatabase(join(profile, DATABASE), key);
+      throwIfCanceled(signal);
+      const backup = await writeBackup({
+        key,
+        directory: work,
+        signal,
+        onProgress: (done, total) =>
+          report({
+            done: Math.floor(size * (1 + done / total)),
+            total: size * 2,
+          }),
+      });
+      // It is an empty directory, so this replaces it.
+      await rename(join(work, BACKUP), directory);
+      getDirectories(pluginId); // It may have stopped, and nobody would clean up.
+      const { messages, stories, shortLived, viewOnce } = database;
+      const other = messages - backup.messages - stories - shortLived;
+      return {
+        snapshot: basename(backup.snapshotDir),
+        backupKey: database.accountEntropyPool,
+        account: {
+          aci: database.aci,
+          identity_key: toBase64url(database.identityKey.publicKey),
+        },
+        sign: async statement => signFor(database, statement),
+        details: {
+          not_included: {
+            stories,
+            disappearing: shortLived,
+            view_once_pictures: viewOnce,
+            other: Math.max(other, 0),
+          },
+        },
+      };
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
+  }
+
+  async function open(
+    pluginId: string,
+    {
+      directory,
+      for_import: isForImport = false,
+    }: z.infer<typeof paramsSchema>,
+    signal: AbortSignal
+  ) {
     const source = await findProfile();
     if (source == null) {
       throw new RpcError(
@@ -312,47 +385,61 @@ export function createHistoryHandlers({
       );
     }
     await requireStopped(source);
-    sendProgress(pluginId, METHOD, { waiting_for: 'user' });
+    const report = (progress: PluginHostProgress) =>
+      sendProgress(pluginId, METHOD, progress);
+    report({ waiting_for: 'user' });
     const answer = await askWindow({
       type: 'history',
       pluginName: getName(pluginId),
+      isForImport,
     });
     if (!answer.ok) {
       throw new RpcError(ERR_INTERNAL, answer.error);
     }
-    const { allowed, agreedToReplace } = answer.value;
-    if (allowed !== true) {
-      return { directory: null };
-    }
+    const { agreedToReplace } = answer.value;
     if (typeof agreedToReplace === 'number') {
       dialogs.noteAgreedToReplace(pluginId, agreedToReplace);
     }
     const key = await getKey(source, (...args) => {
-      sendProgress(pluginId, METHOD, { waiting_for: 'system' });
+      report({ waiting_for: 'system' });
       return decryptKey(...args);
     });
-    sendProgress(pluginId, METHOD, {});
-    return copyForPlugin(pluginId, source, key);
+    report({});
+    return exports.write(pluginId, directory, {
+      parts: 2,
+      report,
+      write: (temporary, reportPart) =>
+        write(pluginId, source, key, temporary, reportPart, signal),
+    });
   }
 
   return {
     [METHOD]: async (pluginId, params) => {
-      const { cancel, done } = params as Record<string, unknown>;
-      if (cancel === true) {
-        canceled.add(pluginId);
-        return { directory: null };
+      if ((params as { cancel?: unknown }).cancel === true) {
+        running.get(pluginId)?.abort();
+        return {};
       }
-      if (done !== undefined) {
-        if (typeof done !== 'string' || !COPY_PATTERN.test(done)) {
-          throw new RpcError(ERR_INVALID_PARAMS, 'done: unknown directory');
-        }
-        const { exchangeDir } = getDirectories(pluginId);
-        await rm(join(exchangeDir, done), { recursive: true, force: true });
-        return { directory: null };
+      getDirectoryParam(params);
+      const parsed = paramsSchema.safeParse(params);
+      if (!parsed.success) {
+        throw new RpcError(ERR_INVALID_PARAMS, 'for_import: not valid');
       }
-      account.requireNotLinked();
-      canceled.delete(pluginId);
-      return dialogs.open(pluginId, () => withoutPaths(() => open(pluginId)));
+      if (parsed.data.for_import) {
+        account.requireNotLinked();
+      }
+      const controller = new AbortController();
+      return dialogs.open(pluginId, () =>
+        exports.exclusive(async () => {
+          running.set(pluginId, controller);
+          try {
+            return await withoutPaths(() =>
+              open(pluginId, parsed.data, controller.signal)
+            );
+          } finally {
+            running.delete(pluginId);
+          }
+        })
+      );
     },
   };
 }

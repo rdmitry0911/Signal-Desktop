@@ -40,7 +40,11 @@ export type BackupExportOptions = { abortSignal: AbortSignal } & (
       level: BackupLevel;
     }
   | { type: 'plaintext-export' }
-  | { type: 'local-encrypted' }
+  | {
+      type: 'local-encrypted';
+      /** Leave out a message that cannot be exported, instead of giving up. */
+      skipsBrokenMessages?: boolean;
+    }
 );
 
 export type BackupImportOptions = (

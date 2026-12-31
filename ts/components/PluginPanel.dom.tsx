@@ -31,7 +31,7 @@ const BUTTON_VARIANTS = {
   primary: 'primary',
   secondary: 'secondary',
   danger: 'destructive',
-  ghost: 'borderless-destructive',
+  ghost: 'borderless-primary',
 } as const;
 
 const COLORS: Record<PluginUiColor, string> = {
@@ -92,6 +92,7 @@ function Bar({
 }
 
 type NodeProps = Readonly<{
+  i18n: LocalizerType;
   node: PluginUiNode;
   disabled: boolean;
   inputs: Readonly<Record<string, string>>;
@@ -102,7 +103,7 @@ type NodeProps = Readonly<{
 // Everything from the plugin becomes a text node or an input value: no HTML, no
 // links, no images and no class names.
 function Node({ node, ...rest }: NodeProps): React.JSX.Element {
-  const { disabled, inputs, onInput, onAction } = rest;
+  const { i18n, disabled, inputs, onInput, onAction } = rest;
   const renderChildren = (children: ReadonlyArray<PluginUiNode>) =>
     children.map((child, index) => (
       // The plugin sends a new tree each time; positions are the only identity.
@@ -199,18 +200,21 @@ function Node({ node, ...rest }: NodeProps): React.JSX.Element {
             // eslint-disable-next-line react/no-array-index-key
             <li key={index} className={tw('flex items-center gap-2')}>
               {indicator && <Indicator color={indicator} />}
-              <span className={TEXT_STYLES.body}>{title}</span>
-              {subtitle && (
-                <span className={TEXT_STYLES.caption}>{subtitle}</span>
-              )}
+              <span className={tw('flex min-w-0 flex-1 flex-col')}>
+                <span className={TEXT_STYLES.body}>{title}</span>
+                {subtitle && (
+                  <span className={TEXT_STYLES.caption}>{subtitle}</span>
+                )}
+              </span>
               {action && (
                 <AxoButton.Root
                   variant="secondary"
                   size="sm"
                   disabled={disabled}
+                  aria-label={i18n('icu:PluginPanel__choose-row', { title })}
                   onClick={() => onAction(action.method, action.params ?? {})}
                 >
-                  {title}
+                  {i18n('icu:PluginPanel__choose')}
                 </AxoButton.Root>
               )}
             </li>
@@ -342,6 +346,7 @@ export function PluginPanel({
       )}
       {ui ? (
         <Node
+          i18n={i18n}
           node={ui.root}
           disabled={busy}
           inputs={inputs}

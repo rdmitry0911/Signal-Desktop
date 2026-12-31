@@ -16,25 +16,41 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import SQL from '@signalapp/sqlcipher';
+import type SQL from '@signalapp/sqlcipher';
 
 import { PluginAccount } from '../../../app/PluginAccount.main.js';
 import { PluginDialogs } from '../../../app/PluginDialogs.main.js';
+import { PluginExports } from '../../../app/pluginExports.main.js';
+import { hashContents } from '../../../app/pluginBackupStatement.node.js';
 import {
   createHistoryHandlers,
   findSignalDesktop,
   type DecryptKey,
 } from '../../../app/pluginHistoryHandlers.main.js';
-import type { SignalHandlerMap } from '../../../app/SPPDispatcher.main.js';
+import { RpcError } from '../../../app/SPPDispatcher.main.js';
+import {
+  createHistoryDatabase,
+  HISTORY_ACI,
+  HISTORY_KEY as KEY,
+  HISTORY_POOL,
+  historyIdentity,
+} from '../../test-helpers/desktopHistory.node.js';
 import {
   LinkState,
+  STATEMENT_PREFIX,
   type PluginHostProgress,
   type PluginWindowRequest,
 } from '../../types/PluginSurface.std.js';
 
 const ID = 'dev.example.plugin';
-const KEY = 'ab'.repeat(32);
 const METHOD = 'signal/openDesktopHistory';
+const SNAPSHOT = 'signal-backup-2027-01-01-00-00-00';
+const ACCOUNT = {
+  aci: HISTORY_ACI,
+  identity_key: Buffer.from(
+    historyIdentity.getPublicKey().serialize()
+  ).toString('base64url'),
+};
 
 async function fails(promise: Promise<unknown>): Promise<string> {
   try {
@@ -61,6 +77,7 @@ describe('pluginHistoryHandlers', () => {
   let root: string;
   let source: string;
   let exchangeDir: string;
+  let wanted: string;
   let writer: InstanceType<typeof SQL> | undefined;
   let account: PluginAccount;
   let asked: Array<PluginWindowRequest>;
@@ -71,7 +88,9 @@ describe('pluginHistoryHandlers', () => {
   let progress: Array<PluginHostProgress>;
   let onProgress: () => void;
   let dialogs: PluginDialogs;
-  let handlers: SignalHandlerMap | undefined;
+  let handlers: ReturnType<typeof createHistoryHandlers>;
+  let exports: PluginExports;
+  let onWrite: (directory: string, signal: AbortSignal) => Promise<void>;
   let onDecrypt: DecryptKey | undefined;
 
   beforeEach(() => {
@@ -88,13 +107,12 @@ describe('pluginHistoryHandlers', () => {
       join(source, 'attachments.noindex', 'link')
     );
     writeFileSync(join(source, 'config.json'), JSON.stringify({ key: KEY }));
-    // Not closed: the last message is only in the log, as after a crash.
-    writer = new SQL(join(source, 'sql', 'db.sqlite'));
-    writer.pragma(`key = "x'${KEY}'"`);
-    writer.pragma('journal_mode = WAL');
-    writer.exec(
-      "CREATE TABLE messages (body); INSERT INTO messages VALUES ('hi')"
-    );
+    writer = createHistoryDatabase(join(source, 'sql', 'db.sqlite'));
+    writer.exec(`
+      INSERT INTO messages (type) VALUES ('story'), ('incoming'), ('incoming');
+    `);
+    wanted = join(root, 'state', 'raw');
+    mkdirSync(wanted, { recursive: true });
 
     account = new PluginAccount({ startLinking: () => undefined });
     asked = [];
@@ -105,25 +123,28 @@ describe('pluginHistoryHandlers', () => {
     progress = [];
     onProgress = () => undefined;
     dialogs = new PluginDialogs();
-    handlers = undefined;
+    onWrite = async () => undefined;
     onDecrypt = undefined;
+    exports = new PluginExports(getDirectories);
+    handlers = createHandlers();
   });
   afterEach(() => {
     writer?.close();
     rmSync(root, { recursive: true });
   });
 
-  function call(
-    params: Record<string, string | boolean> = {},
-    decryptKey?: DecryptKey
-  ): Promise<Record<string, unknown>> {
-    onDecrypt = decryptKey ?? onDecrypt;
-    if (params.cancel !== true) {
-      dialogs.noteClick(ID);
+  const getDirectories = () => {
+    if (isStopped) {
+      throw new Error('the plugin is not running');
     }
-    handlers ??= createHistoryHandlers({
+    return { stateDir: join(root, 'state'), exchangeDir };
+  };
+
+  const createHandlers = () =>
+    createHistoryHandlers({
       account,
       dialogs,
+      exports,
       decryptKey: async (...args) => {
         assert(onDecrypt, 'not needed');
         return onDecrypt(...args);
@@ -131,18 +152,12 @@ describe('pluginHistoryHandlers', () => {
       askWindow: async request => {
         asked.push(request);
         onAsk();
-        return {
-          ok: true,
-          value: { allowed: isAllowed, agreedToReplace: 7 },
-        };
+        return isAllowed
+          ? { ok: true, value: { agreedToReplace: 7 } }
+          : { ok: false, error: 'you did not allow it' };
       },
       findProfile: async () => (existsSync(source) ? source : null),
-      getDirectories: () => {
-        if (isStopped) {
-          throw new Error('the plugin is not running');
-        }
-        return { stateDir: join(root, 'state'), exchangeDir };
-      },
+      getDirectories,
       getName: () => 'Example',
       onCopied: (...all) => copied.push(all.join(' ')),
       sendProgress: (pluginId, method, value) => {
@@ -150,42 +165,106 @@ describe('pluginHistoryHandlers', () => {
         progress.push(value);
         onProgress();
       },
+      // Plays the other process.
+      writeBackup: async ({ key, directory, onProgress: report, signal }) => {
+        assert.strictEqual(key, KEY);
+        await onWrite(join(directory, 'profile'), signal);
+        report(1, 2);
+        report(2, 2);
+        const snapshotDir = join(directory, 'backup', SNAPSHOT);
+        mkdirSync(snapshotDir, { recursive: true });
+        writeFileSync(join(snapshotDir, 'main'), 'backup');
+        return { snapshotDir, messages: 2 };
+      },
     });
-    return handlers[METHOD]?.(ID, params) as Promise<Record<string, unknown>>;
+
+  async function call(
+    params: Record<string, string | boolean> = {},
+    decryptKey?: DecryptKey
+  ): Promise<Record<string, unknown>> {
+    onDecrypt = decryptKey ?? onDecrypt;
+    if (params.cancel !== true) {
+      dialogs.noteClick(ID);
+    }
+    const answer = await handlers[METHOD]?.(ID, {
+      directory: wanted,
+      ...params,
+    });
+    return answer as Record<string, unknown>;
   }
 
-  it('gives a copy that opens read-only, and leaves the source alone', async () => {
-    const before = list(source);
-    const { directory, key, size } = await call();
-    assert.deepEqual(list(source), before);
-    assert.match(String(directory), /^[0-9a-f]{32}$/);
-    assert.strictEqual(key, KEY);
-    assert.deepEqual(asked, [{ type: 'history', pluginName: 'Example' }]);
-    assert.deepEqual(copied, [`${ID} ${METHOD} ${size}`]);
-
-    const copy = join(exchangeDir, String(directory));
-    assert.deepEqual(readdirSync(copy).sort(), ['attachments.noindex', 'sql']);
-    // One file, without the log, and no link.
-    assert.deepEqual(readdirSync(join(copy, 'sql')), ['db.sqlite']);
-    const files = join(copy, 'attachments.noindex');
-    assert.deepEqual(readdirSync(files), ['ab']);
-    assert.strictEqual(readFileSync(join(files, 'ab', 'cd'), 'utf8'), 'photo');
-    const db = new SQL(join(copy, 'sql', 'db.sqlite'));
-    db.pragma(`key = "x'${KEY}'"`);
-    const [row] = db.prepare('SELECT body FROM messages').all();
-    assert.strictEqual(row?.body, 'hi');
-    assert.strictEqual(db.pragma('journal_mode', { simple: true }), 'delete');
-    db.close();
-
-    for (const bad of ['../Signal', '', '.', `${directory}/sql`]) {
-      // eslint-disable-next-line no-await-in-loop
-      assert.match(await fails(call({ done: bad })), /done/);
-    }
-    assert.deepEqual(await call({ done: String(directory) }), {
-      directory: null,
-    });
+  /** Neither for the plugin nor beside its files. */
+  const isNothingLeft = () => {
     assert.isEmpty(readdirSync(exchangeDir));
-    assert.lengthOf(asked, 1);
+    assert.isEmpty(readdirSync(wanted));
+  };
+
+  it('gives a backup of a copy, and leaves the source alone', async () => {
+    const before = list(source);
+    onWrite = async profile => {
+      assert.deepEqual(readdirSync(profile).sort(), [
+        'attachments.noindex',
+        'sql',
+      ]);
+      // One file, without the log, and no link.
+      assert.deepEqual(readdirSync(join(profile, 'sql')), ['db.sqlite']);
+      const files = join(profile, 'attachments.noindex');
+      assert.deepEqual(readdirSync(files), ['ab']);
+      assert.strictEqual(
+        readFileSync(join(files, 'ab', 'cd'), 'utf8'),
+        'photo'
+      );
+    };
+    const answer = await call();
+    assert.deepEqual(list(source), before);
+    assert.deepEqual(answer, {
+      snapshot_directory: join(wanted, SNAPSHOT),
+      backup_key: HISTORY_POOL,
+      account: ACCOUNT,
+      // Four messages, of which the other process wrote two.
+      not_included: {
+        stories: 1,
+        disappearing: 0,
+        view_once_pictures: 0,
+        other: 1,
+      },
+    });
+    assert.deepEqual(asked, [
+      { type: 'history', pluginName: 'Example', isForImport: false },
+    ]);
+    assert.lengthOf(copied, 1);
+    assert.match(copied[0] ?? '', new RegExp(`^${ID} ${METHOD} \\d+$`));
+    assert.strictEqual(
+      readFileSync(join(wanted, SNAPSHOT, 'main'), 'utf8'),
+      'backup'
+    );
+    assert.isEmpty(readdirSync(exchangeDir));
+  });
+
+  it('signs with the key of the account in the copy', async () => {
+    await call();
+    const statement = JSON.stringify({
+      type: 'rinq-backup-statement',
+      version: 1,
+      account: ACCOUNT,
+      snapshot: SNAPSHOT,
+      contents_sha256: await hashContents(wanted, () => undefined),
+    });
+    const { signature } = (await exports.sign(ID, { statement })) as {
+      signature: string;
+    };
+    assert.isTrue(
+      historyIdentity
+        .getPublicKey()
+        .verify(
+          Buffer.from(STATEMENT_PREFIX + statement),
+          Buffer.from(signature, 'base64url')
+        )
+    );
+    assert.match(
+      await fails(exports.sign(ID, { statement })),
+      /right after it was made/
+    );
   });
 
   it('says who has to answer, and then how much is copied', async () => {
@@ -211,11 +290,12 @@ describe('pluginHistoryHandlers', () => {
       all,
       all.toSorted((a, b) => a - b)
     );
+    assert.lengthOf(new Set(copying.map(it => it.total)), 1);
     // Not one for each file.
     assert.isBelow(copying.length, 20);
   });
 
-  it('stops the copying and leaves nothing behind', async () => {
+  it('stops while it copies, and while the backup is written', async () => {
     let canceling: Promise<unknown> | undefined;
     onProgress = () => {
       if (progress.at(-1)?.done != null) {
@@ -223,17 +303,32 @@ describe('pluginHistoryHandlers', () => {
       }
     };
     assert.match(await fails(call()), /canceled/);
-    assert.deepEqual(await canceling, { directory: null });
-    assert.isEmpty(readdirSync(exchangeDir));
+    assert.deepEqual(await canceling, {});
+    isNothingLeft();
     assert.isEmpty(copied);
-    assert.isString((await call()).directory);
+
+    onProgress = () => undefined;
+    onWrite = async (_profile, signal) => {
+      await call({ cancel: true });
+      if (signal.aborted) {
+        throw new RpcError(-32603, 'canceled');
+      }
+    };
+    assert.match(await fails(call()), /canceled/);
+    isNothingLeft();
+    onWrite = async () => undefined;
+    assert.property(await call(), 'backup_key');
   });
 
   it('keeps the answer about the messages for this operation only', async () => {
-    await call();
+    await call({ for_import: true });
+    assert.deepEqual(asked, [
+      { type: 'history', pluginName: 'Example', isForImport: true },
+    ]);
     assert.strictEqual(dialogs.takeAgreedToReplace(ID), 7);
     assert.strictEqual(dialogs.takeAgreedToReplace(ID), 0);
-    await call();
+    rmSync(join(wanted, SNAPSHOT), { recursive: true });
+    await call({ for_import: true });
     dialogs.noteClick(ID);
     assert.strictEqual(dialogs.takeAgreedToReplace(ID), 0);
   });
@@ -243,23 +338,23 @@ describe('pluginHistoryHandlers', () => {
       join(source, 'config.json'),
       JSON.stringify({ encryptedKey: 'c0de', safeStorageBackend: 'kwallet6' })
     );
-    const { key } = await call({}, async (encrypted, backend) => {
+    await call({}, async (encrypted, backend) => {
       assert.lengthOf(asked, 1);
       assert.deepEqual([encrypted, backend], ['c0de', 'kwallet6']);
       return KEY;
     });
-    assert.strictEqual(key, KEY);
+    rmSync(join(wanted, SNAPSHOT), { recursive: true });
     const refused = call({}, async () => {
       throw new Error('denied');
     });
     assert.match(await fails(refused), /did not give the key/);
-    assert.lengthOf(readdirSync(exchangeDir), 1);
+    isNothingLeft();
   });
 
   it('copies nothing when the user says no', async () => {
     isAllowed = false;
-    assert.deepEqual(await call(), { directory: null });
-    assert.isEmpty(readdirSync(exchangeDir));
+    assert.match(await fails(call()), /did not allow/);
+    isNothingLeft();
   });
 
   it('does not ask when there is nothing to import, or no use for it', async () => {
@@ -269,8 +364,7 @@ describe('pluginHistoryHandlers', () => {
       deviceId: 2,
       profileName: null,
     });
-    assert.match(await fails(call()), /while it links/);
-    account.update({ state: LinkState.Ready, url: 'sgnl://linkdevice' });
+    assert.match(await fails(call({ for_import: true })), /while it links/);
     symlinkSync(`host-${process.pid}`, join(source, 'SingletonLock'));
     assert.match(await fails(call()), /is running/);
     writer?.close();
@@ -280,30 +374,45 @@ describe('pluginHistoryHandlers', () => {
     assert.isEmpty(asked);
   });
 
+  it('gives a file also when this app is linked to another account', async () => {
+    account.update({
+      state: LinkState.Linked,
+      number: '+1',
+      deviceId: 2,
+      profileName: null,
+    });
+    assert.deepEqual((await call()).account, ACCOUNT);
+  });
+
   it('is not stopped by the lock of an app that has crashed', async () => {
     symlinkSync('host-4194304', join(source, 'SingletonLock'));
-    assert.isString((await call()).directory);
+    assert.property(await call(), 'backup_key');
   });
 
   it('leaves nothing behind when it fails', async () => {
     const wrongKey = JSON.stringify({ key: 'cd'.repeat(32) });
     writeFileSync(join(source, 'config.json'), wrongKey);
     assert.match(await fails(call()), /do not open/);
-    assert.isEmpty(readdirSync(exchangeDir));
+    isNothingLeft();
 
     writeFileSync(join(source, 'config.json'), JSON.stringify({ key: KEY }));
     onAsk = () =>
       symlinkSync(`host-${process.pid}`, join(source, 'SingletonLock'));
     assert.match(await fails(call()), /is running/);
-    assert.isEmpty(readdirSync(exchangeDir));
+    isNothingLeft();
     rmSync(join(source, 'SingletonLock'));
 
     onAsk = () => {
       isStopped = true;
     };
     await fails(call());
-    assert.isEmpty(readdirSync(exchangeDir));
-    assert.isEmpty(copied);
+    isNothingLeft();
+    assert.lengthOf(copied, 1, 'only the one that did not open');
+    isStopped = false;
+    onAsk = () => undefined;
+    onWrite = () => Promise.reject(new Error('no sandbox'));
+    await fails(call());
+    isNothingLeft();
   });
 
   it('finds the directory of Signal Desktop, not an empty one', async () => {

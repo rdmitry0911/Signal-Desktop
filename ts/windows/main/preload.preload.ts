@@ -10,7 +10,11 @@ const log = createLogger('preload');
 window.preloadStartTime = Date.now();
 
 try {
-  require('./start.preload.js');
+  if (process.argv.includes('--isolated-backup')) {
+    require('./isolatedBackup.preload.js');
+  } else {
+    require('./start.preload.js');
+  }
 } catch (error) {
   /* eslint-disable no-console */
   console.log('preload error!', error.stack);

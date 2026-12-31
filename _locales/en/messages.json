@@ -584,8 +584,16 @@
     "description": "Title of the question when a plugin wants to import the messages of the official Signal Desktop app on this computer"
   },
   "icu:PluginHistory__body": {
-    "messageformat": "{plugin} will get a copy of all your messages and files in Signal Desktop on this computer, and the key that opens them. Signal Desktop itself is not changed. Continue only if you have just started this import there.",
-    "description": "Text of the question when a plugin wants to import the messages of the official Signal Desktop app"
+    "messageformat": "{plugin} will get a backup of all your messages and files in Signal Desktop on this computer, and the key that opens it. Signal Desktop itself is not changed and stays linked.",
+    "description": "Text of the question when a plugin wants the messages of the official Signal Desktop app"
+  },
+  "icu:PluginHistory__signs": {
+    "messageformat": "Rinq signs the backup in the name of the account that Signal Desktop uses.",
+    "description": "Added to the question when the messages of the official Signal Desktop app go into a file"
+  },
+  "icu:PluginHistory__continue": {
+    "messageformat": "Continue only if you have just started this there.",
+    "description": "Last sentence of the question when a plugin wants the messages of the official Signal Desktop app. There means in the plugin"
   },
   "icu:PluginHistory__keychain": {
     "messageformat": "macOS then asks for your password, usually twice, because the key is in your keychain. Choose “Allow”, not “Always Allow”.",
@@ -734,6 +742,14 @@
   "icu:PluginBackup__importing-progress": {
     "messageformat": "{fractionComplete, number, percent}",
     "description": "How much of a backup on this device is imported, shown under a progress bar"
+  },
+  "icu:PluginPanel__choose": {
+    "messageformat": "Choose",
+    "description": "Button beside each row of a list in the page of an installed plugin"
+  },
+  "icu:PluginPanel__choose-row": {
+    "messageformat": "Choose {title}",
+    "description": "What a screen reader says for the button beside a row of a list in the page of an installed plugin. title is the text of the row"
   },
   "icu:PluginPanel__retry": {
     "messageformat": "Try again",

@@ -53,8 +53,8 @@ function getPlatformTransport({ manifest }: RunnablePlugin) {
   }
 }
 
-/** The program and its files, for the plugin-host mode. */
-async function getAppPaths(): Promise<Array<string>> {
+/** The program and its files, for a sandbox around another mode of this app. */
+export async function getAppPaths(): Promise<Array<string>> {
   const program = await realpath(process.execPath);
   const directory =
     process.platform === 'darwin'

@@ -624,6 +624,7 @@
       "permissions_popup.html",
       "debug_log.html",
       "loading.html",
+      "isolated.html",
       "call_diagnostic.html",
       {
         "from": "build/compact-locales",

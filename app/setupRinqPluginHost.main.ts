@@ -59,7 +59,9 @@ import { PluginRegistry } from './PluginRegistry.node.js';
 import { ProfileTransportHost } from './ProfileTransportHost.main.js';
 import type { TransportSettings } from './ProfileTransportProcess.main.js';
 import type { JsonValue } from './SPPDispatcher.main.js';
+import { writeIsolatedBackup } from './IsolatedBackup.main.js';
 import { createBackupHandlers } from './pluginBackupHandlers.main.js';
+import { PluginExports } from './pluginExports.main.js';
 import { PluginCalls } from './pluginCallHandlers.main.js';
 import {
   createFileHandlers,
@@ -347,6 +349,7 @@ async function start(base: string, options: SetupOptions): Promise<OnMounted> {
   };
 
   const dialogs = new PluginDialogs();
+  const exports = new PluginExports(id => host.getDirectories(id));
   const sendProgress = (
     pluginId: string,
     method: string,
@@ -375,6 +378,7 @@ async function start(base: string, options: SetupOptions): Promise<OnMounted> {
       ...createBackupHandlers({
         account,
         dialogs,
+        exports,
         askWindow,
         sendProgress,
         getDirectories: id => host.getDirectories(id),
@@ -391,6 +395,7 @@ async function start(base: string, options: SetupOptions): Promise<OnMounted> {
       ...createHistoryHandlers({
         account,
         dialogs,
+        exports,
         askWindow,
         decryptKey: decryptHistoryKey,
         findProfile: () => findSignalDesktop(app.getPath('appData')),
@@ -398,6 +403,7 @@ async function start(base: string, options: SetupOptions): Promise<OnMounted> {
         getName: id => registry.getName(id),
         onCopied,
         sendProgress,
+        writeBackup: writeIsolatedBackup,
       }),
       ...calls.signalHandlers,
       ...createProfileHandlers({

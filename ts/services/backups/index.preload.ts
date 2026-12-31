@@ -358,6 +358,7 @@ export class BackupsService {
     abortSignal: AbortSignal;
     onProgress: OnProgressCallback;
     isFromPlugin?: boolean;
+    skipsBrokenMessages?: boolean;
   }): Promise<LocalBackupExportResultType> {
     strictAssert(
       options.isFromPlugin || isLocalBackupsEnabled(),
@@ -404,6 +405,7 @@ export class BackupsService {
       const exportResult = await this.exportToDisk(join(snapshotDir, 'main'), {
         type: 'local-encrypted',
         abortSignal: options.abortSignal,
+        skipsBrokenMessages: options.skipsBrokenMessages,
       });
 
       fnLog.info('writing local backup files list');

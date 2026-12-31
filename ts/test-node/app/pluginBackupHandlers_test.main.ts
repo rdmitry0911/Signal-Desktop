@@ -16,6 +16,7 @@ import { join } from 'node:path';
 
 import { PluginAccount } from '../../../app/PluginAccount.main.js';
 import { PluginDialogs } from '../../../app/PluginDialogs.main.js';
+import { PluginExports } from '../../../app/pluginExports.main.js';
 import { createBackupHandlers } from '../../../app/pluginBackupHandlers.main.js';
 import { hashContents } from '../../../app/pluginBackupStatement.node.js';
 import {
@@ -61,14 +62,16 @@ describe('pluginBackupHandlers', () => {
 
   const createHandlers = () => {
     account = new PluginAccount({ startLinking: () => undefined });
+    const getDirectories = () => ({
+      stateDir: join(root, 'state'),
+      exchangeDir: join(root, 'exchange'),
+    });
     return createBackupHandlers({
       account,
       dialogs,
+      exports: new PluginExports(getDirectories),
       sendProgress: (...all) => progress.push(all),
-      getDirectories: () => ({
-        stateDir: join(root, 'state'),
-        exchangeDir: join(root, 'exchange'),
-      }),
+      getDirectories,
       getPluginName: () => 'Test',
       // Plays the window.
       askWindow: async (

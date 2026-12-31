@@ -16,10 +16,11 @@ import { AppViewType } from '../state/ducks/app.preload.js';
 import { itemStorage } from '../textsecure/Storage.preload.js';
 import * as Errors from '../types/errors.std.js';
 import { InstallScreenStep } from '../types/InstallScreen.std.js';
-import type {
-  PluginWindowRequest,
-  PluginWindowResult,
-  ReportProgress,
+import {
+  STATEMENT_PREFIX,
+  type PluginWindowRequest,
+  type PluginWindowResult,
+  type ReportProgress,
 } from '../types/PluginSurface.std.js';
 import * as Registration from '../util/registration.preload.js';
 import { showConfirmationDialog } from '../util/showConfirmationDialog.dom.js';
@@ -31,8 +32,6 @@ const { throttle } = lodash;
 const log = createLogger('pluginBackups');
 
 const PROGRESS_INTERVAL = 200;
-
-const SIGNED_AS = 'rinq-backup-statement-v1\0';
 
 type PluginBackupRequest = Extract<
   PluginWindowRequest,
@@ -100,21 +99,25 @@ const KEPT = {
  */
 export async function handlePluginHistoryRequest({
   pluginName,
+  isForImport,
 }: Extract<
   PluginWindowRequest,
   { type: 'history' }
 >): Promise<PluginWindowResult> {
-  if (!isWaitingForLink()) {
+  if (isForImport && !isWaitingForLink()) {
     return BUSY;
   }
-  if (!(await askForHistory(pluginName))) {
-    return { ok: true, value: { allowed: false } };
+  if (!(await askForHistory(pluginName, isForImport))) {
+    return { ok: false, error: 'you did not allow it' };
+  }
+  if (!isForImport) {
+    return { ok: true, value: {} };
   }
   const count = await DataReader.getMessageCount();
   if (count > 0 && !(await askToReplace(count))) {
     return KEPT;
   }
-  return { ok: true, value: { allowed: true, agreedToReplace: count } };
+  return { ok: true, value: { agreedToReplace: count } };
 }
 
 /**
@@ -174,7 +177,7 @@ async function run(
       return { ok: false, error: 'the backup is of another account' };
     }
     const signature = identityKey.privateKey.sign(
-      Bytes.fromString(SIGNED_AS + request.statement)
+      Bytes.fromString(STATEMENT_PREFIX + request.statement)
     );
     return { ok: true, value: { signature: Bytes.toBase64url(signature) } };
   }

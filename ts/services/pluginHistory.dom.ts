@@ -6,9 +6,16 @@
 
 import { showConfirmationDialog } from '../util/showConfirmationDialog.dom.js';
 
-export function askForHistory(pluginName: string): Promise<boolean> {
+export function askForHistory(
+  pluginName: string,
+  isForImport: boolean
+): Promise<boolean> {
   const { i18n, OS } = window.SignalContext;
   const texts = [i18n('icu:PluginHistory__body', { plugin: pluginName })];
+  if (!isForImport) {
+    texts.push(i18n('icu:PluginHistory__signs'));
+  }
+  texts.push(i18n('icu:PluginHistory__continue'));
   if (OS.platform === 'darwin') {
     texts.push(i18n('icu:PluginHistory__keychain'));
   }
