@@ -361,6 +361,8 @@ export async function cleanupSessionResets(): Promise<void> {
 }
 
 async function startApp(): Promise<void> {
+  const appStateReady = explodePromise<void>();
+
   if (window.initialTheme === ThemeType.light) {
     // oxlint-disable-next-line signal-desktop/enforce-class-name-has-styles
     document.body.classList.add('light-theme');
@@ -1304,6 +1306,7 @@ async function startApp(): Promise<void> {
       );
     } finally {
       setupAppState();
+      appStateReady.resolve();
       drop(
         // oxlint-disable-next-line promise/prefer-await-to-then
         start().catch(error => {
@@ -3724,6 +3727,10 @@ async function startApp(): Promise<void> {
   }
 
   async function unlinkAndDisconnect(): Promise<void> {
+    // The server may answer before the conversations are loaded. What follows
+    // needs them, and without it the app would stay at its loading screen.
+    await appStateReady.promise;
+
     log.warn(
       'unlinkAndDisconnect: Client is no longer authorized; ' +
         'deleting local configuration'

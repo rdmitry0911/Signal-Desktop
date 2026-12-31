@@ -47,7 +47,12 @@ setEnvironment(Environment.PackagedApp, false);
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'attachment',
-    privileges: { standard: true, supportFetchAPI: true, stream: true },
+    privileges: {
+      standard: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+      stream: true,
+    },
   },
 ]);
 
@@ -150,9 +155,9 @@ let failedQuery: string | undefined;
 
 /** What sql_channel.main.ts does, without the settings of this app. */
 function handleSql(channel: string, call: (...args: Array<never>) => unknown) {
-  ipcMain.handle(channel, async (_event, ...args): Promise<Wrapped> => {
+  ipcMain.handle(channel, async (_event, name, args): Promise<Wrapped> => {
     try {
-      return { ok: true, value: await call(...(args as Array<never>)) };
+      return { ok: true, value: await call(...([name, ...args] as Array<never>)) };
     } catch (error) {
       failedQuery ??= Errors.toLogFormat(error);
       return { ok: false, error };

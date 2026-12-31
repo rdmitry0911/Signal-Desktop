@@ -2736,6 +2736,7 @@ export function Preferences({
                 <PreferencesButton
                   symbol="grid"
                   label={pluginSettings.title}
+                  testId="Preferences__plugins"
                   current={settingsLocation.page === SettingsPage.Plugins}
                   onClick={() =>
                     setSettingsLocation({ page: SettingsPage.Plugins })
@@ -2744,6 +2745,7 @@ export function Preferences({
               ) : null}
               {onShowPlugins ? (
                 <PreferencesButton
+                  testId="Preferences__plugin-consent"
                   symbol="lock"
                   label={i18n('icu:PluginConsent__title')}
                   current={false}
@@ -2827,6 +2829,7 @@ type PreferencesButtonProps = Readonly<{
   symbol: AxoSymbol.Name;
   current: boolean;
   onClick: () => void;
+  testId?: string;
 }>;
 
 function PreferencesButton({
@@ -2834,6 +2837,7 @@ function PreferencesButton({
   symbol,
   current,
   onClick,
+  testId,
 }: PreferencesButtonProps): ReactNode {
   return (
     <button
@@ -2852,6 +2856,7 @@ function PreferencesButton({
         'forced-colors:aria-[current=page]:text-[SelectedItemText]'
       )}
       onClick={onClick}
+      data-testid={testId}
     >
       <AxoSymbol.Icon size={18} symbol={symbol} label={null} />
       {/* Needed for forced-color mode with aria-current=page styles */}

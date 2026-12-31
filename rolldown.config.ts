@@ -171,10 +171,19 @@ export default defineConfig([
   },
   {
     ...defaults,
+    // The bundles below
+    external: ['electron', /^\.\//],
+    input: { main: 'app/entry.main.ts' },
+  },
+  {
+    ...defaults,
 
     input: {
       // Main, and what it starts in processes and threads of their own
-      main: 'app/entry.main.ts',
+      app: 'app/main.main.ts',
+      'plugin-host-mode': 'app/PluginHostMode.main.ts',
+      'history-key-mode': 'app/HistoryKeyMode.main.ts',
+      'isolated-backup-mode': 'app/IsolatedBackupMode.main.ts',
       config: 'app/config.main.js',
 
       'plugin-host-worker': 'app/PluginHostWorker.node.ts',

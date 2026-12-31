@@ -15,6 +15,7 @@ const ERROR_CORRECTION_LEVEL = 'H';
 const CENTER_CUTAWAY_PERCENTAGE = 30 / 184;
 const CENTER_LOGO_PERCENTAGE = 38 / 184;
 const LOGO_NATIVE_SIZE = 68;
+const CENTER_MARGIN = 1;
 
 type ComputeResultType = Readonly<{
   path: string;
@@ -22,7 +23,7 @@ type ComputeResultType = Readonly<{
   radius: number;
 }>;
 
-function compute(link: string): ComputeResultType {
+export function compute(link: string): ComputeResultType {
   const qr = QR(AUTODETECT_TYPE_NUMBER, ERROR_CORRECTION_LEVEL);
   qr.addData(link);
   qr.make();
@@ -40,8 +41,9 @@ function compute(link: string): ComputeResultType {
       (x - center + 0.5) ** 2 + (y - center + 0.5) ** 2
     );
 
-    // Center and 1 dot away should remain clear for the logo placement.
-    if (Math.ceil(distanceFromCenter) <= radius + 3) {
+    // The logo and its ring. With more than that, the error correction could no
+    // longer restore the codes of 69 modules, which one link in five needs.
+    if (Math.ceil(distanceFromCenter) <= radius + CENTER_MARGIN) {
       return false;
     }
 

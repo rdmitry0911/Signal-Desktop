@@ -34,12 +34,12 @@ import {
   AttachmentUndownloadableFromTransitTierError,
 } from '../types/Attachment.std.ts';
 import {
-  wasImportedFromLocalBackup,
   canAttachmentHaveThumbnail,
   isDownloadableFromBackupTier,
   getUndownloadedAttachmentSignature,
   isIncremental,
   hasRequiredInformationForRemoteBackup,
+  wasImportedFromLocalBackup,
   isDownloadableFromTransitTier,
   isDownloadable,
 } from '../util/Attachment.std.ts';
@@ -325,7 +325,9 @@ export class AttachmentDownloadManager extends JobManager<CoreAttachmentDownload
 
     if (
       source === AttachmentDownloadSource.BACKUP_IMPORT_WITH_MEDIA &&
-      !hasRequiredInformationForRemoteBackup(attachment)
+      !hasRequiredInformationForRemoteBackup(attachment) &&
+      // The file is on this computer, whatever is known about the server's copy.
+      !wasImportedFromLocalBackup(attachment)
     ) {
       source = AttachmentDownloadSource.BACKUP_IMPORT_NO_MEDIA;
     }

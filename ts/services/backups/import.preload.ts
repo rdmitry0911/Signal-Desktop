@@ -786,7 +786,12 @@ export class BackupImportStream extends Writable {
 
       if (hasAttachmentDownloads(attributes)) {
         const conversation = this.#conversations.get(attributes.conversationId);
-        if (conversation && isConversationAccepted(conversation)) {
+        // What a local backup has is on this computer and was loaded before. It
+        // must be taken now, because the backup may be gone later.
+        if (
+          conversation &&
+          (this.#isLocalBackup() || isConversationAccepted(conversation))
+        ) {
           const model = new MessageModel(attributes);
           const attachmentsAreLikelyExpired =
             !expectExpiringMessageToBeInBackup({

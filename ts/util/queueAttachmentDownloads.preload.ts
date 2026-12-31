@@ -27,6 +27,7 @@ import {
   getCachedAttachmentBySignature,
   cacheAttachmentBySignature,
   getUndownloadedAttachmentSignature,
+  wasImportedFromLocalBackup,
 } from './Attachment.std.ts';
 import { AttachmentDownloadUrgency } from '../types/AttachmentDownload.std.ts';
 import {
@@ -114,10 +115,15 @@ export async function queueAttachmentDownloadsAndMaybeSaveMessage(
 }
 
 function isAutoDownloadEnabled(
-  attachment: Pick<AttachmentType, 'size'>,
+  attachment: AttachmentType,
   disposition: keyof AutoDownloadAttachmentType,
   maxAutoDownloadCiphertextSize?: number
 ): boolean {
+  // Nothing is downloaded: the file is on this computer.
+  if (wasImportedFromLocalBackup(attachment)) {
+    return true;
+  }
+
   if (
     maxAutoDownloadCiphertextSize != null &&
     !isAttachmentTooLarge({

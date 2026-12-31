@@ -2270,7 +2270,7 @@ app.on('ready', async () => {
     });
   } catch (error) {
     log.error('cannot use the configured server', Errors.toLogFormat(error));
-    dialog.showErrorBox('Signal cannot start', error.message);
+    dialog.showErrorBox('Rinq cannot start', error.message);
     app.exit(1);
     return;
   }

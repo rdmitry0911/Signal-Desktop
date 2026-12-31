@@ -822,6 +822,26 @@ describe('AttachmentDownloadManager', () => {
       });
       assert.strictEqual(savedJobs.length, 1);
     });
+    it('will queue local backup attachments without a remote key', async () => {
+      hasMediaBackups.returns(false);
+      await addJobs(
+        1,
+        {
+          source: AttachmentDownloadSource.BACKUP_IMPORT_WITH_MEDIA,
+        },
+        {
+          uploadTimestamp: Date.now() - 4 * MONTH,
+          key: undefined,
+          localBackupPath: 'localBackupPath',
+          localKey: toBase64(generateAttachmentKeys()),
+        }
+      );
+
+      const savedJobs = await DataWriter.getNextAttachmentDownloadJobs({
+        limit: 100,
+      });
+      assert.strictEqual(savedJobs.length, 1);
+    });
     it('will fallback to sentAt if uploadTimestamp is falsy', async () => {
       hasMediaBackups.returns(false);
       await addJobs(

@@ -255,6 +255,10 @@ export class Provisioner {
 
     this.#abortController?.abort();
     this.#abortController = undefined;
+
+    // These are closing now. A subscriber that comes right after this must not
+    // hear of it as if it was about its own socket.
+    this.#sockets.splice(0);
   }
 
   async #loop(signal: AbortSignal): Promise<void> {

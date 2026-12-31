@@ -7,6 +7,7 @@
 
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import { createServer, connect, type AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -31,6 +32,9 @@ export const PROFILE = 'profile';
 export const BACKUP = 'backup';
 
 const MAX_OUTPUT_LENGTH = 4000;
+const MAX_SKIPPED = 10;
+/** As in export.preload.ts */
+const SKIPPED_MESSAGE = 'skipping a broken message';
 
 const FAILED = {
   export: 'Rinq could not write the backup',
@@ -79,6 +83,20 @@ async function listen(): Promise<{
     getConnections: () => connections - 1,
     close: () => server.close(),
   };
+}
+
+/** Why some messages are not in the backup. The files of that process do not stay. */
+async function logSkippedMessages(profile: string): Promise<void> {
+  const lines = await readFile(join(profile, 'logs', 'app.log'), 'utf8').then(
+    text => text.split('\n').filter(it => it.includes(SKIPPED_MESSAGE)),
+    () => []
+  );
+  if (lines.length > 0) {
+    const some = lines.slice(0, MAX_SKIPPED).map(line => {
+      return line.slice(0, MAX_OUTPUT_LENGTH / MAX_SKIPPED);
+    });
+    log.warn(`${lines.length} left out`, redactAll(some.join('\n')));
+  }
 }
 
 async function runIsolated(
@@ -142,6 +160,7 @@ async function runIsolated(
     });
     throwIfCanceled();
     if (code === 0 && isIsolated && result) {
+      await logSkippedMessages(profile);
       return result;
     }
     log.warn(

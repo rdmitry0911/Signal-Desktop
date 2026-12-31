@@ -5,15 +5,29 @@
 // same program, but in a process of its own that must not load the app at all: no
 // user data directory, no lock, no window. See PluginHostMode.main.ts. The same is
 // true for HistoryKeyMode.main.ts and IsolatedBackupMode.main.ts.
+//
+// Therefore each of them is a bundle of its own (see rolldown.config.ts), and only
+// the wanted one is read.
 
-/* eslint-disable global-require */
+/* oxlint-disable node/global-require */
+
+const isApp = !['--plugin-host', '--history-key', '--isolated-backup'].some(
+  mode => process.argv.includes(mode)
+);
+if (!isApp) {
+  // Electron would show a dialog and wait. Nobody sees these processes.
+  process.on('uncaughtException', error => {
+    process.stderr.write(`${error.stack}\n`);
+    process.exit(1);
+  });
+}
 
 if (process.argv.includes('--plugin-host')) {
-  require('./PluginHostMode.main.ts');
+  require('./plugin-host-mode.js');
 } else if (process.argv.includes('--history-key')) {
-  require('./HistoryKeyMode.main.ts');
+  require('./history-key-mode.js');
 } else if (process.argv.includes('--isolated-backup')) {
-  require('./IsolatedBackupMode.main.ts');
+  require('./isolated-backup-mode.js');
 } else {
-  require('./main.main.ts');
+  require('./app.js');
 }
