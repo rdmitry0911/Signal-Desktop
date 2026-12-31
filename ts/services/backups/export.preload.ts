@@ -243,7 +243,6 @@ type NonBubbleOptionsType = Pick<
   'aboutMe' | 'callHistoryByCallId'
 > &
   Readonly<{
-    authorId: bigint | undefined;
     message: MessageAttributesType;
   }>;
 
@@ -1602,7 +1601,6 @@ export class BackupExportStream extends Readable {
 
     if (!isNormalBubble(message)) {
       const { patch, kind } = await this.#toChatItemFromNonBubble({
-        authorId,
         message,
         aboutMe,
         callHistoryByCallId,
@@ -1973,7 +1971,7 @@ export class BackupExportStream extends Readable {
   async toChatItemUpdate(
     options: NonBubbleOptionsType
   ): Promise<NonBubbleResultType> {
-    const { authorId, callHistoryByCallId, message } = options;
+    const { callHistoryByCallId, message } = options;
     const logId = `toChatItemUpdate(${getMessageIdForLogging(message)})`;
 
     const updateMessage: Backups.ChatUpdateMessage.Params = {
@@ -2152,17 +2150,17 @@ export class BackupExportStream extends Readable {
         return { kind: NonBubbleResultKind.Directionless, patch };
       }
 
-      if (!authorId) {
-        if (sourceServiceId) {
-          patch.authorId = this.#getOrPushPrivateRecipient({
-            id: source,
-            serviceId: sourceServiceId,
-          });
-        } else if (source) {
-          patch.authorId = this.#getOrPushPrivateRecipient({
-            id: source,
-          });
-        }
+      // The message itself has no source, so its author is always us until here. In a
+      // direct conversation it was either us or the contact who set the timer.
+      const setBy = window.ConversationController.get(
+        sourceServiceId ?? source
+      );
+      if (setBy && conversation) {
+        patch.authorId = this.#getOrPushPrivateRecipient(
+          isMe(setBy.attributes)
+            ? { serviceId: options.aboutMe.aci }
+            : conversation.attributes
+        );
       }
 
       updateMessage.update = {

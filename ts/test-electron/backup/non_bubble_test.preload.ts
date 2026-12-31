@@ -4,6 +4,8 @@
 import { v4 as generateGuid } from 'uuid';
 
 import type { ConversationModel } from '../../models/conversations.preload.js';
+import type { MessageAttributesType } from '../../model-types.d.ts';
+import type { AciString } from '../../types/ServiceId.std.js';
 
 import { getRandomBytes } from '../../Crypto.node.js';
 import * as Bytes from '../../Bytes.std.js';
@@ -471,6 +473,48 @@ describe('backup/non-bubble messages', () => {
         },
       },
     ]);
+  });
+
+  it('keeps who set the timer when only the update says it', async () => {
+    const us = window.ConversationController.getOurConversationOrThrow();
+    const notice = (
+      sentAt: number,
+      source: string,
+      sourceServiceId: AciString
+    ): MessageAttributesType => ({
+      conversationId: contactA.id,
+      id: generateGuid(),
+      type: 'timer-notification',
+      received_at: sentAt,
+      sent_at: sentAt,
+      timestamp: sentAt,
+      readStatus: ReadStatus.Read,
+      seenStatus: SeenStatus.Seen,
+      flags: Proto.DataMessage.Flags.EXPIRATION_TIMER_UPDATE,
+      expirationTimerUpdate: {
+        expireTimer: DurationInSeconds.fromMillis(5000),
+        source,
+        sourceServiceId,
+      },
+    });
+    const before = [
+      // Set in a message of the contact, on the device itself, and after a merge.
+      notice(1, CONTACT_A, CONTACT_A),
+      notice(2, us.id, OUR_ACI),
+      notice(3, generateGuid(), CONTACT_A),
+    ];
+    await asymmetricRoundtripHarness(
+      before,
+      before.map(message => {
+        const { expireTimer, sourceServiceId } =
+          message.expirationTimerUpdate ?? {};
+        return {
+          ...message,
+          sourceServiceId,
+          expirationTimerUpdate: { expireTimer, sourceServiceId },
+        };
+      })
+    );
   });
 
   it('roundtrips profile change notification', async () => {
