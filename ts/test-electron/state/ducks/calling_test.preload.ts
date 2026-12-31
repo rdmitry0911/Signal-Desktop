@@ -1550,6 +1550,89 @@ describe('calling duck', () => {
       });
     });
 
+    describe('startCallWithoutLobby', () => {
+      const conversationId = 'fake-direct-call-conversation-id';
+      const media = { hasLocalAudio: true, hasLocalVideo: false } as const;
+
+      function createStore() {
+        let state = getEmptyRootState();
+        return {
+          getState: () => state,
+          // oxlint-disable-next-line typescript/no-explicit-any
+          dispatch: (action: any) => {
+            state = { ...state, calling: reducer(state.calling, action) };
+          },
+        };
+      }
+
+      it('has the state of the call before the call starts', async function (this: Mocha.Context) {
+        const { getState, dispatch } = createStore();
+        this.sandbox.stub(callingService, 'prepareVoiceCall').resolves(media);
+        this.sandbox.stub(callingService, 'isCallActive').returns(true);
+        const start = this.sandbox
+          .stub(callingService, 'startOutgoingDirectCall')
+          .callsFake(async () => {
+            const { activeCallState, callsByConversation } = getState().calling;
+            assert.strictEqual(activeCallState?.state, 'Active');
+            assert.strictEqual(
+              callsByConversation[conversationId]?.callMode,
+              CallMode.Direct
+            );
+          });
+
+        await actions.startCallWithoutLobby({ conversationId })(
+          dispatch,
+          getState,
+          undefined
+        );
+
+        sinon.assert.calledOnceWithExactly(start, conversationId, media);
+        assert.strictEqual(
+          getState().calling.activeCallState?.conversationId,
+          conversationId
+        );
+      });
+
+      it('leaves nothing without access to the microphone', async function (this: Mocha.Context) {
+        const { getState, dispatch } = createStore();
+        this.sandbox
+          .stub(callingService, 'prepareVoiceCall')
+          .resolves(undefined);
+        const start = this.sandbox.stub(
+          callingService,
+          'startOutgoingDirectCall'
+        );
+
+        await actions.startCallWithoutLobby({ conversationId })(
+          dispatch,
+          getState,
+          undefined
+        );
+
+        sinon.assert.notCalled(start);
+        const { activeCallState, callsByConversation } = getState().calling;
+        assert.isUndefined(activeCallState);
+        assert.isEmpty(callsByConversation);
+      });
+
+      it('leaves nothing when the call does not start', async function (this: Mocha.Context) {
+        const { getState, dispatch } = createStore();
+        this.sandbox.stub(callingService, 'prepareVoiceCall').resolves(media);
+        this.sandbox.stub(callingService, 'isCallActive').returns(false);
+        this.sandbox.stub(callingService, 'startOutgoingDirectCall').resolves();
+
+        await actions.startCallWithoutLobby({ conversationId })(
+          dispatch,
+          getState,
+          undefined
+        );
+
+        const { activeCallState, callsByConversation } = getState().calling;
+        assert.isUndefined(activeCallState);
+        assert.isEmpty(callsByConversation);
+      });
+    });
+
     describe('startCallLinkLobby', () => {
       const callLobbyData = {
         callMode: CallMode.Adhoc,

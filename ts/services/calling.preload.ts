@@ -263,6 +263,7 @@ type CallingReduxInterface = Pick<
   | 'remoteVideoChange'
   | 'sendGroupCallRaiseHand'
   | 'startCallingLobby'
+  | 'startCallWithoutLobby'
   | 'startCallLinkLobby'
   | 'startCallLinkLobbyByRoomId'
   | 'peekNotConnectedGroupCall'
@@ -665,11 +666,10 @@ class CallingClass {
           CallMessageUrgency.HandleImmediately
         );
       },
-      startCall: id =>
-        this.startOutgoingDirectCall(id, {
-          hasLocalAudio: true,
-          hasLocalVideo: false,
-        }),
+      startCall: async conversationId => {
+        // oxlint-disable-next-line typescript/await-thenable
+        await reduxInterface.startCallWithoutLobby({ conversationId });
+      },
     });
     RingRTC.handleOutgoingSignaling = this.#handleOutgoingSignaling.bind(this);
     RingRTC.handleIncomingCall = this.#handleIncomingCall.bind(this);
@@ -1247,6 +1247,26 @@ class CallingClass {
       callMode: CallMode.Adhoc,
       ...this.#formatGroupCallForRedux(groupCall),
     };
+  }
+
+  async prepareVoiceCall(): Promise<
+    { hasLocalAudio: true; hasLocalVideo: false } | undefined
+  > {
+    const media = { hasLocalAudio: true, hasLocalVideo: false } as const;
+    try {
+      if (!(await this.#requestPermissions(media.hasLocalVideo))) {
+        log.info('prepareVoiceCall: permissions were denied');
+        return undefined;
+      }
+      await ensureSystemPermissions(media);
+      return media;
+    } catch (error) {
+      log.error(
+        'prepareVoiceCall: no access to the microphone',
+        Errors.toLogFormat(error)
+      );
+      return undefined;
+    }
   }
 
   async startOutgoingDirectCall(

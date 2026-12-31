@@ -2743,6 +2743,54 @@ function startCallingLobby({
   };
 }
 
+// Starts a direct voice call at once, without the lobby.
+function startCallWithoutLobby({
+  conversationId,
+}: ReadonlyDeep<{ conversationId: string }>): AsyncStateThunk<
+  | WaitingForCallingLobbyActionType
+  | StartCallingLobbyActionType
+  | CallLobbyFailedActionType
+  | HangUpActionType
+> {
+  return async (dispatch, getState) => {
+    if (getState().calling.activeCallState) {
+      log.warn('startCallWithoutLobby: another call is active');
+      return;
+    }
+
+    dispatch({ type: WAITING_FOR_CALLING_LOBBY, payload: { conversationId } });
+
+    let started = false;
+    try {
+      const media = await calling.prepareVoiceCall();
+      // The user may have closed the call while the system asked.
+      if (
+        media == null ||
+        getState().calling.activeCallState?.conversationId !== conversationId
+      ) {
+        return;
+      }
+
+      // The state of the call must exist before the call changes it.
+      dispatch({
+        type: START_CALLING_LOBBY,
+        payload: { callMode: CallMode.Direct, conversationId, ...media },
+      });
+      started = true;
+      await calling.startOutgoingDirectCall(conversationId, media);
+    } finally {
+      if (!started) {
+        dispatch({ type: CALL_LOBBY_FAILED, payload: { conversationId } });
+      } else if (
+        !calling.isCallActive(conversationId) &&
+        getState().calling.activeCallState?.conversationId === conversationId
+      ) {
+        dispatch({ type: HANG_UP, payload: { conversationId } });
+      }
+    }
+  };
+}
+
 function startCall(payload: StartCallType): AsyncStateThunk {
   return async (_dispatch, getState) => {
     const { conversationId } = payload;
@@ -3071,6 +3119,7 @@ export const actions = {
   startCallLinkLobby,
   startCallLinkLobbyByRoomId,
   startCallingLobby,
+  startCallWithoutLobby,
   showCallQualitySurvey,
   submitCallQualitySurvey,
   retryCallQualitySurvey,
