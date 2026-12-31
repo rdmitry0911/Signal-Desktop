@@ -17,6 +17,7 @@ import { createLogger } from '../ts/logging/log.std.js';
 import type { MainSQL } from '../ts/sql/main.main.js';
 import type { LocalizerType } from '../ts/types/I18N.std.js';
 import * as Errors from '../ts/types/errors.std.js';
+import { backupAccountSchema } from '../ts/types/IsolatedBackup.std.js';
 import {
   pluginHostProgressSchema,
   LinkState,
@@ -59,7 +60,11 @@ import { PluginRegistry } from './PluginRegistry.node.js';
 import { ProfileTransportHost } from './ProfileTransportHost.main.js';
 import type { TransportSettings } from './ProfileTransportProcess.main.js';
 import type { JsonValue } from './SPPDispatcher.main.js';
-import { writeIsolatedBackup } from './IsolatedBackup.main.js';
+import { HistoryReader } from './historyReader.main.js';
+import {
+  readIsolatedBackup,
+  writeIsolatedBackup,
+} from './IsolatedBackup.main.js';
 import { createBackupHandlers } from './pluginBackupHandlers.main.js';
 import { PluginExports } from './pluginExports.main.js';
 import { PluginCalls } from './pluginCallHandlers.main.js';
@@ -189,6 +194,22 @@ ipcMain.handle('plugins:call-event', (_event, event: unknown) => {
   calls.report(pluginCallEventSchema.parse(event));
 });
 
+const historyReader = new HistoryReader(
+  app.getPath('userData'),
+  readIsolatedBackup
+);
+ipcMain.handle(
+  'plugins:read-history',
+  (event, snapshotDir: string, readAccount: unknown) =>
+    historyReader.read(
+      snapshotDir,
+      backupAccountSchema.parse(readAccount),
+      (done, total) =>
+        event.sender.send('plugins:read-history-progress', done, total)
+    )
+);
+ipcMain.handle('plugins:remove-read-history', () => historyReader.clean());
+
 function createFileDialogs({
   getI18n,
   getMainWindow,
@@ -253,6 +274,7 @@ async function start(base: string, options: SetupOptions): Promise<OnMounted> {
   });
 
   const mountedProfileId = getMountedProfileId();
+  drop(historyReader.clean());
 
   const auditLog = new PluginAuditLog();
   const audit = (detail: string) => {
@@ -377,7 +399,6 @@ async function start(base: string, options: SetupOptions): Promise<OnMounted> {
       ...transports.handlers,
       ...createBackupHandlers({
         account,
-        dialogs,
         exports,
         askWindow,
         sendProgress,

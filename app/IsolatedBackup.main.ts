@@ -1,20 +1,21 @@
 // Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Writes a backup of a copied profile with Signal's own code, in a process of its own
-// that has no network; see IsolatedBackupMode.main.ts. There is no backup without the
-// sandbox, and none if it did not hold.
+// Writes a backup of a copied profile with Signal's own code, or reads one into a
+// database of its own, in a process that has no network; see IsolatedBackupMode.main.ts.
+// Nothing of it is used without the sandbox, or if it did not hold.
 
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer, connect, type AddressInfo } from 'node:net';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { app } from 'electron';
 
 import { createLogger } from '../ts/logging/log.std.js';
 import {
   isolatedBackupMessageSchema,
+  type BackupAccount,
   type IsolatedBackupJob,
   type IsolatedBackupMessage,
 } from '../ts/types/IsolatedBackup.std.js';
@@ -30,12 +31,17 @@ export const BACKUP = 'backup';
 
 const MAX_OUTPUT_LENGTH = 4000;
 
-export type IsolatedBackupOptions = Readonly<{
-  /** Opens the database of the copy. */
+const FAILED = {
+  export: 'Rinq could not write the backup',
+  import: 'Rinq could not read the messages of the backup',
+} as const;
+
+type IsolatedOptions = Readonly<{
+  /** Opens the database of the profile. */
   key: string;
   /**
-   * A real path. Has the copied profile in PROFILE, and gets the backup in BACKUP. Files
-   * can only be moved within one directory that the sandbox shows.
+   * A real path. Has the profile in PROFILE, and gets a backup in BACKUP. Files can only
+   * be moved within one directory that the sandbox shows.
    */
   directory: string;
   onProgress: (done: number, total: number) => void;
@@ -75,9 +81,10 @@ async function listen(): Promise<{
 }
 
 async function runIsolated(
-  { key, directory, onProgress, signal }: IsolatedBackupOptions,
-  port: number
-): Promise<IsolatedBackup> {
+  { directory, onProgress, signal }: IsolatedOptions,
+  job: IsolatedBackupJob,
+  readablePaths: ReadonlyArray<string>
+): Promise<IsolatedBackupMessage> {
   const profile = join(directory, PROFILE);
   const { file, args, env, cwd } = getIsolatedAppCommand({
     program: process.execPath,
@@ -91,6 +98,7 @@ async function runIsolated(
     ],
     appPaths: await getAppPaths(),
     directory,
+    readablePaths,
     timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone,
   });
   const throwIfCanceled = () => {
@@ -125,11 +133,6 @@ async function runIsolated(
       result = message;
     }
   });
-  const job: IsolatedBackupJob = {
-    key,
-    directory: join(directory, BACKUP),
-    port,
-  };
   child.stdin.write(`${JSON.stringify(job)}\n`);
   try {
     const code = await new Promise<number | null>((resolve, reject) => {
@@ -137,30 +140,63 @@ async function runIsolated(
       child.on('close', resolve);
     });
     throwIfCanceled();
-    if (code === 0 && isIsolated && result?.type === 'done') {
+    if (code === 0 && isIsolated && result) {
       return result;
     }
     log.warn(
       `ended with ${code}`,
       redactAll(result?.type === 'failed' ? result.error : output)
     );
-    throw new RpcError(ERR_INTERNAL, 'Rinq could not write the backup');
+    throw new RpcError(ERR_INTERNAL, FAILED[job.type]);
   } finally {
     signal.removeEventListener('abort', kill);
   }
 }
 
-export async function writeIsolatedBackup(
-  options: IsolatedBackupOptions
-): Promise<IsolatedBackup> {
+async function runWithListener(
+  options: IsolatedOptions,
+  getJob: (port: number) => IsolatedBackupJob,
+  readablePaths: ReadonlyArray<string> = []
+): Promise<IsolatedBackupMessage> {
   const listener = await listen();
   try {
-    const backup = await runIsolated(options, listener.port);
+    const job = getJob(listener.port);
+    const result = await runIsolated(options, job, readablePaths);
     if (listener.getConnections() > 0) {
-      throw new RpcError(ERR_INTERNAL, 'Rinq could not write the backup');
+      throw new RpcError(ERR_INTERNAL, FAILED[job.type]);
     }
-    return backup;
+    return result;
   } finally {
     listener.close();
   }
+}
+
+export async function writeIsolatedBackup(
+  options: IsolatedOptions
+): Promise<IsolatedBackup> {
+  const { key, directory } = options;
+  const result = await runWithListener(options, port => ({
+    type: 'export',
+    key,
+    port,
+    directory: join(directory, BACKUP),
+  }));
+  if (result.type !== 'done') {
+    throw new RpcError(ERR_INTERNAL, FAILED.export);
+  }
+  return result;
+}
+
+/** Makes a profile with the messages of the backup in PROFILE. */
+export async function readIsolatedBackup(
+  options: IsolatedOptions &
+    Readonly<{ snapshotDir: string; account: BackupAccount }>
+): Promise<void> {
+  const { key, snapshotDir, account } = options;
+  await runWithListener(
+    options,
+    port => ({ type: 'import', key, port, snapshotDir, account }),
+    // Its files are beside it.
+    [dirname(snapshotDir)]
+  );
 }

@@ -153,7 +153,7 @@ describe('pluginHistoryHandlers', () => {
         asked.push(request);
         onAsk();
         return isAllowed
-          ? { ok: true, value: { agreedToReplace: 7 } }
+          ? { ok: true, value: {} }
           : { ok: false, error: 'you did not allow it' };
       },
       findProfile: async () => (existsSync(source) ? source : null),
@@ -320,17 +320,11 @@ describe('pluginHistoryHandlers', () => {
     assert.property(await call(), 'backup_key');
   });
 
-  it('keeps the answer about the messages for this operation only', async () => {
+  it('says in the question that Rinq takes the messages itself', async () => {
     await call({ for_import: true });
     assert.deepEqual(asked, [
       { type: 'history', pluginName: 'Example', isForImport: true },
     ]);
-    assert.strictEqual(dialogs.takeAgreedToReplace(ID), 7);
-    assert.strictEqual(dialogs.takeAgreedToReplace(ID), 0);
-    rmSync(join(wanted, SNAPSHOT), { recursive: true });
-    await call({ for_import: true });
-    dialogs.noteClick(ID);
-    assert.strictEqual(dialogs.takeAgreedToReplace(ID), 0);
   });
 
   it('gets an encrypted key from the system after the user has agreed', async () => {
@@ -358,13 +352,11 @@ describe('pluginHistoryHandlers', () => {
   });
 
   it('does not ask when there is nothing to import, or no use for it', async () => {
-    account.update({
-      state: LinkState.Linked,
-      number: '+1',
-      deviceId: 2,
-      profileName: null,
-    });
-    assert.match(await fails(call({ for_import: true })), /while it links/);
+    account.update({ state: LinkState.InProgress });
+    assert.match(
+      await fails(call({ for_import: true })),
+      /linking this device now/
+    );
     symlinkSync(`host-${process.pid}`, join(source, 'SingletonLock'));
     assert.match(await fails(call()), /is running/);
     writer?.close();

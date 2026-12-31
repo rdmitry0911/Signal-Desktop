@@ -157,6 +157,17 @@ const IPC: IPCType = {
         await ipc.invoke('plugins:window-result', id, result);
       });
     },
+    readHistory: async (snapshotDir, account, onProgress) => {
+      const listener = (_event: unknown, done: number, total: number) =>
+        onProgress(done, total);
+      ipc.on('plugins:read-history-progress', listener);
+      try {
+        return await ipc.invoke('plugins:read-history', snapshotDir, account);
+      } finally {
+        ipc.off('plugins:read-history-progress', listener);
+      }
+    },
+    removeReadHistory: () => ipc.invoke('plugins:remove-read-history'),
   },
   readyForUpdates: () => ipc.send('ready-for-updates'),
   removeSetupMenuItems: () => ipc.send('remove-setup-menu-items'),

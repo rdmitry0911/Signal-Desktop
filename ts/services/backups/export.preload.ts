@@ -190,6 +190,7 @@ import { expiresTooSoonForBackup } from './util/expiration.std.js';
 import type { PinnedMessage } from '../../types/PinnedMessage.std.js';
 import type { ThemeType } from '../../util/preload.preload.js';
 import { MAX_VALUE as LONG_MAX_VALUE } from '../../util/long.std.js';
+import type { HistoryEvent } from '../../types/HistoryMerge.std.js';
 import { encodeDelimited } from '../../util/encodeDelimited.std.js';
 import { safeParseStrict } from '../../util/schemas.std.js';
 
@@ -2548,6 +2549,112 @@ export class BackupExportStream extends Readable {
     throw new Error(
       `${logId}: Message was not a bubble, but didn't understand type`
     );
+  }
+
+  /**
+   * What the message says if it is a change of a group, or a notice that the device has
+   * made itself. Undefined for others; see ts/sql/server/mergeHistory.node.ts.
+   */
+  public async describeEvent(
+    message: MessageAttributesType,
+    aboutMe: AboutMe
+  ): Promise<HistoryEvent | undefined> {
+    if (isNormalBubble(message) || isCallHistory(message)) {
+      return undefined;
+    }
+    if (this.#ourConversation == null) {
+      this.#ourConversation =
+        window.ConversationController.getOurConversationOrThrow().attributes;
+      // As in `#unsafeRun`, so that everybody has one id.
+      for (const { attributes } of window.ConversationController.getAll()) {
+        this.#getRecipientId(attributes);
+      }
+    }
+    const { patch } = await this.toChatItemUpdate({
+      aboutMe,
+      callHistoryByCallId: {},
+      message,
+    });
+    const update =
+      patch?.item && 'updateMessage' in patch.item
+        ? patch.item.updateMessage?.update
+        : undefined;
+    if (
+      update == null ||
+      'expirationTimerChange' in update ||
+      // Known by its time, like any other message.
+      'pinMessage' in update ||
+      'pollTerminate' in update
+    ) {
+      return undefined;
+    }
+
+    const { sourceServiceId, source } = message;
+    const author =
+      patch?.authorId ??
+      this.#getOrPushPrivateRecipient({
+        serviceId: sourceServiceId ?? (source ? undefined : aboutMe.aci),
+        e164: source,
+      } as GetRecipientIdOptionsType);
+
+    const editors: Record<string, string | null> = {};
+    let content: string;
+    if ('groupChange' in update) {
+      for (const { update: change } of update.groupChange?.updates ?? []) {
+        const [name, value] = Object.entries(change ?? {})[0] ?? [];
+        if (name == null) {
+          continue;
+        }
+        const rest = { ...value };
+        let editor: Uint8Array | null = null;
+        for (const field of ['updaterAci', 'removerAci', 'revokerAci']) {
+          if (field in rest) {
+            editor = rest[field] ?? null;
+            rest[field] = null;
+          }
+        }
+        const text = Bytes.toBase64(
+          Backups.GroupChangeChatUpdate.encode({
+            updates: [
+              {
+                update: {
+                  [name]: rest,
+                } as unknown as Backups.GroupChangeChatUpdate.Update.Params['update'],
+              },
+            ],
+          })
+        );
+        editors[text] = editor && Bytes.toHex(editor);
+      }
+      content = `group ${Object.keys(editors).sort().join(' ')}`;
+    } else {
+      content = `${this.#getAddress(author)} ${Bytes.toBase64(
+        Backups.ChatUpdateMessage.encode({ update })
+      )}`;
+    }
+    const { Type } = Backups.SimpleChatUpdate;
+    const simpleType =
+      'simpleUpdate' in update ? update.simpleUpdate?.type : undefined;
+    return {
+      content,
+      author: this.#getAddress(author),
+      editors,
+      canRepeat:
+        simpleType === Type.CHAT_SESSION_REFRESH ||
+        simpleType === Type.BAD_DECRYPT,
+    };
+  }
+
+  /** The same in every backup, unlike the id. */
+  #getAddress(recipientId: bigint): string {
+    for (const map of [this.#serviceIdToRecipientId, this.#e164ToRecipientId]) {
+      for (const [address, id] of map) {
+        if (id === recipientId) {
+          return address;
+        }
+      }
+    }
+    return '';
   }
 
   async toGroupV2Update(

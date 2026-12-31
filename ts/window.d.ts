@@ -8,6 +8,7 @@ import type { Store } from 'redux';
 import type { SystemPreferences } from 'electron';
 import type { assert } from 'chai';
 import type { MochaOptions } from 'mocha';
+import type { BackupAccount } from './types/IsolatedBackup.std.js';
 
 import type { IPCRequest as IPCChallengeRequest } from './challenge.dom.js';
 import type { OSType } from './util/os/shared.std.js';
@@ -80,6 +81,13 @@ export type IPCType = {
         report: ReportProgress
       ) => Promise<PluginWindowResult>
     ) => void;
+    /** See app/historyReader.main.ts. */
+    readHistory: (
+      snapshotDir: string,
+      account: BackupAccount,
+      onProgress: (done: number, total: number) => void
+    ) => Promise<{ profileDir: string; key: string }>;
+    removeReadHistory: () => Promise<void>;
   };
   readyForUpdates: () => void;
   removeSetupMenuItems: () => unknown;

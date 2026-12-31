@@ -248,6 +248,8 @@ export type IsolatedAppOptions = Readonly<{
   appPaths: ReadonlyArray<string>;
   /** The only place where it may write. All paths must be real paths, without links. */
   directory: string;
+  /** What it may read besides, but not change. */
+  readablePaths?: ReadonlyArray<string>;
   /** Such as `Europe/Paris`: the sandbox of Linux hides where the system has it. */
   timeZone: string;
 }>;
@@ -281,7 +283,7 @@ function getDisplay(): { args: Array<string>; env: Record<string, string> } {
 function getLinuxIsolatedCommand(options: IsolatedAppOptions): SandboxCommand {
   const display = getDisplay();
   const args = [...getSystemArgs(), ...display.args];
-  for (const path of options.appPaths) {
+  for (const path of [...options.appPaths, ...(options.readablePaths ?? [])]) {
     args.push('--ro-bind', path, path);
   }
   args.push('--bind', options.directory, options.directory);

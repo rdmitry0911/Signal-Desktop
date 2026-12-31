@@ -14,6 +14,7 @@ import { z } from 'zod';
 
 import type { Dictionary } from 'lodash';
 import lodash from 'lodash';
+import { mergeHistory } from './server/mergeHistory.node.js';
 
 import { parseBadgeCategory } from '../badges/BadgeCategory.std.js';
 import {
@@ -788,6 +789,7 @@ export const DataWriter: ServerWritableInterface = {
   removeAllKTAccountData,
 
   appendPinnedMessage,
+  mergeHistory,
   deletePinnedMessageByMessageId,
   deleteAllExpiredPinnedMessagesBefore,
 

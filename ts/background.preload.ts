@@ -1829,7 +1829,9 @@ export async function startApp(): Promise<void> {
             }, 100)
           );
           wasBackupImported = result === 'imported';
-          if (result !== 'imported') {
+          if (result === 'added') {
+            window.reduxActions.installer.handleMissingBackup();
+          } else if (result !== 'imported') {
             window.reduxActions.installer.handleMissingBackup();
             const descriptions = {
               'other-account': i18n('icu:PluginBackup__not-imported-body'),
@@ -1838,6 +1840,7 @@ export async function startApp(): Promise<void> {
                 'icu:PluginBackup__not-imported-unknown-body'
               ),
               failed: i18n('icu:PluginBackup__import-failed-body'),
+              'not-added': i18n('icu:PluginBackup__not-added-body'),
             };
             window.reduxActions.globalModals.showErrorModal({
               title: i18n('icu:PluginBackup__not-imported-title'),

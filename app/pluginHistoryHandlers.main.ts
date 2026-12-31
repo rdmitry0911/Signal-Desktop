@@ -10,8 +10,7 @@
 //     see IsolatedBackup.main.ts. `not_included` counts the messages that no backup of
 //     Signal takes: { stories, disappearing, other }, and the pictures that it takes out
 //     of messages that can be viewed once: { view_once_pictures }. With `for_import` this
-//     app will import it while it links, so the user is also asked about messages in the
-//     way.
+//     app will take it itself: while it links, or into the account that is linked.
 //     `{ cancel: true }` ends the work; then the call fails.
 //   signal/signBackupStatement signs afterwards with the key of the account in the copy.
 //   plugin/onHostProgress says meanwhile who has to answer, or how much is done.
@@ -396,10 +395,6 @@ export function createHistoryHandlers({
     if (!answer.ok) {
       throw new RpcError(ERR_INTERNAL, answer.error);
     }
-    const { agreedToReplace } = answer.value;
-    if (typeof agreedToReplace === 'number') {
-      dialogs.noteAgreedToReplace(pluginId, agreedToReplace);
-    }
     const key = await getKey(source, (...args) => {
       report({ waiting_for: 'system' });
       return decryptKey(...args);
@@ -425,7 +420,7 @@ export function createHistoryHandlers({
         throw new RpcError(ERR_INVALID_PARAMS, 'for_import: not valid');
       }
       if (parsed.data.for_import) {
-        account.requireNotLinked();
+        account.requireNotLinking();
       }
       const controller = new AbortController();
       return dialogs.open(pluginId, () =>

@@ -707,17 +707,33 @@
     "messageformat": "Create backup",
     "description": "Button that allows an installed plugin to get a backup of all messages"
   },
+  "icu:PluginBackup__add-title": {
+    "messageformat": "Add old messages to this account?",
+    "description": "Title of a dialog shown before a plugin adds the messages of a backup to the account that is linked"
+  },
+  "icu:PluginBackup__add-body": {
+    "messageformat": "{plugin} will add the messages of a backup to {account} in Rinq on this computer. What is here is not changed, and nothing is sent. Messages that you have deleted here after the backup was made come back. Continue only if you have just started this there.",
+    "description": "Text of a dialog shown before a plugin adds the messages of a backup to the account that is linked. account is its phone number. There means in the plugin"
+  },
+  "icu:PluginBackup__add-confirm": {
+    "messageformat": "Add messages",
+    "description": "Button that adds the messages of a backup to the account that is linked"
+  },
   "icu:PluginBackup__replace-title": {
-    "messageformat": "Replace the messages that are already here?",
-    "description": "Title of a dialog shown before a plugin imports a backup into an app that was linked before and still has messages"
+    "messageformat": "Remove the messages of the other account?",
+    "description": "Title of a dialog shown before a plugin imports a backup into an app that still has messages of another account"
   },
   "icu:PluginBackup__replace-body": {
-    "messageformat": "{count, plural, one {This device was linked before and still has # message.} other {This device was linked before and still has # messages.}} The backup can only replace them: when it is ready, they are deleted here, with their files and with your settings. Your phone and your other devices keep theirs.",
-    "description": "Text of a dialog shown before a plugin imports a backup into an app that was linked before and still has messages"
+    "messageformat": "{count, plural, one {Rinq still has # message of another account on this computer.} other {Rinq still has # messages of another account on this computer.}} They are deleted here, with their files and settings, when you link this device to the account of the backup. The phone and the other devices of that account keep theirs.",
+    "description": "Text of a dialog shown before a plugin imports a backup into an app that still has messages of another account"
   },
   "icu:PluginBackup__replace-confirm": {
-    "messageformat": "Delete and import",
-    "description": "Button that deletes the old messages of this device and prepares the import of a backup"
+    "messageformat": "Continue",
+    "description": "Button that continues with the import of a backup, although messages of another account will be deleted"
+  },
+  "icu:PluginBackup__not-added-body": {
+    "messageformat": "This device is linked, and the messages that were here are still here. The old messages could not be added. You can try it again now.",
+    "description": "Text of a message shown while linking, after the messages of a backup could not be added to those of an earlier link"
   },
   "icu:PluginBackup__not-imported-title": {
     "messageformat": "The backup was not imported",

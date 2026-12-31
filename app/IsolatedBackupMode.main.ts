@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // `rinq --isolated-backup --user-data-dir=<work directory>`: writes a backup of a copied
-// profile with Signal's own code, without any network. IsolatedBackup.main.ts starts it
-// below a sandbox of the system and sends the job over stdin; every answer is one line of
-// JSON on stdout.
+// profile with Signal's own code, or reads one into a new profile, without any network.
+// IsolatedBackup.main.ts starts it below a sandbox of the system and sends the job over
+// stdin; every answer is one line of JSON on stdout.
 //
 // The profile may be one of an account that other programs use, so nothing here may ever
 // reach a server. The copy has no credentials any more, and this process first tries the
@@ -16,7 +16,7 @@ import { networkInterfaces, release, version as getOsVersion } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { inspect } from 'node:util';
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, ipcMain, protocol } from 'electron';
 
 import { Environment, setEnvironment } from '../ts/environment.std.js';
 import { createLogger } from '../ts/logging/log.std.js';
@@ -30,6 +30,7 @@ import {
 } from '../ts/types/IsolatedBackup.std.js';
 import type { RendererConfigType } from '../ts/types/RendererConfig.std.js';
 import OS from '../ts/util/os/osMain.node.js';
+import { initialize as initializeAttachments } from './attachment_channel.main.js';
 import { load as loadLocale } from './locale.node.js';
 
 const EXIT_REFUSED = 78;
@@ -42,6 +43,13 @@ process.stdout.write = process.stderr.write.bind(process.stderr);
 app.commandLine.appendSwitch('use-mock-keychain');
 app.dock?.hide();
 setEnvironment(Environment.PackagedApp, false);
+// For the size of a picture, as in main.main.ts. It has to run before the 'ready' event.
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'attachment',
+    privileges: { standard: true, supportFetchAPI: true, stream: true },
+  },
+]);
 
 const log = createLogger('IsolatedBackupMode');
 
@@ -179,6 +187,18 @@ function provide(sql: MainSQL): void {
   }
   handleSql('sql-channel:read', sql.sqlRead.bind(sql));
   handleSql('sql-channel:write', sql.sqlWrite.bind(sql));
+  ipcMain.handle('getMainWindowStats', () => ({
+    isMaximized: false,
+    isFullScreen: false,
+  }));
+  ipcMain.handle('getMenuOptions', () => ({
+    development: false,
+    devTools: false,
+    includeSetup: false,
+    isNightly: false,
+    isProduction: true,
+    platform: process.platform,
+  }));
   ipcMain.handle('pause-sql-writes', () => sql.pauseWriteAccess());
   ipcMain.handle('resume-sql-writes', () => sql.resumeWriteAccess());
 }
@@ -251,12 +271,14 @@ async function run(): Promise<void> {
     logger: log,
   });
   provide(sql);
+  initializeAttachments({ configDir: app.getPath('userData'), sql });
   let result = await openWindow(job);
   if (failedQuery != null) {
     result = { type: 'failed', error: `a query failed: ${failedQuery}` };
   }
   await answer(result);
-  app.exit(result.type === 'done' ? 0 : 1);
+  await sql.close(); // so that the database is one file
+  app.exit(result.type === 'failed' ? 1 : 0);
 }
 
 run().catch(async error => {

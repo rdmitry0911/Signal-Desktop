@@ -2,18 +2,42 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Between the app and the process without network that writes a backup of a copied
-// profile; see app/IsolatedBackupMode.main.ts.
+// profile, or reads one into a database of its own; see app/IsolatedBackupMode.main.ts.
 
 import { z } from 'zod';
 
-export const isolatedBackupJobSchema = z.object({
-  /** Opens the database of the copy. */
-  key: z.string(),
-  /** Empty. Becomes `SignalBackups`. */
-  directory: z.string(),
-  /** Somebody listens on this port of the computer, and must not be reachable. */
-  port: z.number(),
+/** Whose backup it is, and what opens it: values of `items`. */
+export const backupAccountSchema = z.object({
+  uuid_id: z.string(),
+  number_id: z.string(),
+  pni: z.string(),
+  accountEntropyPool: z.string(),
 });
+
+export type BackupAccount = z.infer<typeof backupAccountSchema>;
+
+export const isolatedBackupJobSchema = z
+  .object({
+    /** Opens the database of the profile. */
+    key: z.string(),
+    /** Somebody listens on this port of the computer, and must not be reachable. */
+    port: z.number(),
+  })
+  .and(
+    z.discriminatedUnion('type', [
+      z.object({
+        type: z.literal('export'),
+        /** Empty. Becomes `SignalBackups`. */
+        directory: z.string(),
+      }),
+      z.object({
+        type: z.literal('import'),
+        /** `signal-backup-<date>` */
+        snapshotDir: z.string(),
+        account: backupAccountSchema,
+      }),
+    ])
+  );
 
 export type IsolatedBackupJob = z.infer<typeof isolatedBackupJobSchema>;
 
@@ -30,6 +54,7 @@ export const isolatedBackupMessageSchema = z.discriminatedUnion('type', [
     /** How many messages the backup has. */
     messages: z.number(),
   }),
+  z.object({ type: z.literal('imported') }),
   z.object({ type: z.literal('failed'), error: z.string() }),
 ]);
 

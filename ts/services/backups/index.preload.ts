@@ -15,6 +15,9 @@ import { BackupLevel } from '@signalapp/libsignal-client/zkgroup.js';
 import { BackupKey } from '@signalapp/libsignal-client/dist/AccountKeys.js';
 import lodashFp from 'lodash/fp.js';
 import { ipcRenderer } from 'electron';
+import { isSignalConversation } from '../../util/isSignalConversation.dom.js';
+import { isMe } from '../../util/whatTypeOfConversation.dom.js';
+import { mergeHistory } from '../mergeHistory.preload.js';
 
 import { DataReader, DataWriter } from '../../sql/Client.preload.js';
 import { createLogger } from '../../logging/log.std.js';
@@ -163,12 +166,25 @@ export type ValidationResultType = Readonly<
 >;
 
 /** Why a backup of a plugin was not imported: it does not open with this account. */
-type LocalImportResult =
-  | 'imported'
+type LocalImportProblem =
   | 'other-account'
   | 'other-key'
-  | 'other-account-or-key'
-  | 'failed';
+  | 'other-account-or-key';
+
+type LocalImportResult =
+  | LocalImportProblem
+  | 'imported'
+  | 'failed'
+  /** To what this device had from an earlier link. */
+  | 'added'
+  | 'not-added';
+
+/** Signal has removed everything at the link if it was of another account. */
+function hasDataOfEarlierLink(): boolean {
+  return window.ConversationController.getAll().some(
+    ({ attributes }) => !isMe(attributes) && !isSignalConversation(attributes)
+  );
+}
 
 export class BackupsService {
   #isStarted = false;
@@ -599,6 +615,41 @@ export class BackupsService {
     );
   }
 
+  /** Into an empty database, without what belongs to the linking of a device. */
+  public async importLocalBackupInto(
+    snapshotDir: string,
+    onProgress: OnProgressCallback
+  ): Promise<void> {
+    this.#localBackupSnapshotDir = snapshotDir;
+    await this.importFromDisk(join(snapshotDir, 'main'), {
+      type: 'local-encrypted',
+      localBackupSnapshotDir: snapshotDir,
+      onProgress,
+    });
+    this.#localBackupSnapshotDir = undefined;
+  }
+
+  /** Why the backup does not open with the key of this account. */
+  public async findProblem(
+    snapshotDir: string,
+    aci: string | null
+  ): Promise<LocalImportProblem | undefined> {
+    try {
+      await verifyLocalBackupMetadata({
+        snapshotDir,
+        backupId: getBackupId(),
+        metadataKey: getLocalBackupMetadataKey(),
+      });
+      return undefined;
+    } catch (error) {
+      log.warn('findProblem', Errors.toLogFormat(error));
+      if (aci == null) {
+        return 'other-account-or-key';
+      }
+      return aci === itemStorage.user.getAci() ? 'other-key' : 'other-account';
+    }
+  }
+
   /** Only the backup of a plugin can fail without an exception. */
   public async importLocalBackup(
     onProgress?: OnProgressCallback
@@ -610,21 +661,22 @@ export class BackupsService {
 
     if (this.#isStagedByPlugin) {
       // Before anything is written: a failed import would stop the linking.
-      try {
-        await verifyLocalBackupMetadata({
-          snapshotDir: this.#localBackupSnapshotDir,
-          backupId: getBackupId(),
-          metadataKey: getLocalBackupMetadataKey(),
-        });
-      } catch (error) {
-        log.warn('importLocalBackup: refused', Errors.toLogFormat(error));
+      const snapshotDir = this.#localBackupSnapshotDir;
+      const problem = await this.findProblem(snapshotDir, this.#stagedAci);
+      if (problem) {
         this.#localBackupSnapshotDir = undefined;
-        if (this.#stagedAci == null) {
-          return 'other-account-or-key';
+        return problem;
+      }
+      // This account was linked here before, and its messages stay.
+      if (hasDataOfEarlierLink()) {
+        this.#localBackupSnapshotDir = undefined;
+        try {
+          await mergeHistory(snapshotDir, onProgress ?? noop);
+          return 'added';
+        } catch (error) {
+          log.error('importLocalBackup: not added', Errors.toLogFormat(error));
+          return 'not-added';
         }
-        return this.#stagedAci === itemStorage.user.getAci()
-          ? 'other-key'
-          : 'other-account';
       }
     }
 

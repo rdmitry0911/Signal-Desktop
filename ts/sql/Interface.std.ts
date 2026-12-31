@@ -3,6 +3,10 @@
 
 import type { Database, RowType } from '@signalapp/sqlcipher';
 import type { ReadonlyDeep } from 'type-fest';
+import type {
+  MergeHistoryOptions,
+  MergeHistoryResult,
+} from '../types/HistoryMerge.std.js';
 
 import { strictAssert } from '../util/assert.std.js';
 
@@ -1435,6 +1439,8 @@ type WritableInterface = {
 
   removeAllKTAccountData: () => void;
   setKTAccountData: (aci: AciString, data: Uint8Array) => void;
+
+  mergeHistory: (options: MergeHistoryOptions) => MergeHistoryResult;
 
   appendPinnedMessage: (
     pinnedMessagesLimit: number,

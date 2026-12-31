@@ -119,26 +119,31 @@ describe('PluginSandbox', () => {
     const { DISPLAY } = process.env;
     process.env.DISPLAY ??= ':0';
     const work = join(root, 'exchange');
+    mkdirSync(join(root, 'readable'));
+    writeFileSync(join(root, 'readable', 'file'), 'readable');
     const script = `
       (echo > /dev/tcp/127.0.0.1/${port}) 2>/dev/null && echo connects
       (echo x > ${root}/state/new) 2>/dev/null && echo "writes elsewhere"
-      echo $TZ > ${work}/new; cat ${root}/package/file`;
+      (echo x > ${root}/readable/new) 2>/dev/null && echo "changes it"
+      echo $TZ > ${work}/new; cat ${root}/package/file ${root}/readable/file`;
     const command = getIsolatedAppCommand({
       program: '/bin/bash',
       args: ['-c', script],
       appPaths: [join(root, 'package'), '/bin'].map(it => realpathSync(it)),
       directory: work,
+      readablePaths: [realpathSync(join(root, 'readable'))],
       timeZone: 'Asia/Tokyo',
     });
     const run = promisify(execFile);
     try {
       // The same without the sandbox does connect.
       const free = await run('/bin/bash', ['-c', script]);
-      assert.include(free.stdout, 'connects\nwrites elsewhere\n');
+      assert.include(free.stdout, 'connects\nwrites elsewhere\nchanges it\n');
       rmSync(join(root, 'state', 'new'));
+      rmSync(join(root, 'readable', 'new'));
 
       const { stdout } = await run(command.file, command.args, command);
-      assert.strictEqual(stdout, 'packaged');
+      assert.strictEqual(stdout, 'packagedreadable');
       assert.strictEqual(
         readFileSync(join(work, 'new'), 'utf8'),
         'Asia/Tokyo\n'

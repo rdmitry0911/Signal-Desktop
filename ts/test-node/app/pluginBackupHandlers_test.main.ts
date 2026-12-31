@@ -15,7 +15,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { PluginAccount } from '../../../app/PluginAccount.main.js';
-import { PluginDialogs } from '../../../app/PluginDialogs.main.js';
 import { PluginExports } from '../../../app/pluginExports.main.js';
 import { createBackupHandlers } from '../../../app/pluginBackupHandlers.main.js';
 import { hashContents } from '../../../app/pluginBackupStatement.node.js';
@@ -38,12 +37,11 @@ describe('pluginBackupHandlers', () => {
   let wanted: string;
   let state: LinkState;
   let onAsk: () => Promise<void>;
-  let dialogs: PluginDialogs;
   let progress: Array<[string, string, PluginHostProgress]>;
   let handlers: ReturnType<typeof createBackupHandlers>;
   let account: PluginAccount;
   let signed: Array<string>;
-  let importedAci: string | null;
+  let importedAci: string | null | undefined;
 
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'plugin-backup-'));
@@ -53,9 +51,9 @@ describe('pluginBackupHandlers', () => {
     await mkdir(join(root, 'elsewhere'));
     state = LinkState.Linked;
     onAsk = async () => undefined;
-    dialogs = new PluginDialogs();
     progress = [];
     signed = [];
+    importedAci = undefined;
     handlers = createHandlers();
   });
   afterEach(() => rm(root, { recursive: true }));
@@ -68,7 +66,6 @@ describe('pluginBackupHandlers', () => {
     });
     return createBackupHandlers({
       account,
-      dialogs,
       exports: new PluginExports(getDirectories),
       sendProgress: (...all) => progress.push(all),
       getDirectories,
@@ -83,10 +80,7 @@ describe('pluginBackupHandlers', () => {
           importedAci = request.aci;
           return {
             ok: true,
-            value: {
-              from: request.directory,
-              agreed: request.agreedToReplace,
-            },
+            value: { from: request.directory },
           };
         }
         if (request.type === 'sign') {
@@ -263,19 +257,33 @@ describe('pluginBackupHandlers', () => {
       await getError(call('import', join(root, 'elsewhere'))),
       'not in the state directory'
     );
-    dialogs.noteAgreedToReplace('test', 7);
-    for (const agreed of [7, 0]) {
-      // eslint-disable-next-line no-await-in-loop
-      assert.deepEqual(await call('import', wanted), { from: wanted, agreed });
-    }
+    assert.deepEqual(await call('import', wanted), { from: wanted });
   });
 
-  it('imports only before the device is linked', async () => {
-    assert.include(await getError(call('import', wanted)), 'while it links');
+  it('imports at any time, but not while the device is linked', async () => {
+    for (state of [LinkState.Linked, LinkState.Failed, LinkState.Waiting]) {
+      // eslint-disable-next-line no-await-in-loop
+      assert.deepEqual(await call('import', wanted), { from: wanted });
+    }
     state = LinkState.InProgress;
-    assert.include(await getError(call('import', wanted)), 'only before that');
-    state = LinkState.Failed;
-    assert.deepEqual(await call('import', wanted), { from: wanted, agreed: 0 });
+    assert.include(
+      await getError(call('import', wanted)),
+      'linking this device'
+    );
+  });
+
+  it('says whether it adds to an account at once, and does nothing', async () => {
+    const check = () =>
+      handlers['signal/importLocalBackup']?.('test', { check: true });
+    assert.deepEqual(await check(), { linked: false });
+    account.update({
+      state: LinkState.Linked,
+      number: '+1',
+      deviceId: 2,
+      profileName: null,
+    });
+    assert.deepEqual(await check(), { linked: true });
+    assert.isUndefined(importedAci);
   });
 
   it('tells the window whose backup it is, if the plugin knows', async () => {

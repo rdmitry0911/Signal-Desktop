@@ -17,7 +17,6 @@ import type {
   ReportProgress,
 } from '../ts/types/PluginSurface.std.js';
 import type { PluginAccount } from './PluginAccount.main.js';
-import type { PluginDialogs } from './PluginDialogs.main.js';
 import {
   getDirectoryParam,
   getRealPath,
@@ -38,7 +37,6 @@ const importSchema = z.object({
 
 export function createBackupHandlers({
   account,
-  dialogs,
   exports,
   getDirectories,
   getPluginName,
@@ -46,7 +44,6 @@ export function createBackupHandlers({
   sendProgress,
 }: Readonly<{
   account: PluginAccount;
-  dialogs: PluginDialogs;
   exports: PluginExports;
   getDirectories: (pluginId: string) => PluginDirectories;
   getPluginName: (pluginId: string) => string;
@@ -60,6 +57,8 @@ export function createBackupHandlers({
     progress: PluginHostProgress
   ) => void;
 }>): SignalHandlerMap {
+  const isLinked = () => account.status?.state === LinkState.Linked;
+
   async function ask(
     request: PluginWindowRequest,
     onProgress: ReportProgress
@@ -112,12 +111,11 @@ export function createBackupHandlers({
       getDirectories(pluginId).stateDir,
       directory
     );
-    const isLinked = account.status?.state === LinkState.Linked;
-    if (type === 'export' && !isLinked) {
+    if (type === 'export' && !isLinked()) {
       throw new RpcError(ERR_INTERNAL, 'no account is linked here');
     }
     if (type === 'import') {
-      account.requireNotLinked();
+      account.requireNotLinking();
     }
     return exports.exclusive(() =>
       type === 'export'
@@ -141,7 +139,6 @@ export function createBackupHandlers({
         directory,
         pluginName: getPluginName(pluginId),
         aci: parsed.data.account?.aci ?? null,
-        agreedToReplace: dialogs.takeAgreedToReplace(pluginId),
       },
       progress => sendProgress(pluginId, 'signal/importLocalBackup', progress)
     );
@@ -152,6 +149,9 @@ export function createBackupHandlers({
     // confirms every export, because the answer has the key of the backup.
     'signal/exportLocalBackup': (id, params) => run('export', id, params),
     'signal/signBackupStatement': (id, params) => exports.sign(id, params),
-    'signal/importLocalBackup': (id, params) => run('import', id, params),
+    'signal/importLocalBackup': async (id, params) =>
+      (params as { check?: unknown }).check === true
+        ? { linked: isLinked() }
+        : run('import', id, params),
   };
 }

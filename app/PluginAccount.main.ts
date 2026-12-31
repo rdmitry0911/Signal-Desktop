@@ -26,23 +26,12 @@ export class PluginAccount {
     this.#startLinking = startLinking;
   }
 
-  /**
-   * Old messages can only be imported while this device is linked. The window does not
-   * tell an account that is linked from one that the phone has unlinked.
-   */
-  requireNotLinked(): void {
-    if (this.#status?.state === LinkState.Linked) {
-      throw new RpcError(
-        ERR_INTERNAL,
-        'Rinq imports old messages only while it links this device. If your phone ' +
-          'has unlinked it, first click the notice about that in the list of chats, ' +
-          'so that Rinq shows a QR code.'
-      );
-    }
+  /** Old messages can come before that, or into the account that is linked. */
+  requireNotLinking(): void {
     if (this.#status?.state === LinkState.InProgress) {
       throw new RpcError(
         ERR_INTERNAL,
-        'Rinq is linking this device now. It imports old messages only before that.'
+        'Rinq is linking this device now. Import old messages before that, or afterwards.'
       );
     }
   }

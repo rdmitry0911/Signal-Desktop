@@ -287,8 +287,6 @@ export type PluginWindowRequest =
       pluginName: string;
       /** Whose backup it is, as the plugin says. Only for the text of a refusal. */
       aci: string | null;
-      /** The user has already agreed to replace so many messages. */
-      agreedToReplace: number;
     }>
   | Readonly<{
       type: 'call';
@@ -306,7 +304,7 @@ export type PluginWindowRequest =
   | Readonly<{
       type: 'history';
       pluginName: string;
-      /** Rinq imports the messages while it links. Otherwise they go into a file. */
+      /** Rinq takes the messages itself. Otherwise they go into a file. */
       isForImport: boolean;
     }>
   | Readonly<{ type: 'sign'; statement: string; aci: string }>;
