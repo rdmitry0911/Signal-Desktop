@@ -15,7 +15,9 @@ import {
 } from '../../../textsecure/Provisioner.preload.js';
 import type { EventType } from '../../../textsecure/Provisioner.preload.js';
 import { accountManager } from '../../../textsecure/AccountManager.preload.js';
+import { backupsService } from '../../../services/backups/index.preload.js';
 import {
+  InstallScreenBackupStep,
   InstallScreenError,
   InstallScreenStep,
 } from '../../../types/InstallScreen.std.js';
@@ -102,4 +104,27 @@ describe('installer duck', () => {
   };
   itOffersNewCode(false);
   itOffersNewCode(true);
+
+  it('shows the import of a backup on this device, and goes back if there is none', async () => {
+    sandbox.stub(backupsService, 'isLocalBackupStaged').returns(true);
+    let link: () => void = () => undefined;
+    sandbox.stub(accountManager, 'registerSecondDevice').returns(
+      new Promise<void>(resolve => {
+        link = resolve;
+      })
+    );
+    await dispatch(actions.startInstaller());
+    await scan(false);
+    assert.deepEqual(installer, {
+      step: InstallScreenStep.BackupImport,
+      backupStep: InstallScreenBackupStep.Local,
+      currentBytes: 0,
+      totalBytes: 0,
+    });
+    assert.notInclude(steps, InstallScreenStep.LinkInProgress);
+
+    await dispatch(actions.handleMissingBackup());
+    assert.deepEqual(installer, { step: InstallScreenStep.LinkInProgress });
+    link();
+  });
 });

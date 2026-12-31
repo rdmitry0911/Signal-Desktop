@@ -60,8 +60,9 @@ export function showConfirmationDialog(
 
   confirmationDialogPreviousFocus = document.activeElement as HTMLElement;
 
-  confirmationDialogRoot = createRoot(confirmationDialogViewNode);
-  confirmationDialogRoot.render(
+  const root = createRoot(confirmationDialogViewNode);
+  confirmationDialogRoot = root;
+  root.render(
     <StrictMode>
       <AxoProvider dir={i18n.getLocaleDirection()}>
         <FunDefaultEnglishEmojiLocalizationProvider>
@@ -87,7 +88,10 @@ export function showConfirmationDialog(
               }
             }}
             onClose={() => {
-              removeConfirmationDialog();
+              // It is called after an animation. The next dialog may be there already.
+              if (confirmationDialogRoot === root) {
+                removeConfirmationDialog();
+              }
             }}
             title={options.title}
             noMouseClose={options.noMouseClose}

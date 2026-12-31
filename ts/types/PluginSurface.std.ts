@@ -285,6 +285,8 @@ export type PluginWindowRequest =
       type: 'import';
       directory: string;
       pluginName: string;
+      /** Whose backup it is, as the plugin says. Only for the text of a refusal. */
+      aci: string | null;
       /** The user has already agreed to replace so many messages. */
       agreedToReplace: number;
     }>
@@ -301,7 +303,8 @@ export type PluginWindowRequest =
       reason: string | null;
       pluginName: string;
     }>
-  | Readonly<{ type: 'history'; pluginName: string }>;
+  | Readonly<{ type: 'history'; pluginName: string }>
+  | Readonly<{ type: 'sign'; statement: string; aci: string }>;
 
 export const pluginWindowResultSchema = z.discriminatedUnion('ok', [
   z.object({

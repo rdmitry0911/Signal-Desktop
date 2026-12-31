@@ -162,6 +162,14 @@ export type ValidationResultType = Readonly<
     }
 >;
 
+/** Why a backup of a plugin was not imported: it does not open with this account. */
+type LocalImportResult =
+  | 'imported'
+  | 'other-account'
+  | 'other-key'
+  | 'other-account-or-key'
+  | 'failed';
+
 export class BackupsService {
   #isStarted = false;
   #isRunning: 'import' | 'export' | false = false;
@@ -174,6 +182,8 @@ export class BackupsService {
 
   #localBackupSnapshotDir: string | undefined;
   #isStagedByPlugin = false;
+  /** Whose backup it is, as the plugin says; only for the text of a refusal. */
+  #stagedAci: string | null = null;
 
   public readonly credentials = new BackupCredentials();
   public readonly api = new BackupAPI(this.credentials);
@@ -538,13 +548,17 @@ export class BackupsService {
 
   public async stageLocalBackupForImport(
     snapshotDir: string,
-    { isFromPlugin = false }: { isFromPlugin?: boolean } = {}
+    {
+      isFromPlugin = false,
+      aci = null,
+    }: { isFromPlugin?: boolean; aci?: string | null } = {}
   ): Promise<ValidateLocalBackupStructureResultType> {
     const result = await validateLocalBackupStructure(snapshotDir);
     const { success, error } = result;
     if (success) {
       this.#localBackupSnapshotDir = snapshotDir;
       this.#isStagedByPlugin = isFromPlugin;
+      this.#stagedAci = aci;
 
       if (isFromPlugin) {
         window.reduxActions.installer.startInstaller();
@@ -584,9 +598,9 @@ export class BackupsService {
   }
 
   /** Only the backup of a plugin can fail without an exception. */
-  public async importLocalBackup(): Promise<
-    'imported' | 'other-account' | 'failed'
-  > {
+  public async importLocalBackup(
+    onProgress?: OnProgressCallback
+  ): Promise<LocalImportResult> {
     strictAssert(
       this.#localBackupSnapshotDir,
       'importLocalBackup: Staged backup is required, use stageLocalBackupForImport()'
@@ -603,7 +617,12 @@ export class BackupsService {
       } catch (error) {
         log.warn('importLocalBackup: refused', Errors.toLogFormat(error));
         this.#localBackupSnapshotDir = undefined;
-        return 'other-account';
+        if (this.#stagedAci == null) {
+          return 'other-account-or-key';
+        }
+        return this.#stagedAci === itemStorage.user.getAci()
+          ? 'other-key'
+          : 'other-account';
       }
     }
 
@@ -614,6 +633,7 @@ export class BackupsService {
       await this.importFromDisk(backupFile, {
         type: 'local-encrypted',
         localBackupSnapshotDir: this.#localBackupSnapshotDir,
+        onProgress,
       });
     } catch (error) {
       if (!this.#isStagedByPlugin) {

@@ -45,7 +45,8 @@ export type PropsType = Readonly<
     | {
         backupStep:
           | InstallScreenBackupStep.Download
-          | InstallScreenBackupStep.Process;
+          | InstallScreenBackupStep.Process
+          | InstallScreenBackupStep.Local;
         currentBytes: number;
         totalBytes: number;
       }
@@ -158,6 +159,7 @@ export function InstallScreenBackupImportStep(
     throw missingCaseError(error);
   }
 
+  const isLocal = backupStep === InstallScreenBackupStep.Local;
   const isCanceled = error === InstallScreenBackupError.Canceled;
   let cancelButton: React.JSX.Element | undefined;
   if (
@@ -182,7 +184,9 @@ export function InstallScreenBackupImportStep(
       <InstallScreenSignalLogo />
       <div className="InstallScreenBackupImportStep__content">
         <h3 className="InstallScreenBackupImportStep__title">
-          {i18n('icu:BackupImportScreen__title')}
+          {isLocal
+            ? i18n('icu:PluginBackup__importing-title')
+            : i18n('icu:BackupImportScreen__title')}
         </h3>
         <ProgressBarAndDescription {...props} isCanceled={isCanceled} />
         {!isCanceled && (
@@ -192,16 +196,18 @@ export function InstallScreenBackupImportStep(
         )}
       </div>
       <div className="InstallScreenBackupImportStep__footer">
-        <div className="InstallScreenBackupImportStep__security">
-          <div className="InstallScreenBackupImportStep__security--icon" />
-          <div className="InstallScreenBackupImportStep__security--description">
-            <I18n
-              i18n={i18n}
-              id="icu:BackupImportScreen__security-description"
-              components={{ learnMoreLink }}
-            />
+        {!isLocal && (
+          <div className="InstallScreenBackupImportStep__security">
+            <div className="InstallScreenBackupImportStep__security--icon" />
+            <div className="InstallScreenBackupImportStep__security--description">
+              <I18n
+                i18n={i18n}
+                id="icu:BackupImportScreen__security-description"
+                components={{ learnMoreLink }}
+              />
+            </div>
           </div>
-        </div>
+        )}
 
         {cancelButton}
       </div>
@@ -245,7 +251,8 @@ type ProgressBarPropsType = Readonly<
     | {
         backupStep:
           | InstallScreenBackupStep.Download
-          | InstallScreenBackupStep.Process;
+          | InstallScreenBackupStep.Process
+          | InstallScreenBackupStep.Local;
         currentBytes: number;
         totalBytes: number;
       }
@@ -287,9 +294,36 @@ function ProgressBarAndDescription(
 
   const { currentBytes, totalBytes } = props;
 
+  if (backupStep === InstallScreenBackupStep.Local && totalBytes === 0) {
+    // Nothing is read yet.
+    return (
+      <ProgressBar
+        fractionComplete={null}
+        isRTL={i18n.getLocaleDirection() === 'rtl'}
+      />
+    );
+  }
+
   const fractionComplete = roundFractionForProgressBar(
     currentBytes / totalBytes
   );
+
+  if (
+    backupStep === InstallScreenBackupStep.Local &&
+    currentBytes < totalBytes
+  ) {
+    return (
+      <>
+        <ProgressBar
+          fractionComplete={fractionComplete}
+          isRTL={i18n.getLocaleDirection() === 'rtl'}
+        />
+        <div className="InstallScreenBackupImportStep__progressbar-hint">
+          {i18n('icu:PluginBackup__importing-progress', { fractionComplete })}
+        </div>
+      </>
+    );
+  }
 
   if (backupStep === InstallScreenBackupStep.Download) {
     return (
@@ -308,7 +342,10 @@ function ProgressBarAndDescription(
       </>
     );
     // eslint-disable-next-line no-else-return
-  } else if (backupStep === InstallScreenBackupStep.Process) {
+  } else if (
+    backupStep === InstallScreenBackupStep.Process ||
+    backupStep === InstallScreenBackupStep.Local
+  ) {
     return (
       <>
         <ProgressBar

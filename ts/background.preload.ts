@@ -179,7 +179,10 @@ import type { SendStateByConversationId } from './messages/MessageSendState.std.
 import { SendStatus } from './messages/MessageSendState.std.js';
 import * as Stickers from './types/Stickers.preload.js';
 import * as Errors from './types/errors.std.js';
-import { InstallScreenStep } from './types/InstallScreen.std.js';
+import {
+  InstallScreenBackupStep,
+  InstallScreenStep,
+} from './types/InstallScreen.std.js';
 import { getEnvironment } from './environment.std.js';
 import { SignalService as Proto } from './protobuf/index.std.js';
 import {
@@ -1816,15 +1819,29 @@ export async function startApp(): Promise<void> {
       try {
         let wasBackupImported = false;
         if (isLocalBackupAvailable) {
-          const result = await backupsService.importLocalBackup();
+          const result = await backupsService.importLocalBackup(
+            throttle((currentBytes: number, totalBytes: number) => {
+              window.reduxActions.installer.updateBackupImportProgress({
+                backupStep: InstallScreenBackupStep.Local,
+                currentBytes,
+                totalBytes,
+              });
+            }, 100)
+          );
           wasBackupImported = result === 'imported';
-          if (!wasBackupImported) {
+          if (result !== 'imported') {
+            window.reduxActions.installer.handleMissingBackup();
+            const descriptions = {
+              'other-account': i18n('icu:PluginBackup__not-imported-body'),
+              'other-key': i18n('icu:PluginBackup__not-imported-key-body'),
+              'other-account-or-key': i18n(
+                'icu:PluginBackup__not-imported-unknown-body'
+              ),
+              failed: i18n('icu:PluginBackup__import-failed-body'),
+            };
             window.reduxActions.globalModals.showErrorModal({
               title: i18n('icu:PluginBackup__not-imported-title'),
-              description:
-                result === 'other-account'
-                  ? i18n('icu:PluginBackup__not-imported-body')
-                  : i18n('icu:PluginBackup__import-failed-body'),
+              description: descriptions[result],
             });
           }
         } else {

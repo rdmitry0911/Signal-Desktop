@@ -692,7 +692,7 @@
     "description": "Title of a dialog shown when an installed plugin asks for a backup of all messages"
   },
   "icu:PluginBackup__body": {
-    "messageformat": "{plugin} will get all your messages and the key that opens the backup. Continue only if you have just started a backup there.",
+    "messageformat": "{plugin} will get all your messages and the key that opens the backup. Rinq signs the backup in the name of this account. Continue only if you have just started a backup there.",
     "description": "Text of a dialog shown when an installed plugin asks for a backup of all messages. plugin is the name of the plugin"
   },
   "icu:PluginBackup__confirm": {
@@ -716,8 +716,24 @@
     "description": "Title of a message shown while linking, after a plugin gave a backup that cannot be used"
   },
   "icu:PluginBackup__not-imported-body": {
-    "messageformat": "It belongs to another account. This device is linked without the old messages.",
+    "messageformat": "It belongs to another account, and a backup opens only in its own. This device is linked without the old messages. The backup itself is not changed.",
     "description": "Text of a message shown while linking, after a plugin gave a backup of another account"
+  },
+  "icu:PluginBackup__not-imported-key-body": {
+    "messageformat": "The recovery key of this account was changed after this backup was made, so it does not open any more. This device is linked without the old messages. The backup itself is not changed.",
+    "description": "Text of a message shown while linking, after a plugin gave a backup of this account that was made with an older recovery key"
+  },
+  "icu:PluginBackup__not-imported-unknown-body": {
+    "messageformat": "It belongs to another account, or the recovery key of this account was changed after it was made. This device is linked without the old messages. The backup itself is not changed.",
+    "description": "Text of a message shown while linking, after a plugin gave a backup that does not open with the key of this account"
+  },
+  "icu:PluginBackup__importing-title": {
+    "messageformat": "Importing your messages",
+    "description": "Title of the screen shown while linking, when the messages come from a backup on this device"
+  },
+  "icu:PluginBackup__importing-progress": {
+    "messageformat": "{fractionComplete, number, percent}",
+    "description": "How much of a backup on this device is imported, shown under a progress bar"
   },
   "icu:PluginPanel__retry": {
     "messageformat": "Try again",

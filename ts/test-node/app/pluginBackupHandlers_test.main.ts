@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { PluginAccount } from '../../../app/PluginAccount.main.js';
 import { PluginDialogs } from '../../../app/PluginDialogs.main.js';
 import { createBackupHandlers } from '../../../app/pluginBackupHandlers.main.js';
+import { hashContents } from '../../../app/pluginBackupStatement.node.js';
 import {
   LinkState,
   type PluginAccountStatus,
@@ -26,6 +27,11 @@ import {
   type ReportProgress,
 } from '../../types/PluginSurface.std.js';
 
+const ACCOUNT = {
+  aci: '5c1f0c1a-5a5e-4c52-9a3f-0b8f0d2f6c11',
+  identity_key: 'the key',
+};
+
 describe('pluginBackupHandlers', () => {
   let root: string;
   let wanted: string;
@@ -33,6 +39,10 @@ describe('pluginBackupHandlers', () => {
   let onAsk: () => Promise<void>;
   let dialogs: PluginDialogs;
   let progress: Array<[string, string, PluginHostProgress]>;
+  let handlers: ReturnType<typeof createBackupHandlers>;
+  let account: PluginAccount;
+  let signed: Array<string>;
+  let importedAci: string | null;
 
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'plugin-backup-'));
@@ -44,13 +54,14 @@ describe('pluginBackupHandlers', () => {
     onAsk = async () => undefined;
     dialogs = new PluginDialogs();
     progress = [];
+    signed = [];
+    handlers = createHandlers();
   });
   afterEach(() => rm(root, { recursive: true }));
 
-  const call = async (type: 'export' | 'import', directory: string) => {
-    const account = new PluginAccount({ startLinking: () => undefined });
-    account.update({ state } as PluginAccountStatus);
-    const handlers = createBackupHandlers({
+  const createHandlers = () => {
+    account = new PluginAccount({ startLinking: () => undefined });
+    return createBackupHandlers({
       account,
       dialogs,
       sendProgress: (...all) => progress.push(all),
@@ -66,10 +77,19 @@ describe('pluginBackupHandlers', () => {
       ): Promise<PluginWindowResult> => {
         await onAsk();
         if (request.type === 'import') {
+          importedAci = request.aci;
           return {
             ok: true,
-            value: { from: request.directory, agreed: request.agreedToReplace },
+            value: {
+              from: request.directory,
+              agreed: request.agreedToReplace,
+            },
           };
+        }
+        if (request.type === 'sign') {
+          assert.strictEqual(request.aci, ACCOUNT.aci);
+          signed.push(request.statement);
+          return { ok: true, value: { signature: 'signature' } };
         }
         assert(request.type === 'export');
         report({ done: 1, total: 2 });
@@ -78,13 +98,29 @@ describe('pluginBackupHandlers', () => {
         await writeFile(join(snapshot, 'main'), 'backup');
         return {
           ok: true,
-          value: { snapshot_directory: snapshot, backup_key: 'key' },
+          value: {
+            snapshot_directory: snapshot,
+            backup_key: 'key',
+            ...ACCOUNT,
+          },
         };
       },
     });
+  };
+  const call = async (
+    type: 'export' | 'import',
+    directory: string,
+    more: object = {}
+  ) => {
+    account.update({ state } as PluginAccountStatus);
     const handler = handlers[`signal/${type}LocalBackup`];
     assert(handler);
-    return handler('test', { directory });
+    return handler('test', { directory, ...more });
+  };
+  const sign = async (statement: unknown, plugin = 'test') => {
+    const handler = handlers['signal/signBackupStatement'];
+    assert(handler);
+    return handler(plugin, { statement } as never);
   };
   const getError = async (promise: Promise<unknown>) => {
     try {
@@ -99,6 +135,7 @@ describe('pluginBackupHandlers', () => {
     assert.deepEqual(await call('export', wanted), {
       snapshot_directory: join(wanted, 'snapshot-1'),
       backup_key: 'key',
+      account: ACCOUNT,
     });
     assert.strictEqual(
       await readFile(join(wanted, 'snapshot-1', 'main'), 'utf8'),
@@ -106,8 +143,87 @@ describe('pluginBackupHandlers', () => {
     );
     assert.isEmpty(await readdir(join(root, 'exchange')));
     assert.deepEqual(progress, [
-      ['test', 'signal/exportLocalBackup', { done: 1, total: 2 }],
+      // The second half is for reading the files again.
+      ['test', 'signal/exportLocalBackup', { done: 1, total: 4 }],
+      ['test', 'signal/exportLocalBackup', { done: 4, total: 4 }],
     ]);
+  });
+
+  it('makes the sum of the files as every other host and plugin does', async () => {
+    const snapshot = 'signal-backup-2027-01-01-00-00-00';
+    const files = {
+      [`${snapshot}/metadata`]: 'metadata',
+      [`${snapshot}/main`]: 'main',
+      [`${snapshot}/files`]: 'files',
+      [`files/aa/${'aa'.repeat(32)}`]: 'one',
+      [`files/0b/${'0b'.repeat(32)}`]: '',
+    };
+    for (const [name, data] of Object.entries(files)) {
+      // eslint-disable-next-line no-await-in-loop
+      await mkdir(join(wanted, name, '..'), { recursive: true });
+      // eslint-disable-next-line no-await-in-loop
+      await writeFile(join(wanted, name), data);
+    }
+    assert.strictEqual(
+      await hashContents(wanted, () => undefined),
+      '3507ecf96d546b48181acb97a6e5b871b8986dbce532e9c07154f2c343106b77'
+    );
+  });
+
+  const getStatement = async (changes: object = {}) => ({
+    type: 'rinq-backup-statement',
+    version: 1,
+    account: ACCOUNT,
+    snapshot: 'snapshot-1',
+    contents_sha256: await hashContents(wanted, () => undefined),
+    counts: { messages: 1 },
+    ...changes,
+  });
+
+  it('signs one statement about the backup it has just made', async () => {
+    assert.include(await getError(sign('{}')), 'right after it was made');
+    await call('export', wanted);
+    const statement = JSON.stringify(await getStatement());
+    assert.include(
+      await getError(sign(statement, 'other plugin')),
+      'right after it was made'
+    );
+    assert.deepEqual(await sign(statement), { signature: 'signature' });
+    assert.deepEqual(signed, [statement]);
+    assert.include(await getError(sign(statement)), 'right after it was made');
+    assert.lengthOf(signed, 1);
+  });
+
+  it('signs nothing else', async () => {
+    await call('export', wanted);
+    const refused: Array<[object, string]> = [
+      [{ type: 'something else' }, 'not a statement'],
+      [{ version: 2 }, 'not a statement'],
+      [{ account: { ...ACCOUNT, aci: 'other' } }, 'another account'],
+      [{ account: { ...ACCOUNT, identity_key: 'other' } }, 'another account'],
+      [{ snapshot: 'snapshot-2' }, 'another backup'],
+      [{ contents_sha256: '0'.repeat(64) }, 'other files'],
+      [{ counts: 'x'.repeat(16 * 1024) }, 'too long'],
+    ];
+    for (const [changes, reason] of refused) {
+      // eslint-disable-next-line no-await-in-loop
+      const statement = JSON.stringify(await getStatement(changes));
+      // eslint-disable-next-line no-await-in-loop
+      assert.include(await getError(sign(statement)), reason);
+    }
+    assert.include(await getError(sign('text')), 'not JSON');
+    assert.include(await getError(sign(1)), 'not a text');
+    assert.isEmpty(signed);
+  });
+
+  it('forgets a backup when the next one fails', async () => {
+    await call('export', wanted);
+    const statement = JSON.stringify(await getStatement());
+    onAsk = () => Promise.reject(new Error('no space'));
+    const next = join(root, 'state', 'next');
+    await mkdir(next);
+    assert.include(await getError(call('export', next)), 'no space');
+    assert.include(await getError(sign(statement)), 'right after it was made');
   });
 
   const swap = async (name: string, directory: string) => {
@@ -157,5 +273,17 @@ describe('pluginBackupHandlers', () => {
     assert.include(await getError(call('import', wanted)), 'only before that');
     state = LinkState.Failed;
     assert.deepEqual(await call('import', wanted), { from: wanted, agreed: 0 });
+  });
+
+  it('tells the window whose backup it is, if the plugin knows', async () => {
+    state = LinkState.Waiting;
+    await call('import', wanted);
+    assert.isNull(importedAci);
+    await call('import', wanted, { account: { aci: ACCOUNT.aci } });
+    assert.strictEqual(importedAci, ACCOUNT.aci);
+    const error = await getError(
+      call('import', wanted, { account: { aci: 'not one' } })
+    );
+    assert.include(error, 'account: not valid');
   });
 });

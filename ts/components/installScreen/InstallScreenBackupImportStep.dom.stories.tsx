@@ -166,3 +166,10 @@ Processing.args = {
   currentBytes: 500 * 1024,
   totalBytes: 1024 * 1024,
 };
+
+export const Local = Template.bind({});
+Local.args = {
+  backupStep: InstallScreenBackupStep.Local,
+  currentBytes: 500 * 1024,
+  totalBytes: 1024 * 1024,
+};

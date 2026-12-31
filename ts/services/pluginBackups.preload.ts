@@ -1,12 +1,14 @@
 // Copyright 2026 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Does what a plugin asked for with `signal/exportLocalBackup` and
-// `signal/importLocalBackup`; see app/pluginBackupHandlers.main.ts. Also asks the
-// questions of `signal/openDesktopHistory`.
+// Does what a plugin asked for with `signal/exportLocalBackup`,
+// `signal/signBackupStatement` and `signal/importLocalBackup`; see
+// app/pluginBackupHandlers.main.ts. Also asks the questions of
+// `signal/openDesktopHistory`.
 
 import lodash from 'lodash';
 
+import * as Bytes from '../Bytes.std.js';
 import { createLogger } from '../logging/log.std.js';
 import { signalProtocolStore } from '../SignalProtocolStore.preload.js';
 import { DataReader } from '../sql/Client.preload.js';
@@ -30,7 +32,12 @@ const log = createLogger('pluginBackups');
 
 const PROGRESS_INTERVAL = 200;
 
-type PluginBackupRequest = Extract<PluginWindowRequest, { directory: string }>;
+const SIGNED_AS = 'rinq-backup-statement-v1\0';
+
+type PluginBackupRequest = Extract<
+  PluginWindowRequest,
+  { type: 'export' | 'import' | 'sign' }
+>;
 
 function askUser(pluginName: string): Promise<boolean> {
   const { i18n } = window.SignalContext;
@@ -116,8 +123,11 @@ export async function handlePluginHistoryRequest({
  * and also after a failed attempt to link again, which `Registration` does not know.
  */
 async function importBackup(
-  directory: string,
-  agreedToReplace: number,
+  {
+    directory,
+    agreedToReplace,
+    aci,
+  }: Extract<PluginWindowRequest, { type: 'import' }>,
   report: ReportProgress
 ): Promise<PluginWindowResult> {
   if (!isWaitingForLink()) {
@@ -140,7 +150,7 @@ async function importBackup(
   }
   const { success, error } = await backupsService.stageLocalBackupForImport(
     directory,
-    { isFromPlugin: true }
+    { isFromPlugin: true, aci }
   );
   return success
     ? { ok: true, value: { staged: true } }
@@ -151,9 +161,22 @@ async function run(
   request: PluginBackupRequest,
   report: ReportProgress
 ): Promise<PluginWindowResult> {
-  const { directory, pluginName } = request;
   if (request.type === 'import') {
-    return importBackup(directory, request.agreedToReplace, report);
+    return importBackup(request, report);
+  }
+  const aci = itemStorage.user.getAci();
+  const identityKey = aci && signalProtocolStore.getIdentityKeyPair(aci);
+  if (aci == null || identityKey == null) {
+    return { ok: false, error: 'this account has no identity key yet' };
+  }
+  if (request.type === 'sign') {
+    if (request.aci !== aci) {
+      return { ok: false, error: 'the backup is of another account' };
+    }
+    const signature = identityKey.privateKey.sign(
+      Bytes.fromString(SIGNED_AS + request.statement)
+    );
+    return { ok: true, value: { signature: Bytes.toBase64url(signature) } };
   }
 
   const backupKey = itemStorage.get('accountEntropyPool');
@@ -161,12 +184,12 @@ async function run(
     return { ok: false, error: 'this account has no backup key yet' };
   }
   report({ waiting_for: 'user' });
-  if (!(await askUser(pluginName))) {
+  if (!(await askUser(request.pluginName))) {
     return { ok: false, error: 'you did not allow the backup' };
   }
   report({});
   const { snapshotDir } = await backupsService.exportLocalBackup({
-    backupsBaseDir: directory,
+    backupsBaseDir: request.directory,
     abortSignal: new AbortController().signal,
     onProgress: throttle(
       (done: number, total: number) => report({ done, total }),
@@ -176,7 +199,12 @@ async function run(
   });
   return {
     ok: true,
-    value: { snapshot_directory: snapshotDir, backup_key: backupKey },
+    value: {
+      snapshot_directory: snapshotDir,
+      backup_key: backupKey,
+      aci,
+      identity_key: Bytes.toBase64url(identityKey.publicKey.serialize()),
+    },
   };
 }
 

@@ -64,7 +64,8 @@ export type InstallerStateType = ReadonlyDeep<
       | {
           backupStep:
             | InstallScreenBackupStep.Download
-            | InstallScreenBackupStep.Process;
+            | InstallScreenBackupStep.Process
+            | InstallScreenBackupStep.Local;
           currentBytes: number;
           totalBytes: number;
         }
@@ -115,6 +116,8 @@ type ShowLinkInProgressActionType = ReadonlyDeep<{
 
 export type ShowBackupImportActionType = ReadonlyDeep<{
   type: typeof SHOW_BACKUP_IMPORT;
+  /** The backup is on this device already. */
+  payload?: { isLocal: boolean };
 }>;
 
 type UpdateBackupImportProgressActionType = ReadonlyDeep<{
@@ -318,8 +321,9 @@ function finishInstall({
     cancelByBaton.get(baton)?.();
     cancelByBaton.delete(baton);
 
-    if (isLinkAndSync) {
-      dispatch({ type: SHOW_BACKUP_IMPORT });
+    const isLocal = backupsService.isLocalBackupStaged();
+    if (isLocal || isLinkAndSync) {
+      dispatch({ type: SHOW_BACKUP_IMPORT, payload: { isLocal } });
     } else {
       dispatch({ type: SHOW_LINK_IN_PROGRESS });
     }
@@ -510,6 +514,15 @@ export function reducer(
     ) {
       log.warn('ducks/installer: not setting backup import', state.step);
       return state;
+    }
+
+    if (action.payload?.isLocal) {
+      return {
+        step: InstallScreenStep.BackupImport,
+        backupStep: InstallScreenBackupStep.Local,
+        currentBytes: 0,
+        totalBytes: 0,
+      };
     }
 
     return {

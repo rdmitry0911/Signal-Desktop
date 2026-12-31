@@ -15,6 +15,8 @@ export enum InstallScreenBackupStep {
   WaitForBackup = 'WaitForBackup',
   Download = 'Download',
   Process = 'Process',
+  /** From a file on this device: nothing is downloaded, and it cannot be canceled. */
+  Local = 'Local',
 }
 
 export enum InstallScreenBackupError {

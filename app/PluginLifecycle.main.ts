@@ -70,6 +70,12 @@ export type GrantRenewal = Readonly<{
   tokens: Record<string, string>;
 }>;
 
+/** Methods that need no approval of their own: they belong to another one. */
+const INCLUDED_METHODS: Readonly<Record<string, ReadonlyArray<string>>> = {
+  // It signs what the plugin has just exported.
+  'signal/exportLocalBackup': ['signal/signBackupStatement'],
+};
+
 /**
  * Issues one token per approved capability (`signal/<method>`) and sends new
  * ones twice per lifetime. The plugin attaches the token of the method it calls.
@@ -89,10 +95,12 @@ export function startGrantRenewal({
 }): GrantRenewal {
   const issue = () =>
     Object.fromEntries(
-      capabilities.map(capability => [
-        capability,
-        grants.issue(pluginId, capability, { ttlMs }).token,
-      ])
+      capabilities
+        .flatMap(it => [it, ...(INCLUDED_METHODS[it] ?? [])])
+        .map(method => [
+          method,
+          grants.issue(pluginId, method, { ttlMs }).token,
+        ])
     );
   const renew = () => send('plugin/grantsRenewed', { grantTokens: issue() });
   const timer = setInterval(renew, ttlMs / 2);
