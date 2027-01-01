@@ -271,6 +271,11 @@ function showWindow() {
   } else {
     mainWindow.show();
   }
+
+  if (OS.isMacOS() && isOneOfSeveral()) {
+    // Another account, which is another app for macOS, can be in front.
+    app.focus({ steal: true });
+  }
 }
 
 log.info('making app single instance');
@@ -329,10 +334,6 @@ const pluginHostOptions = {
     }
     if (isFocused) {
       showWindow();
-      if (OS.isMacOS()) {
-        // Another account, which is another app for macOS, is in front.
-        app.focus({ steal: true });
-      }
     } else {
       mainWindow?.showInactive();
     }

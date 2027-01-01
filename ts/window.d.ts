@@ -313,6 +313,11 @@ declare global {
     getTitle: () => string;
     /** Name of the account when there are several. */
     getAccountLabel: () => string;
+    /** Set if another process has to show the notifications of this one. */
+    createNotificationElsewhere?: (
+      title: string,
+      options: NotificationOptions
+    ) => Pick<Notification, 'onclick' | 'close'>;
     waitForEmptyEventQueue: () => Promise<void>;
     getVersion: () => string;
     isAfterVersion: (version: string, anotherVersion: string) => boolean;

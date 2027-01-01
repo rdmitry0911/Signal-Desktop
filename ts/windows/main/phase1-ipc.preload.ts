@@ -51,6 +51,37 @@ ipc.on('plugins:mute-call', () =>
   window.reduxActions?.calling?.setLocalAudio({ enabled: false })
 );
 drop(updateAccountLabel());
+
+// On macOS only the process that was started first gets the clicks.
+let elsewhere: { id: number; onclick: (() => unknown) | null } | undefined;
+let nextNotificationId = 1;
+const createNotificationElsewhere: typeof window.createNotificationElsewhere = (
+  notificationTitle,
+  { body }
+) => {
+  const id = nextNotificationId;
+  nextNotificationId += 1;
+  const notification = {
+    id,
+    onclick: null,
+    close: () => ipc.send('plugins:notification-close', id),
+  };
+  elsewhere = notification;
+  ipc.send('plugins:notification-show', { id, title: notificationTitle, body });
+  return notification;
+};
+ipc.on('plugins:notification-click', (_event, id: unknown) => {
+  if (elsewhere?.id === id) {
+    elsewhere?.onclick?.();
+  }
+});
+drop(
+  (async () => {
+    if (await ipc.invoke('plugins:are-notifications-elsewhere')) {
+      window.createNotificationElsewhere = createNotificationElsewhere;
+    }
+  })()
+);
 window.getAppInstance = () => config.appInstance;
 window.getVersion = () => config.version;
 window.getBuildCreation = () => parseIntWithFallback(config.buildCreation, 0);

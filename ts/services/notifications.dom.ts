@@ -169,7 +169,7 @@ export class NotificationService {
   #queuedNotification: QueuedNotificationData | null = null;
   // Last shown notification. NB: On Windows we currently do not retain a Notification object
   #lastShown: {
-    notification: Notification | null;
+    notification: Pick<Notification, 'onclick' | 'close'> | null;
     data: ProcessedNotificationData;
   } | null = null;
 
@@ -271,7 +271,10 @@ export class NotificationService {
 
       this.#lastShown = { notification: null, data };
     } else {
-      const notification = new window.Notification(title, {
+      const createNotification =
+        window.createNotificationElsewhere ??
+        ((text, options) => new window.Notification(text, options));
+      const notification = createNotification(title, {
         body: OS.isLinux() ? filterNotificationBody(body) : body,
         icon: iconUrl ?? undefined,
         silent: true,

@@ -7,7 +7,14 @@
 //
 // Reference doc: Signal-plugin/docs/rinq-desktop-plugin-runtime-contract.md.
 
-import { BrowserWindow, app, dialog, ipcMain, powerMonitor } from 'electron';
+import {
+  BrowserWindow,
+  Notification,
+  app,
+  dialog,
+  ipcMain,
+  powerMonitor,
+} from 'electron';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { join } from 'node:path';
@@ -116,6 +123,18 @@ function sendToWindows(channel: string, ...args: Array<unknown>): void {
   }
 }
 
+ipcMain.handle(
+  'plugins:are-notifications-elsewhere',
+  () => process.platform === 'darwin' && firstProcess != null
+);
+ipcMain.on('plugins:notification-show', (_event, value: unknown) => {
+  firstProcess
+    ?.call('notify', value)
+    .catch(error => log.warn('notification', Errors.toLogFormat(error)));
+});
+ipcMain.on('plugins:notification-close', (_event, id: unknown) => {
+  firstProcess?.call('closeNotification', id).catch(() => undefined);
+});
 ipcMain.handle('plugins:get-account-label', () =>
   getProfileLabel(
     getProfilesRoot(getBaseUserDataPath() ?? app.getPath('userData')),
@@ -135,6 +154,7 @@ let onAccountChanged: (status: PluginAccountStatus) => void = () => undefined;
 let windows: ProfileWindows | undefined;
 let firstProcess: ProfileChannel | undefined;
 const QUIT_TIMEOUT_MS = 15_000;
+const STAY_IN_FRONT_MS = 5_000;
 
 let isToldToQuit = false;
 let getWaitingMessages: (() => Promise<Array<string>>) | undefined;
@@ -382,9 +402,63 @@ function createWindows({
         windows?.broadcast('muteCall', undefined, id);
       },
       visible: () => quitIfNothingIsLeft(options),
+      notify: (id, value) => showNotificationOf(id, value),
+      closeNotification: (id, value) => closeNotificationOf(id, value),
       quitAll: () => app.quit(),
     },
   });
+}
+
+const notificationSchema = z.object({
+  id: z.number(),
+  title: z.string(),
+  body: z.string().optional(),
+});
+const notificationsOfOthers = new Map<
+  string,
+  Readonly<{ id: number; notification: Notification }>
+>();
+
+function closeNotificationOf(profileId: string, id: unknown): void {
+  const shown = notificationsOfOthers.get(profileId);
+  if (shown?.id === id) {
+    shown?.notification.close();
+    notificationsOfOthers.delete(profileId);
+  }
+}
+
+/** For an account in another process: macOS would not tell that one about a click. */
+function showNotificationOf(profileId: string, value: unknown): void {
+  const { id, title, body } = notificationSchema.parse(value);
+  notificationsOfOthers.get(profileId)?.notification.close();
+  const notification = new Notification({ title, body, silent: true });
+  notification.on('click', () => {
+    windows
+      ?.call(profileId, 'notificationClicked', id)
+      .catch(error =>
+        log.warn('notification of', profileId, Errors.toLogFormat(error))
+      );
+  });
+  notificationsOfOthers.set(profileId, { id, notification });
+  notification.show();
+}
+
+/**
+ * macOS activates the first process, which has shown the notification, up to twice within
+ * the next seconds. After that it is the user who wants another window.
+ */
+function stayInFront(options: SetupOptions): void {
+  const window = options.getMainWindow();
+  let count = 0;
+  const show = () => {
+    count += 1;
+    if (count === 2) {
+      window?.off('blur', show);
+    }
+    options.showWindow(true);
+  };
+  window?.on('blur', show);
+  setTimeout(() => window?.off('blur', show), STAY_IN_FRONT_MS);
 }
 
 /** In the process of one more account. */
@@ -396,6 +470,11 @@ function connect(options: SetupOptions): void {
   firstProcess = connectToFirstProcess(
     {
       show: () => options.showWindow(true),
+      notificationClicked: id => {
+        options.showWindow(true);
+        stayInFront(options);
+        sendToWindows('plugins:notification-click', id);
+      },
       quit,
       muteCall,
       changed: updateSurfacesElsewhere,
