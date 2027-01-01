@@ -57,6 +57,8 @@ export type PluginUiNode =
       type: 'text';
       value: string;
       style?: 'title' | 'subtitle' | 'body' | 'caption' | 'monospace';
+      /** Only red means something here, see `isErrorText`. */
+      color?: string;
     }
   | {
       type: 'button';
@@ -110,6 +112,8 @@ const nodeSchema: z.ZodType<PluginUiNode> = z.lazy(() =>
       style: z
         .enum(['title', 'subtitle', 'body', 'caption', 'monospace'])
         .optional(),
+      // It was ignored before, so no value of it may refuse the page.
+      color: z.string().max(32).optional().catch(undefined),
     }),
     z.object({
       type: z.literal('button'),
@@ -152,6 +156,29 @@ const uiSchema = z.object({
 });
 
 export type PluginUi = z.infer<typeof uiSchema>;
+
+/**
+ * Plugins mark what went wrong with a red text. The app shows it in its own way, so
+ * that nobody takes it for a part of the page.
+ */
+export function isErrorText(color: string | undefined): boolean {
+  if (color === 'red') {
+    return true;
+  }
+  const [red, green, blue] = (
+    /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color ?? '') ?? []
+  )
+    .slice(1)
+    .map(it => parseInt(it, 16));
+  return (
+    red != null &&
+    green != null &&
+    blue != null &&
+    red >= 128 &&
+    red > 2 * green &&
+    red > 2 * blue
+  );
+}
 
 /** Rejects huge or deeply nested values before the recursive schema sees them. */
 function isBounded(root: unknown): boolean {

@@ -12,7 +12,9 @@ import type {
   PluginUiParams,
   PluginRenderResult,
 } from '../types/PluginSurface.std.ts';
+import { isErrorText } from '../types/PluginSurface.std.ts';
 import { AxoButton } from '@signalapp/axo/AxoButton';
+import { AxoSymbol } from '@signalapp/axo/AxoSymbol';
 import { tw } from '@signalapp/axo/tw';
 import { drop } from '../util/drop.std.ts';
 import { missingCaseError } from '../util/missingCaseError.std.ts';
@@ -47,6 +49,32 @@ function Indicator({ color }: { color: PluginUiColor }): React.JSX.Element {
       data-testid={`PluginPanel__indicator--${color}`}
       className={`${tw('inline-block size-2.5 shrink-0 rounded-full')} ${COLORS[color]}`}
     />
+  );
+}
+
+/** The plugin page may be scrolled down when something fails. */
+function ErrorText({ value }: { value: string }): React.JSX.Element {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
+  return (
+    <div
+      ref={ref}
+      role="alert"
+      data-testid="PluginPanel__error"
+      className={tw(
+        'flex max-w-120 items-start gap-2 rounded-lg border border-(--axo-color-deprecated-border-error) p-3 type-body-medium font-semibold text-destructive'
+      )}
+    >
+      <AxoSymbol.InlineGlyph symbol="error-triangle" label={null} />
+      <span
+        dir="auto"
+        className={tw('min-w-0 wrap-break-word whitespace-pre-wrap')}
+      >
+        {value}
+      </span>
+    </div>
   );
 }
 
@@ -138,6 +166,9 @@ function Node({ node, ...rest }: NodeProps): React.JSX.Element {
         </div>
       );
     case 'text':
+      if (isErrorText(node.color)) {
+        return <ErrorText key={node.value} value={node.value} />;
+      }
       return (
         <span
           dir="auto"
@@ -335,9 +366,10 @@ export function PluginPanel({
       aria-busy={busy}
     >
       {failure && (
-        <div role="alert" className={tw('type-body-medium text-destructive')}>
-          {failure.reason ?? i18n('icu:PluginPanel__failed')}
-        </div>
+        <ErrorText
+          key={failure.reason}
+          value={failure.reason ?? i18n('icu:PluginPanel__failed')}
+        />
       )}
       {ui ? (
         <Node

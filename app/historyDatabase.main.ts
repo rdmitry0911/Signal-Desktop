@@ -168,12 +168,21 @@ function getAccount(
     | Record<string, { pubKey: string; privKey: string } | undefined>
     | undefined;
   const key = aci ? keys?.[aci] : undefined;
-  if (!aci || !accountEntropyPool || !key) {
+  // Signal Desktop removes the key when the phone unlinks it, and keeps the messages.
+  if (!aci || !key) {
     throw new RpcError(
       ERR_INTERNAL,
-      'Signal Desktop on this computer is not linked, or it does not have the ' +
-        'backup key of the account yet. Open it, wait until it is connected, ' +
-        'quit it and try again.'
+      'Signal Desktop on this computer is not linked to your phone. Open it and ' +
+        'link it again to the same account: its messages stay. If you link it to ' +
+        'another account, it deletes them. Wait until it is connected, quit it ' +
+        'and try again.'
+    );
+  }
+  if (!accountEntropyPool) {
+    throw new RpcError(
+      ERR_INTERNAL,
+      'Signal Desktop on this computer does not have the backup key of the ' +
+        'account yet. Open it, wait until it is connected, quit it and try again.'
     );
   }
   return {

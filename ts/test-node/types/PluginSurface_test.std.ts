@@ -3,7 +3,7 @@
 
 import { assert } from 'chai';
 
-import { parsePluginUi } from '../../types/PluginSurface.std.ts';
+import { isErrorText, parsePluginUi } from '../../types/PluginSurface.std.ts';
 
 describe('parsePluginUi', () => {
   const text = { type: 'text', value: '<b>hi</b>' };
@@ -61,5 +61,31 @@ describe('parsePluginUi', () => {
       root = { type: 'vstack', children: [root] };
     }
     assert.isNull(parsePluginUi({ root }));
+  });
+
+  it('keeps the color of a text, and ignores one that is not valid', () => {
+    const parse = (color: unknown) =>
+      parsePluginUi({ root: { ...text, color } })?.root;
+    assert.deepEqual(parse('#C62828'), { ...text, color: '#C62828' } as never);
+    for (const color of [1, {}, 'x'.repeat(33)]) {
+      assert.deepEqual(parse(color), { ...text, color: undefined } as never);
+    }
+  });
+
+  it('takes a red text for an error', () => {
+    for (const color of ['red', '#C62828', '#ff0000']) {
+      assert.isTrue(isErrorText(color), color);
+    }
+    for (const color of [
+      undefined,
+      '',
+      'gray',
+      '#808080',
+      '#ffa500',
+      '#200000',
+      '#C62828; x',
+    ]) {
+      assert.isFalse(isErrorText(color), color);
+    }
   });
 });

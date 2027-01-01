@@ -158,6 +158,13 @@ describe('historyDatabase', () => {
       () => prepareHistoryDatabase(path, HISTORY_KEY),
       /does not have the backup key/
     );
+    rmSync(path);
+    // What Signal Desktop leaves when the phone has unlinked it.
+    create({ items: { identityKeyMap: undefined } });
+    assert.throws(
+      () => prepareHistoryDatabase(path, HISTORY_KEY),
+      /is not linked to your phone.*the same account/
+    );
     assert.throws(
       () => prepareHistoryDatabase(path, 'cd'.repeat(32)),
       /do not open/
