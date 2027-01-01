@@ -15,6 +15,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
+  getProfileArgument,
+  getRequestedProfile,
   beginRemount,
   createProfile,
   deleteProfile,
@@ -156,5 +158,20 @@ describe('rinqProfileSelection', () => {
     beginRemount(root);
     assert.strictEqual(readPointer(root), 'default');
     assert.isTrue(existsSync(join(root, 'profiles', 'B')));
+  });
+
+  it('opens one more profile only if it is there and not open already', () => {
+    const get = (id: string) =>
+      getRequestedProfile(base, ['rinq', getProfileArgument(id)]);
+    assert.strictEqual(get('B'), 'B');
+    assert.isUndefined(getRequestedProfile(base, ['rinq', 'B']));
+    for (const id of ['', 'default', 'missing', '../B', '..']) {
+      assert.isUndefined(get(id), id);
+    }
+    writePointer(root, 'B');
+    assert.isUndefined(get('B'), 'the first process has it');
+    writePointer(root, 'default');
+    symlinkSync(tmpdir(), join(root, 'profiles', 'B', 'data'));
+    assert.isUndefined(get('B'), 'a link');
   });
 });

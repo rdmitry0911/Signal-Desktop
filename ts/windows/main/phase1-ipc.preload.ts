@@ -1,11 +1,13 @@
 // Copyright 2022 Signal Messenger, LLC
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { ipcRenderer as ipc } from 'electron';
 import * as semver from 'semver';
 
 import { parseIntWithFallback } from '../../util/parseIntWithFallback.std.ts';
 import { ThemeType } from '../../types/Util.std.ts';
 import { Environment } from '../../environment.std.ts';
+import { drop } from '../../util/drop.std.ts';
 import { createLogger } from '../../logging/log.std.ts';
 import * as Errors from '../../types/errors.std.ts';
 
@@ -32,7 +34,23 @@ window.RETRY_DELAY = false;
 
 window.ConversationController = new ConversationController();
 window.platform = process.platform;
-window.getTitle = () => title;
+// Empty unless several accounts are in use, see getProfileLabel.
+let accountLabel = '';
+window.getAccountLabel = () => accountLabel;
+window.getTitle = () => (accountLabel ? `${title} · ${accountLabel}` : title);
+const updateAccountLabel = async () => {
+  const old = window.getTitle();
+  accountLabel = await ipc.invoke('plugins:get-account-label');
+  // With the unread count behind it.
+  if (document.title.startsWith(old)) {
+    document.title = window.getTitle() + document.title.slice(old.length);
+  }
+};
+ipc.on('plugins:changed', () => drop(updateAccountLabel()));
+ipc.on('plugins:mute-call', () =>
+  window.reduxActions?.calling?.setLocalAudio({ enabled: false })
+);
+drop(updateAccountLabel());
 window.getAppInstance = () => config.appInstance;
 window.getVersion = () => config.version;
 window.getBuildCreation = () => parseIntWithFallback(config.buildCreation, 0);

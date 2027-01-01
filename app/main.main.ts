@@ -66,7 +66,13 @@ import config from './config.main.ts';
 // rinq-desktop-plugin-runtime-contract D1–D4: generic plugin host bootstrap.
 // No-op when no plugins are discovered (preserves identical pre-existing
 // behavior per closure plan §8 rollback clause).
-import { setupRinqPluginHost } from './setupRinqPluginHost.main.ts';
+import {
+  closeOtherProfiles,
+  isOneOfSeveral,
+  reportUnread,
+  reportVisible,
+  setupRinqPluginHost,
+} from './setupRinqPluginHost.main.ts';
 import {
   Environment,
   getEnvironment,
@@ -313,6 +319,24 @@ if (!gotLock) {
     }
   });
 }
+
+const pluginHostOptions = {
+  getI18n: () => getResolvedMessagesLocale().i18n,
+  getMainWindow,
+  showWindow: (isFocused: boolean) => {
+    if (mainWindow?.isMinimized()) {
+      mainWindow.restore();
+    }
+    if (isFocused) {
+      showWindow();
+    } else {
+      mainWindow?.showInactive();
+    }
+  },
+  canShowAgain: async () =>
+    OS.isMacOS() ||
+    shouldMinimizeToSystemTray(await systemTraySettingCache.get()),
+};
 
 let sqlInitTimeStart = 0;
 let sqlInitTimeEnd = 0;
@@ -943,7 +967,8 @@ async function createWindow() {
     // On Mac, or on other platforms when the tray icon is in use, the window
     // should be only hidden, not closed, when the user clicks the close button
     const shouldOnlyHide =
-      !windowState.shouldQuit() && (usingTrayIcon || OS.isMacOS());
+      !windowState.shouldQuit() &&
+      (usingTrayIcon || OS.isMacOS() || isOneOfSeveral());
 
     // Leaving fullscreen below must not overwrite the saved fullscreen state
     if (!shouldOnlyHide) {
@@ -1000,9 +1025,11 @@ async function createWindow() {
     await requestShutdown();
     windowState.markReadyForShutdown();
 
-    await sql.close();
+    await Promise.all([sql.close(), closeOtherProfiles()]);
     app.quit();
   });
+  mainWindow.on('show', () => reportVisible(pluginHostOptions, true));
+  mainWindow.on('hide', () => reportVisible(pluginHostOptions, false));
 
   // Emitted when the window is closed.
   mainWindow.on('closed', () => {
@@ -2056,7 +2083,7 @@ const onDatabaseInitializationError = async (error: Error) => {
       log.info(
         `Performed auto migration of safeStorage backend from ${previousBackend} to ${currentBackend}. Restarting.`
       );
-      app.relaunch();
+      appRelaunch();
       app.exit(1);
       return;
     }
@@ -2289,10 +2316,7 @@ app.on('ready', async () => {
   updateDefaultSession(session.defaultSession, log);
 
   // Does nothing unless a plugin is installed.
-  const pluginHostPromise = setupRinqPluginHost({
-    getI18n: () => getResolvedMessagesLocale().i18n,
-    getMainWindow,
-  });
+  const pluginHostPromise = setupRinqPluginHost(pluginHostOptions);
 
   if (getEnvironment() !== Environment.Test) {
     installFileHandler({
@@ -2860,6 +2884,7 @@ app.on(
 
 ipc.on('set-badge-count', (_event: Electron.Event, badgeCount: number) => {
   app.setBadgeCount(badgeCount);
+  reportUnread(badgeCount);
 });
 
 ipc.on('remove-setup-menu-items', () => {

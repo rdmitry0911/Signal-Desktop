@@ -34,6 +34,8 @@ describe('rinqTransportHandlers', () => {
           closeAll: async () => undefined,
         },
         getMountedSql: () => undefined,
+        isOpenElsewhere: () => false,
+        getWaitingElsewhere: async () => assert.fail(),
         onShellStateChanged: () => undefined,
         onNotificationClick: () => undefined,
         audit: () => undefined,
@@ -74,6 +76,8 @@ describe('rinqTransportHandlers', () => {
         },
         getMountedSql: () =>
           ({ sqlRead: async () => [{ id: 'b' }, { id: 'x' }] }) as never,
+        isOpenElsewhere: () => false,
+        getWaitingElsewhere: async () => assert.fail(),
         onShellStateChanged: () => undefined,
         onNotificationClick: () => undefined,
         audit: () => undefined,
@@ -98,6 +102,47 @@ describe('rinqTransportHandlers', () => {
         }
         assert.isTrue(failed);
       }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves an account alone that is open in a window of its own', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'transports-'));
+    try {
+      mkdirSync(join(root, 'profiles', 'A'), { recursive: true });
+      const { handlers } = createTransportHandlers({
+        base: root,
+        root,
+        mountedProfileId: 'default',
+        serverUrl: 'https://localhost:1',
+        transportHost: {
+          getAccount: async () => assert.fail(),
+          drain: async () => assert.fail(),
+          close: async () => undefined,
+          closeAll: async () => undefined,
+        },
+        getMountedSql: () => undefined,
+        isOpenElsewhere: id => id === 'A',
+        getWaitingElsewhere: async () => ['b'],
+        onShellStateChanged: () => undefined,
+        onNotificationClick: () => undefined,
+        audit: () => undefined,
+      });
+      const failure = await handlers['signal/drainProfileTransport']?.('one', {
+        profile_id: 'A',
+      }).then(
+        () => 'no error',
+        (error: Error) => error.message
+      );
+      assert.match(String(failure), /is mounted/);
+      assert.deepEqual(
+        await handlers['signal/importPendingProfileEvents']?.('one', {
+          profile_id: 'A',
+          event_ids: ['a', 'b'],
+        }),
+        { imported: ['a'], remaining: 1 }
+      );
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

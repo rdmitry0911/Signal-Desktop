@@ -23,6 +23,7 @@ import {
   writePointer,
   writeRemount,
 } from '../ts/util/rinqProfileSelection.node.ts';
+import type { PluginAccountStatus } from '../ts/types/PluginSurface.std.ts';
 import type { PluginAccount } from './PluginAccount.main.ts';
 import {
   ERR_INVALID_PARAMS,
@@ -39,12 +40,22 @@ export type ProfileHandlerOptions = Readonly<{
   mountedProfileId: string;
   /** The account in the mounted profile. */
   account: PluginAccount;
+  /** The profiles that are open in processes of their own. */
+  windows: Readonly<{
+    isOpen: (profileId: string) => boolean;
+    getStatus: (profileId: string) => PluginAccountStatus | undefined;
+    getUnreadCount: (profileId: string) => number;
+    open: (profileId: string, isFocused: boolean) => Promise<void>;
+    close: (profileId: string) => Promise<void>;
+  }>;
   /** Stop using the files of a profile that is not mounted. */
   closeProfile: (profileId: string) => Promise<void>;
   /** Restart the app; called after the answer has been returned. */
   relaunch: () => void;
   /** Already on the requested profile, so there is nothing to restart. */
   onAlreadyMounted: (reason: string) => void;
+  /** A name, or which profiles there are. */
+  onProfilesChanged: () => void;
   audit: (detail: string) => void;
 }>;
 
@@ -60,9 +71,11 @@ export function createProfileHandlers({
   root,
   mountedProfileId,
   account,
+  windows,
   closeProfile,
   relaunch,
   onAlreadyMounted,
+  onProfilesChanged,
   audit,
 }: ProfileHandlerOptions): SignalHandlerMap {
   function requireProfile(params: JsonValue, name = 'profile_id'): string {
@@ -75,7 +88,8 @@ export function createProfileHandlers({
 
   function getAccountInfo(id: string): JsonObject {
     const { linked } = readProfileConfig(root, id);
-    const status = id === mountedProfileId ? account.status : undefined;
+    const status =
+      id === mountedProfileId ? account.status : windows.getStatus(id);
     return {
       // Absent for a profile that has never been open while a plugin ran.
       ...(typeof linked === 'boolean' && { is_linked: linked }),
@@ -98,6 +112,11 @@ export function createProfileHandlers({
       id,
       profile_id: id,
       is_active: id === mountedProfileId,
+      // It receives and shows its messages and calls itself.
+      is_open: id === mountedProfileId || windows.isOpen(id),
+      ...(windows.isOpen(id) && {
+        open_unread_count: windows.getUnreadCount(id),
+      }),
       is_primary: id === PRIMARY_PROFILE_ID,
       ...getAccountInfo(id),
     };
@@ -133,6 +152,7 @@ export function createProfileHandlers({
         })
       );
       updateProfileConfig(root, id, changes);
+      onProfilesChanged();
       return { ok: true };
     },
 
@@ -145,6 +165,7 @@ export function createProfileHandlers({
       const id = randomBytes(8).toString('hex');
       createProfile(root, id, { display_name: name, linked: false });
       audit(`signal/createProfile: created profile_id=${id}`);
+      onProfilesChanged();
       return { profile_id: id, directory: getProfileDir(root, id) };
     },
 
@@ -153,9 +174,11 @@ export function createProfileHandlers({
       if (id === mountedProfileId || id === PRIMARY_PROFILE_ID) {
         throw new RpcError(ERR_INVALID_PARAMS, 'profile_id: cannot be deleted');
       }
+      await windows.close(id);
       await closeProfile(id);
       deleteProfile(root, id);
       audit(`signal/deleteProfile: deleted profile_id=${id}`);
+      onProfilesChanged();
       return { ok: true };
     },
 
@@ -177,6 +200,26 @@ export function createProfileHandlers({
       const id = requireProfile(params);
       writePointer(root, id);
       audit(`signal/setDefaultProfile: pointer set profile_id=${id}`);
+      return { ok: true };
+    },
+
+    // Opens one more profile next to those that are open, in a window of its own, or
+    // shows its window. `focus: false` leaves the keyboard where it is.
+    'signal/openProfile': async (_pluginId, params) => {
+      const id = requireProfile(params);
+      const { focus } = params as JsonObject;
+      await windows.open(id, focus !== false);
+      audit(`signal/openProfile: profile_id=${id}`);
+      return { ok: true };
+    },
+
+    'signal/closeProfile': async (_pluginId, params) => {
+      const id = requireProfile(params);
+      if (id === mountedProfileId) {
+        throw new RpcError(ERR_INVALID_PARAMS, 'profile_id: is mounted');
+      }
+      await windows.close(id);
+      audit(`signal/closeProfile: profile_id=${id}`);
       return { ok: true };
     },
 

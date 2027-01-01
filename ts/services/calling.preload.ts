@@ -1348,6 +1348,7 @@ class CallingClass {
     });
 
     await this.#startDeviceReselectionTimer();
+    window.IPC.callStarted();
   }
 
   #getDirectCall(conversationId: string): undefined | Call {
@@ -1727,6 +1728,7 @@ class CallingClass {
 
     await ensureSystemPermissions({ hasLocalAudio, hasLocalVideo });
     await this.#startDeviceReselectionTimer();
+    window.IPC.callStarted();
     muteStateChange.setIsMuted(!hasLocalAudio);
 
     const groupCall = this.connectGroupCall(conversationId, {
@@ -2118,6 +2120,7 @@ class CallingClass {
 
     await ensureSystemPermissions({ hasLocalAudio, hasLocalVideo });
     await this.#startDeviceReselectionTimer();
+    window.IPC.callStarted();
     muteStateChange.setIsMuted(!hasLocalAudio);
 
     const callLinkRootKey = CallLinkRootKey.parse(rootKey);
@@ -2563,6 +2566,7 @@ class CallingClass {
         hasLocalVideo: asVideoCall,
       });
       await this.#startDeviceReselectionTimer();
+      window.IPC.callStarted();
       muteStateChange.setIsMuted(false);
 
       if (asVideoCall) {

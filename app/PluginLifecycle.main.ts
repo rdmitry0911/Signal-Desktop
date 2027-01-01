@@ -453,13 +453,15 @@ export class PluginLifecycle {
     return dispatcher;
   }
 
+  /** `profileId` is the profile of the window that shows it. */
   async renderSurface(
-    request: PluginSurfaceRequest
+    request: PluginSurfaceRequest,
+    profileId?: string
   ): Promise<PluginRenderResult> {
     try {
       const result = await this.#requireSurface(request).sendToPlugin(
         'plugin/renderUI',
-        { slot: request.slot }
+        { slot: request.slot, ...(profileId && { profile_id: profileId }) }
       );
       const descriptor = (result as { ui_descriptor?: unknown } | null)
         ?.ui_descriptor;
@@ -501,6 +503,11 @@ export class PluginLifecycle {
       );
       return toFailure(error);
     }
+  }
+
+  /** It runs once, in the first process, and its pages are for all profiles. */
+  servesProfiles(pluginId: string): boolean {
+    return this.#registry.servesProfiles(pluginId);
   }
 
   /** Running plugins that declare a hook, the highest priority first. */

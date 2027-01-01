@@ -62,6 +62,7 @@ describe('pluginBackupHandlers', () => {
     account = new PluginAccount({ startLinking: () => undefined });
     const getDirectories = () => ({
       stateDir: join(root, 'state'),
+      tmpDir: '',
       exchangeDir: join(root, 'exchange'),
     });
     return createBackupHandlers({

@@ -5,9 +5,15 @@ import { app } from 'electron';
 import type { RelaunchOptions } from 'electron';
 
 import OS from './os/osMain.node.ts';
+import { isAdditionalInstance } from './rinqProfileSelection.node.ts';
 
 // app.relaunch() doesn't work in AppImage, so this is a workaround
 export function appRelaunch(): void {
+  if (isAdditionalInstance()) {
+    // The first process has started this one and does it again.
+    process.send?.({ method: 'restart' });
+    return;
+  }
   if (!OS.isAppImage()) {
     app.relaunch();
     return;

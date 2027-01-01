@@ -27,8 +27,18 @@ const log = createLogger('PluginState');
 
 const PROFILE_FILES = ['plugin-state.json', 'pending'];
 
+/** Several processes run at the same time and clean up only after themselves. */
+export function getInstanceDirectory(
+  directory: string,
+  instance: string | undefined
+): string {
+  return instance ? join(directory, `profile-${instance}`) : directory;
+}
+
 export type PluginDirectories = Readonly<{
   stateDir: string;
+  /** Of this process only, as `exchangeDir`. */
+  tmpDir: string;
   exchangeDir: string;
 }>;
 
@@ -96,12 +106,15 @@ export async function preparePluginDirectories({
   pluginId,
   developerKey,
   servesProfiles,
+  instance,
 }: {
   base: string;
   pluginId: string;
   developerKey: string;
   /** It receives for profiles that are not open. */
   servesProfiles: boolean;
+  /** The profile, in a process that runs next to the first one. */
+  instance?: string;
 }): Promise<PluginDirectories> {
   const key = createHash('sha256')
     .update(Buffer.from(developerKey, 'base64url'))
@@ -109,7 +122,11 @@ export async function preparePluginDirectories({
     .slice(0, 16);
   const name = `${pluginId}-${key}`;
   const stateDir = join(base, 'plugin-state', name);
-  const exchangeDir = join(base, 'plugin-exchange', name);
+  const exchangeDir = join(
+    getInstanceDirectory(join(base, 'plugin-exchange'), instance),
+    name
+  );
+  const tmpDir = join(stateDir, instance ? `tmp-${instance}` : 'tmp');
   if (!(await exists(stateDir))) {
     try {
       await adoptOldFiles(base, pluginId, stateDir, servesProfiles);
@@ -118,11 +135,11 @@ export async function preparePluginDirectories({
     }
   }
   await mkdir(stateDir, { recursive: true, mode: 0o700 });
-  for (const directory of [exchangeDir, join(stateDir, 'tmp')]) {
+  for (const directory of [exchangeDir, tmpDir]) {
     // eslint-disable-next-line no-await-in-loop
     await rm(directory, { recursive: true, force: true });
     // eslint-disable-next-line no-await-in-loop
     await mkdir(directory, { recursive: true, mode: 0o700 });
   }
-  return { stateDir, exchangeDir };
+  return { stateDir, tmpDir, exchangeDir };
 }

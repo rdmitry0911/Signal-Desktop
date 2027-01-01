@@ -234,8 +234,11 @@ export class NotificationService {
    * which includes debouncing and user permission logic.
    */
   public rawNotify(data: ProcessedNotificationData): void {
-    const { conversationId, iconUrl, iconTempPath, body, silent, title, type } =
-      data;
+    const { conversationId, iconUrl, iconTempPath, body, silent, type } = data;
+
+    // With several accounts the user has to see whose message it is.
+    const account = window.getAccountLabel?.();
+    const title = account ? `${account} · ${data.title}` : data.title;
 
     const messageId = 'messageId' in data ? data.messageId : undefined;
     const storyId = 'storyId' in data ? (data.storyId ?? undefined) : undefined;

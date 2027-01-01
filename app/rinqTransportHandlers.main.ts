@@ -43,6 +43,10 @@ export type TransportHandlerOptions = Readonly<{
   >;
   /** The database of the mounted profile; undefined until it is open. */
   getMountedSql: () => MainSQL | undefined;
+  /** Open in a process of its own. */
+  isOpenElsewhere: (profileId: string) => boolean;
+  /** Ids of the messages that the other process has not imported yet. */
+  getWaitingElsewhere: (profileId: string) => Promise<Array<string>>;
   onShellStateChanged: () => void;
   onNotificationClick: (
     pluginId: string,
@@ -72,6 +76,8 @@ export function createTransportHandlers({
   serverUrl,
   transportHost,
   getMountedSql,
+  isOpenElsewhere,
+  getWaitingElsewhere,
   onShellStateChanged,
   onNotificationClick,
   audit,
@@ -95,7 +101,7 @@ export function createTransportHandlers({
   // messages away from it.
   function requireClosedProfile(params: JsonObject): string {
     const id = requireProfile(params);
-    if (id === mountedProfileId) {
+    if (id === mountedProfileId || isOpenElsewhere(id)) {
       throw new RpcError(ERR_INVALID_PARAMS, 'profile_id: is mounted');
     }
     if (isClosed) {
@@ -180,7 +186,8 @@ export function createTransportHandlers({
     'signal/importPendingProfileEvents': async (_pluginId, params) => {
       const id = requireProfile(params as JsonObject);
       const sql = getMountedSql();
-      if (id !== mountedProfileId || !sql) {
+      const isElsewhere = isOpenElsewhere(id);
+      if (!isElsewhere && (id !== mountedProfileId || !sql)) {
         throw new RpcError(ERR_INVALID_PARAMS, 'profile_id: not mounted');
       }
       const { event_ids: eventIds } = params as JsonObject;
@@ -191,11 +198,11 @@ export function createTransportHandlers({
       ) {
         throw new RpcError(ERR_INVALID_PARAMS, 'event_ids: invalid');
       }
-      const waiting = new Set(
-        eventIds.length > 0
-          ? (await sql.sqlRead('peekUnprocessed')).map(row => row.id)
-          : []
-      );
+      const getWaiting = async () =>
+        isElsewhere
+          ? getWaitingElsewhere(id)
+          : ((await sql?.sqlRead('peekUnprocessed')) ?? []).map(row => row.id);
+      const waiting = new Set(eventIds.length > 0 ? await getWaiting() : []);
       const imported = eventIds.filter(it => !waiting.has(it));
       const remaining = eventIds.length - imported.length;
       audit(
@@ -235,10 +242,11 @@ export function createTransportHandlers({
       });
       notification.on('click', () => {
         audit(`notification clicked profile_id=${id}`);
-        const [window] = BrowserWindow.getAllWindows();
-        window?.show();
-        window?.focus();
-        if (call.data) {
+        if (call.data == null) {
+          const [window] = BrowserWindow.getAllWindows();
+          window?.show();
+          window?.focus();
+        } else {
           onNotificationClick(
             pluginId,
             call.data.method,

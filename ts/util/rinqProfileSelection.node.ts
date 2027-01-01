@@ -33,6 +33,7 @@ const NEW_PROFILE_PREFIX = '.new-';
 
 let baseUserDataPath: string | undefined;
 let mountedProfileId = PRIMARY_PROFILE_ID;
+let isAdditional = false;
 
 /** One path segment: no separators, no dots, no leading dash. */
 export function isValidProfileId(id: unknown): id is string {
@@ -228,6 +229,61 @@ export function beginRemount(root: string): void {
   writeRemount(root, { ...remount, state: 'started' });
 }
 
+/**
+ * Tells the windows and notifications of several accounts apart. Empty while there is
+ * only one: then everything looks as in Signal.
+ */
+export function getProfileLabel(root: string, id: string): string {
+  let others: Array<string>;
+  try {
+    others = readdirSync(join(root, 'profiles')).filter(
+      it => it !== PRIMARY_PROFILE_ID && profileExists(root, it)
+    );
+  } catch {
+    return '';
+  }
+  if (others.length === 0) {
+    return '';
+  }
+  const { display_name: name, account_name: account } = readProfileConfig(
+    root,
+    id
+  );
+  return String(name || account || '').slice(0, 64);
+}
+
+const PROFILE_ARGUMENT = '--rinq-profile=';
+
+export function getProfileArgument(id: string): string {
+  return `${PROFILE_ARGUMENT}${id}`;
+}
+
+/**
+ * The profile that this process has to open next to the first one, which has the
+ * shared lock. Undefined for the first process, and for a profile that is not there.
+ */
+export function getRequestedProfile(
+  base: string,
+  argv: ReadonlyArray<string>
+): string | undefined {
+  const id = argv
+    .find(it => it.startsWith(PROFILE_ARGUMENT))
+    ?.slice(PROFILE_ARGUMENT.length);
+  const root = getProfilesRoot(base);
+  if (
+    !isValidProfileId(id) ||
+    id === PRIMARY_PROFILE_ID ||
+    !profileExists(root, id) ||
+    selectProfile(base).id === id
+  ) {
+    return undefined;
+  }
+  const data = lstatSync(getProfileUserDataPath(base, id), {
+    throwIfNoEntry: false,
+  });
+  return data == null || data.isDirectory() ? id : undefined;
+}
+
 export type SelectedProfile = Readonly<{ id: string; userDataPath: string }>;
 
 /** False until a plugin has switched for the first time. */
@@ -255,9 +311,22 @@ export function selectProfile(base: string): SelectedProfile {
   return { id, userDataPath };
 }
 
-export function setMountedProfile(base: string, id: string): void {
+export function setMountedProfile(
+  base: string,
+  id: string,
+  options: Readonly<{ isAdditional?: boolean }> = {}
+): void {
   baseUserDataPath = base;
   mountedProfileId = id;
+  isAdditional = options.isAdditional === true;
+}
+
+/**
+ * True in a process that has one more account open next to the first process. Only
+ * the first one switches, receives for closed accounts and repairs the pointer.
+ */
+export function isAdditionalInstance(): boolean {
+  return isAdditional;
 }
 
 /** Undefined until `user_config` has selected a profile (unit tests, tools). */

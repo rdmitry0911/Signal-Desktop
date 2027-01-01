@@ -89,6 +89,8 @@ export class PluginConsentStore {
 
   #write(record: ConsentRecord): void {
     const { pluginId, developerKey } = record;
+    // Another process may have written in the meantime.
+    this.#records = this.#read();
     const records = [
       ...this.#records.filter(it => it !== this.get(pluginId, developerKey)),
       record,

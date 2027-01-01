@@ -186,7 +186,7 @@ describe('pluginFileHandlers', () => {
       dialogs,
       fileDialogs: { chooseFile: choose, chooseTarget: choose },
       getName: () => 'Example',
-      getDirectories: () => ({ stateDir, exchangeDir }),
+      getDirectories: () => ({ stateDir, tmpDir: '', exchangeDir }),
       onCopied: (...all) => copied.push(all.join(' ')),
     });
     return handlers[method]?.(ID, params) as Promise<Record<string, unknown>>;

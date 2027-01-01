@@ -207,6 +207,9 @@ const IPC: IPCType = {
   setMediaCameraPermissions: (value: boolean) =>
     ipc.invoke('settings:set:mediaCameraPermissions', value),
   showSettings: () => ipc.send('show-settings'),
+  callStarted: () => {
+    ipc.send('call-started');
+  },
   showWindow: () => {
     log.info('show window');
     ipc.send('show-window');

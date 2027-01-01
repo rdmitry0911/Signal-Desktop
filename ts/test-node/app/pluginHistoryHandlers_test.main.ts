@@ -137,7 +137,11 @@ describe('pluginHistoryHandlers', () => {
     if (isStopped) {
       throw new Error('the plugin is not running');
     }
-    return { stateDir: join(root, 'state'), exchangeDir };
+    return {
+      stateDir: join(root, 'state'),
+      tmpDir: join(root, 'state', 'tmp'),
+      exchangeDir,
+    };
   };
 
   const createHandlers = () =>

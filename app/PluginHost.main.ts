@@ -92,12 +92,14 @@ export async function spawnPlugin(
   }
 
   // The rules of macOS compare real paths.
-  const [pluginDir, stateDir, exchangeDir, temporary] = await Promise.all([
-    realpath(plugin.pluginDir),
-    realpath(plugin.stateDir),
-    realpath(plugin.exchangeDir),
-    realpath(tmpdir()),
-  ]);
+  const [pluginDir, stateDir, tmpDir, exchangeDir, temporary] =
+    await Promise.all([
+      realpath(plugin.pluginDir),
+      realpath(plugin.stateDir),
+      realpath(plugin.tmpDir),
+      realpath(plugin.exchangeDir),
+      realpath(tmpdir()),
+    ]);
   const socketDir = await mkdtemp(join(temporary, 'spp-'));
   const removeSocket = () => {
     rm(socketDir, { recursive: true, force: true }).catch(error =>
@@ -115,7 +117,6 @@ export async function spawnPlugin(
       getApproved: getApprovedNetwork,
       onRefused: onRefusedConnection,
     });
-    const tmpDir = join(stateDir, 'tmp');
     const { LANG = 'C.UTF-8', LC_ALL, TZ } = process.env;
     const sandboxed = getSandboxCommand({
       pluginDir,

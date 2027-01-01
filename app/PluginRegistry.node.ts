@@ -47,6 +47,7 @@ import {
 } from './PluginPackage.node.ts';
 import { checkSandbox } from './PluginSandbox.node.ts';
 import {
+  getInstanceDirectory,
   preparePluginDirectories,
   type PluginDirectories,
 } from './PluginState.node.ts';
@@ -66,6 +67,9 @@ export type RunnablePlugin = Readonly<{
   denied: ReadonlyArray<string>;
 }> &
   PluginDirectories;
+
+// A plugin that may do this looks after profiles that are not open.
+const SERVES_PROFILES = 'signal/drainProfileTransport';
 
 type Entry = Readonly<{ directory: PluginDirectory }> &
   (
@@ -123,6 +127,7 @@ export class PluginRegistry {
   readonly #findDirectories: () => Promise<Array<PluginDirectory>>;
   readonly #consents: PluginConsentStore;
   readonly #base: string;
+  readonly #instance: string | undefined;
   #entries: ReadonlyArray<Entry> = [];
   #sandboxProblem: PluginSandboxProblemInfo | null = null;
 
@@ -131,22 +136,41 @@ export class PluginRegistry {
     consents: PluginConsentStore;
     /** The data directory that all profiles share. */
     base: string;
+    /** The profile, in a process that runs next to the first one. */
+    instance?: string;
   }) {
+    this.#instance = options.instance;
     this.#findDirectories = options.findDirectories;
     this.#consents = options.consents;
     this.#base = options.base;
   }
 
+  servesProfiles(pluginId: string): boolean {
+    return this.#getValid().some(
+      it =>
+        it.package.manifest.plugin.id === pluginId && this.#servesProfiles(it)
+    );
+  }
+
+  #servesProfiles(entry: ValidEntry): boolean {
+    return this.#getCapabilities(entry).some(
+      it => it.name === SERVES_PROFILES && it.isAllowed
+    );
+  }
+
   /** Private copies of the packages, only while they run. */
   get #copiesRoot(): string {
-    return join(this.#base, 'plugin-copies');
+    return getInstanceDirectory(
+      join(this.#base, 'plugin-copies'),
+      this.#instance
+    );
   }
 
   async load(): Promise<void> {
     // What an earlier process has left behind.
     for (const path of [
       this.#copiesRoot,
-      join(this.#base, 'plugin-exchange'),
+      getInstanceDirectory(join(this.#base, 'plugin-exchange'), this.#instance),
     ]) {
       // eslint-disable-next-line no-await-in-loop
       await rm(path, { recursive: true, force: true });
@@ -331,7 +355,12 @@ export class PluginRegistry {
   /** Ids of the plugins that may start. */
   getAllowedIds(): Array<string> {
     return this.#getValid()
-      .filter(it => this.#getState(it) === PluginConsentState.Allowed)
+      .filter(
+        it =>
+          this.#getState(it) === PluginConsentState.Allowed &&
+          // It runs in the first process, for all profiles.
+          !(this.#instance != null && this.#servesProfiles(it))
+      )
       .map(it => it.package.manifest.plugin.id);
   }
 
@@ -453,7 +482,8 @@ export class PluginRegistry {
         base: this.#base,
         pluginId,
         developerKey,
-        servesProfiles: approved.includes('signal/drainProfileTransport'),
+        servesProfiles: approved.includes(SERVES_PROFILES),
+        instance: this.#instance,
       })),
       manifest,
       pluginDir: await copyPluginPackage(checked, this.#copiesRoot),

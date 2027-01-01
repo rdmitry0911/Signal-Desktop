@@ -9,6 +9,7 @@
 
 import { BrowserWindow, app, dialog, ipcMain, powerMonitor } from 'electron';
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import { join } from 'node:path';
 import config from './config.main.ts';
 
@@ -29,6 +30,7 @@ import {
   pluginSurfaceRequestSchema,
   pluginWindowResultSchema,
   type PluginAccountStatus,
+  type PluginSurface,
   type PluginWindowRequest,
   type PluginWindowResult,
   type PluginHostProgress,
@@ -40,7 +42,9 @@ import {
   clearRemount,
   getBaseUserDataPath,
   getMountedProfileId,
+  getProfileLabel,
   getProfilesRoot,
+  isAdditionalInstance,
   readPointer,
   readProfileConfig,
   readRemount,
@@ -67,6 +71,11 @@ import {
 } from './IsolatedBackup.main.ts';
 import { createBackupHandlers } from './pluginBackupHandlers.main.ts';
 import { PluginExports } from './pluginExports.main.ts';
+import {
+  connectToFirstProcess,
+  type ProfileChannel,
+} from './ProfileChannel.node.ts';
+import { ProfileWindows } from './ProfileWindows.node.ts';
 import { PluginCalls } from './pluginCallHandlers.main.ts';
 import {
   createFileHandlers,
@@ -96,6 +105,9 @@ type SetupOptions = Readonly<{
   /** Called only when a dialog opens; the texts are not loaded yet at the start. */
   getI18n: () => LocalizerType;
   getMainWindow: () => BrowserWindow | undefined;
+  showWindow: (isFocused: boolean) => void;
+  /** All windows of this process are hidden; can the user get them back? */
+  canShowAgain: () => Promise<boolean>;
 }>;
 
 function sendToWindows(channel: string, ...args: Array<unknown>): void {
@@ -104,6 +116,13 @@ function sendToWindows(channel: string, ...args: Array<unknown>): void {
   }
 }
 
+ipcMain.handle('plugins:get-account-label', () =>
+  getProfileLabel(
+    getProfilesRoot(getBaseUserDataPath() ?? app.getPath('userData')),
+    getMountedProfileId()
+  )
+);
+
 const account = new PluginAccount({
   startLinking: () => sendToWindows('plugins:start-linking'),
 });
@@ -111,21 +130,63 @@ const account = new PluginAccount({
 let lifecycle: PluginLifecycle | undefined;
 let onAccountChanged: (status: PluginAccountStatus) => void = () => undefined;
 
-ipcMain.handle('plugins:get-surfaces', () => lifecycle?.getSurfaces() ?? []);
+// Several accounts can be open, each in a process. In the first one `windows` looks
+// after the others; in the others `firstProcess` leads to it.
+let windows: ProfileWindows | undefined;
+let firstProcess: ProfileChannel | undefined;
+const QUIT_TIMEOUT_MS = 15_000;
+
+let isToldToQuit = false;
+let getWaitingMessages: (() => Promise<Array<string>>) | undefined;
+
+// Plugins that look after all profiles run only in the first process. The others show
+// the same pages and pass on what the user does there.
+let surfacesElsewhere: ReadonlyArray<PluginSurface> = [];
+const isElsewhere = ({ pluginId }: Readonly<{ pluginId: string }>) =>
+  surfacesElsewhere.some(it => it.pluginId === pluginId);
+
+async function updateSurfacesElsewhere(): Promise<void> {
+  try {
+    surfacesElsewhere = (await firstProcess?.call(
+      'surfaces'
+    )) as ReadonlyArray<PluginSurface>;
+  } catch (error) {
+    // An error that nobody handles would open a dialog, and this process could not end.
+    log.warn('the first process does not answer', Errors.toLogFormat(error));
+    return;
+  }
+  sendToWindows('plugins:changed');
+}
+
+ipcMain.handle('plugins:get-surfaces', () => [
+  ...(lifecycle?.getSurfaces() ?? []),
+  ...surfacesElsewhere,
+]);
 ipcMain.handle('plugins:get-packages', () => lifecycle?.getPackages() ?? []);
-ipcMain.handle('plugins:consent', (_event, consent: unknown) => {
-  return lifecycle?.decide(pluginConsentSchema.parse(consent));
+ipcMain.handle('plugins:consent', async (_event, value: unknown) => {
+  const consent = pluginConsentSchema.parse(value);
+  await lifecycle?.decide(consent);
+  // An answer counts for all accounts, and at once.
+  windows?.broadcast('consent', consent);
+  await firstProcess?.call('consent', consent);
 });
-ipcMain.handle('plugins:render', (_event, request: unknown) => {
-  return lifecycle?.renderSurface(pluginSurfaceRequestSchema.parse(request));
+ipcMain.handle('plugins:render', (_event, value: unknown) => {
+  const request = pluginSurfaceRequestSchema.parse(value);
+  return isElsewhere(request)
+    ? firstProcess?.call('render', request)
+    : lifecycle?.renderSurface(request, getMountedProfileId());
 });
-ipcMain.handle('plugins:action', (_event, request: unknown) => {
-  return lifecycle?.runSurfaceAction(pluginActionRequestSchema.parse(request));
+ipcMain.handle('plugins:action', (_event, value: unknown) => {
+  const request = pluginActionRequestSchema.parse(value);
+  return isElsewhere(request)
+    ? firstProcess?.call('action', request)
+    : lifecycle?.runSurfaceAction(request);
 });
 ipcMain.handle('plugins:account-status', (_event, value: unknown) => {
   const status = pluginAccountStatusSchema.parse(value);
   account.update(status);
   onAccountChanged(status);
+  firstProcess?.call('account', status).catch(() => undefined);
 });
 
 function getTransportSettings(): TransportSettings {
@@ -263,6 +324,151 @@ function createFileDialogs({
   };
 }
 
+// What the first process knows about the accounts in the others.
+const openAccounts = new Map<
+  string,
+  { status?: PluginAccountStatus; unreadCount?: number }
+>();
+
+function createWindows({
+  getHost,
+  noteAccount,
+  beforeOpen,
+  onOpened,
+  onClosed,
+  options,
+}: Readonly<{
+  getHost: () => PluginLifecycle;
+  noteAccount: (profileId: string, status: PluginAccountStatus) => void;
+  beforeOpen: (profileId: string) => Promise<void>;
+  onOpened: (profileId: string) => void;
+  onClosed: (profileId: string) => void;
+  options: SetupOptions;
+}>): ProfileWindows {
+  const change = (
+    id: string,
+    changes: { status?: PluginAccountStatus; unreadCount?: number }
+  ) => openAccounts.set(id, { ...openAccounts.get(id), ...changes });
+  return new ProfileWindows({
+    beforeOpen,
+    onClosed,
+    handlers: {
+      opened: onOpened,
+      surfaces: () =>
+        getHost()
+          .getSurfaces()
+          .filter(it => getHost().servesProfiles(it.pluginId)),
+      render: (id, request) =>
+        getHost().renderSurface(pluginSurfaceRequestSchema.parse(request), id),
+      action: (_id, request) =>
+        getHost().runSurfaceAction(pluginActionRequestSchema.parse(request)),
+      account: (id, value) => {
+        const status = pluginAccountStatusSchema.parse(value);
+        change(id, { status });
+        noteAccount(id, status);
+      },
+      unread: (id, value) => {
+        change(id, { unreadCount: z.number().int().min(0).parse(value) });
+        sendToWindows('plugins:changed');
+        windows?.broadcast('changed');
+      },
+      consent: async (_id, value) => {
+        const consent = pluginConsentSchema.parse(value);
+        await getHost().decide(consent);
+        windows?.broadcast('consent', consent);
+      },
+      callStarted: id => {
+        muteCall();
+        windows?.broadcast('muteCall', undefined, id);
+      },
+      visible: () => quitIfNothingIsLeft(options),
+      quitAll: () => app.quit(),
+    },
+  });
+}
+
+/** In the process of one more account. */
+function connect(options: SetupOptions): void {
+  const quit = () => {
+    isToldToQuit = true;
+    app.quit();
+  };
+  firstProcess = connectToFirstProcess(
+    {
+      show: () => options.showWindow(true),
+      quit,
+      muteCall,
+      changed: updateSurfacesElsewhere,
+      consent: async value => {
+        await lifecycle?.decide(pluginConsentSchema.parse(value));
+      },
+      waiting: async () => getWaitingMessages?.() ?? [],
+    },
+    () => {
+      if (options.getMainWindow() == null) {
+        app.exit(1);
+        return;
+      }
+      quit();
+      // A window that is just starting does not answer when it is asked to close.
+      setTimeout(() => app.exit(1), QUIT_TIMEOUT_MS);
+    }
+  );
+  app.on('before-quit', () => {
+    // Quit means all of Rinq. To close one account there is a button.
+    if (!isToldToQuit) {
+      firstProcess?.call('quitAll').catch(() => undefined);
+    }
+  });
+}
+
+function muteCall(): void {
+  sendToWindows('plugins:mute-call');
+}
+
+// All accounts use the same microphone. Who talks in one call must not be heard in
+// another one that goes on; that call is not ended.
+ipcMain.on('call-started', () => {
+  firstProcess?.call('callStarted').catch(() => undefined);
+  windows?.broadcast('muteCall');
+});
+
+/** A window was hidden. Without one, and without an icon, nobody could quit. */
+async function quitIfNothingIsLeft(options: SetupOptions): Promise<void> {
+  if (
+    windows != null &&
+    !windows.hasVisibleWindow() &&
+    options.getMainWindow()?.isVisible() === false &&
+    !(await options.canShowAgain())
+  ) {
+    app.quit();
+  }
+}
+
+/** True when the window may be hidden, because the other accounts go on. */
+export function isOneOfSeveral(): boolean {
+  return (
+    (firstProcess != null && !isToldToQuit) ||
+    windows?.hasVisibleWindow() === true
+  );
+}
+
+export function reportVisible(options: SetupOptions, isVisible: boolean): void {
+  firstProcess?.call('visible', isVisible).catch(() => undefined);
+  if (!isVisible) {
+    drop(quitIfNothingIsLeft(options));
+  }
+}
+
+export function reportUnread(count: number): void {
+  firstProcess?.call('unread', count).catch(() => undefined);
+}
+
+/** Before the first process ends: the others use databases that it may open next. */
+export async function closeOtherProfiles(): Promise<void> {
+  await windows?.closeAll();
+}
+
 async function start(base: string, options: SetupOptions): Promise<OnMounted> {
   const root = getProfilesRoot(base);
   if ((await findPluginDirectories()).length === 0) {
@@ -272,6 +478,7 @@ async function start(base: string, options: SetupOptions): Promise<OnMounted> {
     findDirectories: findPluginDirectories,
     consents: new PluginConsentStore(join(base, 'plugins', 'consent.json')),
     base,
+    instance: isAdditionalInstance() ? getMountedProfileId() : undefined,
   });
 
   const mountedProfileId = getMountedProfileId();
@@ -358,6 +565,9 @@ async function start(base: string, options: SetupOptions): Promise<OnMounted> {
     serverUrl: config.get<string>('serverUrl'),
     transportHost,
     getMountedSql: () => mountedSql,
+    isOpenElsewhere: id => windows?.isOpen(id) === true,
+    getWaitingElsewhere: async id =>
+      z.array(z.string()).parse(await windows?.call(id, 'waiting')),
     onShellStateChanged: () => sendToWindows('plugins:changed'),
     onNotificationClick: (...args) => lifecycle?.runNotificationAction(...args),
     audit,
@@ -365,7 +575,7 @@ async function start(base: string, options: SetupOptions): Promise<OnMounted> {
 
   const relaunch = async () => {
     // The next process opens one of the databases that are in use here.
-    await transports.closeAll();
+    await Promise.all([transports.closeAll(), windows?.closeAll()]);
     audit(`relaunch to change the profile, mounted=${mountedProfileId}`);
     appRelaunch();
     app.quit();
@@ -433,7 +643,24 @@ async function start(base: string, options: SetupOptions): Promise<OnMounted> {
         mountedProfileId,
         account,
         audit,
+        onProfilesChanged: () => {
+          sendToWindows('plugins:changed');
+          windows?.broadcast('changed');
+        },
         closeProfile: transports.closeProfile,
+        windows: {
+          isOpen: id => windows?.isOpen(id) === true,
+          getStatus: id => openAccounts.get(id)?.status,
+          getUnreadCount: id => openAccounts.get(id)?.unreadCount ?? 0,
+          open: async (id, isFocused) => {
+            if (id === mountedProfileId) {
+              options.showWindow(isFocused);
+            } else {
+              await windows?.open(id);
+            }
+          },
+          close: async id => windows?.close(id),
+        },
         relaunch: () => {
           setTimeout(() => drop(relaunch()), RELAUNCH_DELAY_MS);
         },
@@ -441,7 +668,10 @@ async function start(base: string, options: SetupOptions): Promise<OnMounted> {
           sendRemountComplete(mountedProfileId, true, reason),
       }),
     },
-    onSurfacesChanged: () => sendToWindows('plugins:changed'),
+    onSurfacesChanged: () => {
+      sendToWindows('plugins:changed');
+      windows?.broadcast('changed');
+    },
     onStarted: pluginId => {
       // Otherwise it is told when the profile is open.
       if (mountedSql != null) {
@@ -464,20 +694,20 @@ async function start(base: string, options: SetupOptions): Promise<OnMounted> {
     }
   };
   let started: Promise<void> = Promise.resolve();
-  onAccountChanged = status => {
+  const noteAccount = (profileId: string, status: PluginAccountStatus) => {
     const isLinked = status.state === LinkState.Linked;
-    const { linked } = readProfileConfig(root, mountedProfileId);
+    const { linked } = readProfileConfig(root, profileId);
     if (linked !== isLinked) {
-      updateProfileConfig(root, mountedProfileId, { linked: isLinked });
+      updateProfileConfig(root, profileId, { linked: isLinked });
     }
     // `linked` is on disk, so this also works after a crash during linking. It is
     // not false for an account that was linked before the plugin was installed.
     if (isLinked && linked === false) {
       const notifyLinked = async () => {
         await started;
-        audit(`plugin/onDeviceLinked profile_id=${mountedProfileId}`);
+        audit(`plugin/onDeviceLinked profile_id=${profileId}`);
         host.notifyAllPlugins('plugin/onDeviceLinked', {
-          account_id: mountedProfileId,
+          account_id: profileId,
           device_id: status.deviceId,
           user_number: status.number,
           status: 'linked',
@@ -486,7 +716,27 @@ async function start(base: string, options: SetupOptions): Promise<OnMounted> {
       drop(notifyLinked());
     }
     sendToWindows('plugins:changed');
+    windows?.broadcast('changed');
   };
+  if (isAdditionalInstance()) {
+    // The first process writes down the account of each profile.
+    drop(updateSurfacesElsewhere());
+  } else {
+    onAccountChanged = status => noteAccount(mountedProfileId, status);
+    windows = createWindows({
+      getHost: () => host,
+      noteAccount,
+      beforeOpen: async id => transports.closeProfile(id),
+      onOpened: id => sendRemountComplete(id, true, 'opened_next_to_others'),
+      onClosed: id => {
+        openAccounts.delete(id);
+        sendToWindows('plugins:changed');
+        windows?.broadcast('changed');
+        sendWake('profile_closed', id);
+      },
+      options,
+    });
+  }
   powerMonitor.on('suspend', () => host.suspend());
   powerMonitor.on('resume', () => {
     host.resume();
@@ -498,6 +748,16 @@ async function start(base: string, options: SetupOptions): Promise<OnMounted> {
   });
   app.on('will-quit', () => transportHost.kill());
   started = startPlugins();
+  if (isAdditionalInstance()) {
+    return sql => {
+      mountedSql = sql;
+      getWaitingMessages = async () =>
+        (await sql.sqlRead('peekUnprocessed')).map(row => row.id);
+      audit(`profile mounted next to others profile_id=${mountedProfileId}`);
+      host.getRunningIds().forEach(inform);
+      firstProcess?.call('opened').catch(() => undefined);
+    };
+  }
 
   // The window does not wait for the plugins, with one exception: a switch went
   // wrong, or the pointer names a profile that is gone. A plugin may then repair
@@ -543,6 +803,9 @@ export async function setupRinqPluginHost(
   options: SetupOptions
 ): Promise<OnMounted> {
   const base = getBaseUserDataPath() ?? app.getPath('userData');
+  if (isAdditionalInstance()) {
+    connect(options);
+  }
   try {
     return await start(base, options);
   } catch (error) {

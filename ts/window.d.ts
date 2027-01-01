@@ -170,6 +170,8 @@ export type IPCType = {
     forCamera: boolean
   ) => Promise<void>;
   showSettings: () => void;
+  /** The calls of other open accounts lose the microphone. */
+  callStarted: () => void;
   showWindow: () => void;
   showWindowsNotification: (data: WindowsNotificationData) => Promise<void>;
   shutdown: () => void;
@@ -309,6 +311,8 @@ declare global {
     getIceServerOverride: () => string;
     getSocketStatus: () => SocketStatuses;
     getTitle: () => string;
+    /** Name of the account when there are several. */
+    getAccountLabel: () => string;
     waitForEmptyEventQueue: () => Promise<void>;
     getVersion: () => string;
     isAfterVersion: (version: string, anotherVersion: string) => boolean;

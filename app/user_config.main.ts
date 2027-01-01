@@ -12,6 +12,8 @@ import OS from '../ts/util/os/osMain.node.ts';
 import {
   PRIMARY_PROFILE_ID,
   beginRemount,
+  getProfileUserDataPath,
+  getRequestedProfile,
   getProfilesRoot,
   selectProfile,
   setMountedProfile,
@@ -60,7 +62,20 @@ if (userData !== undefined) {
 // one profile.
 const baseUserData = app.getPath('userData');
 setMountedProfile(baseUserData, PRIMARY_PROFILE_ID);
-if (
+// Only the first process starts others, and they end with it.
+const requestedProfile = getRequestedProfile(baseUserData, process.argv);
+if (requestedProfile != null && !process.connected) {
+  // It ended already, or this is a copied command line.
+  app.exit(1);
+}
+if (requestedProfile != null) {
+  // One more account at the same time. `main` takes the lock of this directory, so
+  // each account is open once, and starting it again shows its window.
+  const path = getProfileUserDataPath(baseUserData, requestedProfile);
+  setMountedProfile(baseUserData, requestedProfile, { isAdditional: true });
+  mkdirSync(path, { recursive: true, mode: 0o700 });
+  app.setPath('userData', path);
+} else if (
   usesProfiles(baseUserData) &&
   // Take the lock while still in the shared directory, so that there is one
   // running instance for all profiles. `main` asks again: it then keeps this
