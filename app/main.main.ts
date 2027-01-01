@@ -329,6 +329,10 @@ const pluginHostOptions = {
     }
     if (isFocused) {
       showWindow();
+      if (OS.isMacOS()) {
+        // Another account, which is another app for macOS, is in front.
+        app.focus({ steal: true });
+      }
     } else {
       mainWindow?.showInactive();
     }
