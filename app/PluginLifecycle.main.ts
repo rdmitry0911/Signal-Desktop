@@ -121,6 +121,8 @@ export class PluginLifecycle {
   readonly #plugins = new Map<string, RegisteredPlugin>();
   // Starts and stops of one plugin never overlap.
   readonly #changes = new Map<string, Promise<void>>();
+  /** When the last process of a plugin has ended and its files are gone. */
+  readonly #exits = new Map<string, Promise<void>>();
   readonly #registry: PluginRegistry;
   readonly #grants: GrantStore;
   readonly #audit: PluginAuditLog;
@@ -254,6 +256,9 @@ export class PluginLifecycle {
   }
 
   async #start(id: string, restartCount: number): Promise<void> {
+    // The files of the last process are removed when it has ended, and the next one gets
+    // the same directory.
+    await this.#exits.get(id);
     if (this.#isShuttingDown) {
       return;
     }
@@ -331,6 +336,7 @@ export class PluginLifecycle {
       restartCount,
     };
     this.#plugins.set(id, entry);
+    this.#exits.set(id, entry.exited);
     runtime.onExit(code => {
       void this.#onPluginExit(entry, code);
     });
