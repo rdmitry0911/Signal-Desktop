@@ -405,13 +405,16 @@ function connect(options: SetupOptions): void {
       waiting: async () => getWaitingMessages?.() ?? [],
     },
     () => {
+      // Not app.exit: that ends the database thread in the middle of a query, which the
+      // system reports as a crash. The database itself survives both.
+      const end = () => process.kill(process.pid, 'SIGKILL');
       if (options.getMainWindow() == null) {
-        app.exit(1);
+        end();
         return;
       }
       quit();
       // A window that is just starting does not answer when it is asked to close.
-      setTimeout(() => app.exit(1), QUIT_TIMEOUT_MS);
+      setTimeout(end, QUIT_TIMEOUT_MS);
     }
   );
   app.on('before-quit', () => {
