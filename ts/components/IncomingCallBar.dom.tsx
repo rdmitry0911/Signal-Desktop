@@ -10,6 +10,10 @@ import { AxoTooltip } from '@signalapp/axo/AxoTooltip';
 import { I18n } from './I18n.dom.tsx';
 import { getParticipantName } from '../util/callingGetParticipantName.std.ts';
 import { ContactName } from './conversation/ContactName.dom.tsx';
+import {
+  describePluginCall,
+  type PluginCallInfo,
+} from '../types/PluginSurface.std.ts';
 import type { LocalizerType } from '../types/Util.std.ts';
 import { AvatarColors } from '../types/Avatar.std.ts';
 import { CallMode } from '../types/CallDisposition.std.ts';
@@ -43,13 +47,14 @@ export type PropsType = {
     | 'type'
   >;
   /** What an installed plugin says about the call. */
-  pluginInfo?: ReactNode;
+  pluginInfo?: PluginCallInfo;
   bounceAppIconStart: () => unknown;
   bounceAppIconStop: () => unknown;
   notifyForCall: (
     conversationId: string,
     conversationTitle: string,
-    isVideoCall: boolean
+    isVideoCall: boolean,
+    way?: string
   ) => unknown;
 } & (
   | {
@@ -245,11 +250,29 @@ export function IncomingCallBar(props: PropsType): JSX.Element | null {
       throw missingCaseError(props);
   }
 
+  // The contact is only the way to the one who calls, and stays visible: the plugin
+  // could say anything.
+  const caller = describePluginCall(pluginInfo);
+  const way =
+    pluginInfo == null || caller.title === ''
+      ? undefined
+      : i18n('icu:PluginCall__through', {
+          contact: title,
+          plugin: pluginInfo.pluginName,
+        });
+  if (way != null) {
+    headerNode = <UserText text={caller.title} />;
+    messageNode = caller.details || messageNode;
+  }
+
   // We don't want to re-notify if the title changes.
-  const initialTitleRef = useRef<string>(title);
+  const initialRef = useRef({
+    title: way == null ? title : [caller.title, caller.details].join(' · '),
+    way,
+  });
   useEffect(() => {
-    const initialTitle = initialTitleRef.current;
-    notifyForCall(conversationId, initialTitle, isVideoCall);
+    const initial = initialRef.current;
+    notifyForCall(conversationId, initial.title, isVideoCall, initial.way);
   }, [conversationId, isVideoCall, notifyForCall]);
 
   useEffect(() => {
@@ -339,7 +362,15 @@ export function IncomingCallBar(props: PropsType): JSX.Element | null {
             >
               {messageNode}
             </div>
-            {pluginInfo}
+            {way != null && (
+              <div
+                dir="auto"
+                data-testid="PluginCallWay"
+                className="IncomingCallBar__conversation--message-text"
+              >
+                {way}
+              </div>
+            )}
           </div>
         </div>
         <div className="IncomingCallBar__actions">

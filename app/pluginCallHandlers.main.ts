@@ -14,6 +14,7 @@ import type {
   PluginCallEvent,
   PluginCallInfo,
   PluginIncomingCall,
+  PluginOutgoingCall,
   PluginWindowRequest,
   PluginWindowResult,
 } from '../ts/types/PluginSurface.std.ts';
@@ -49,6 +50,8 @@ const incomingResultSchema = z.object({
   enriched_number: labelSchema,
   enriched_subtitle: labelSchema,
 });
+
+const outgoingResultSchema = z.object({ action: z.string() });
 
 const initiateCallSchema = z.object({
   recipient: z.string().refine(isAciString, 'not an account id'),
@@ -129,6 +132,35 @@ export class PluginCalls {
       }
     }
     return null;
+  }
+
+  /**
+   * The user calls a contact that a plugin has had a call with. Returns true when
+   * the plugin starts a call of its own instead, for which the user is asked.
+   */
+  async takesOver({
+    pluginId,
+    recipient,
+  }: PluginOutgoingCall): Promise<boolean> {
+    const host = this.#getHost();
+    const plugin = host
+      ?.getProviders('plugin/onCallOutgoing')
+      .find(it => it.pluginId === pluginId);
+    if (host == null || plugin == null) {
+      return false;
+    }
+    try {
+      const answer = await host.callPlugin(
+        pluginId,
+        'plugin/onCallOutgoing',
+        { call_id: '', recipient, has_video: false },
+        ANNOUNCE_TIMEOUT_MS
+      );
+      return outgoingResultSchema.parse(answer).action === 'abort';
+    } catch (error) {
+      log.warn(`takesOver ${pluginId}`, Errors.toLogFormat(error));
+      return false;
+    }
   }
 
   report(event: PluginCallEvent): void {

@@ -152,6 +152,7 @@ const IPC: IPCType = {
       };
     },
     announceCall: call => ipc.invoke('plugins:call-incoming', call),
+    takeOverCall: call => ipc.invoke('plugins:call-outgoing', call),
     reportCall: event => ipc.invoke('plugins:call-event', event),
     onRequest: callback => {
       ipc.on('plugins:window-request', async (_event, id, request) => {

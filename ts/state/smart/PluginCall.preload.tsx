@@ -8,6 +8,7 @@ import { AxoButton } from '@signalapp/axo/AxoButton';
 import { tw } from '@signalapp/axo/tw';
 import { pluginCalls } from '../../services/pluginCalls.preload.ts';
 import {
+  describePluginCall,
   PluginSlot,
   type PluginCallInfo,
 } from '../../types/PluginSurface.std.ts';
@@ -18,7 +19,7 @@ import {
   usePluginSurfaces,
 } from './PluginSurfaces.preload.tsx';
 
-function usePluginCall(
+export function usePluginCall(
   conversationId: string | undefined
 ): PluginCallInfo | undefined {
   const calls = useSyncExternalStore(
@@ -29,8 +30,8 @@ function usePluginCall(
 }
 
 /**
- * What a plugin says about the other side. It always names the plugin and never
- * replaces the name of the contact, so a plugin cannot pretend to be somebody.
+ * What a plugin says about the other side. It always names the plugin, so a plugin
+ * cannot pretend to be a contact.
  */
 export const SmartPluginCallInfo = memo(function SmartPluginCallInfo({
   conversationId,
@@ -39,19 +40,24 @@ export const SmartPluginCallInfo = memo(function SmartPluginCallInfo({
 }) {
   const i18n = useSelector(getIntl);
   const info = usePluginCall(conversationId);
-  const details = [info?.name, info?.number, info?.subtitle]
-    .filter(Boolean)
-    .join(' · ');
-  if (info == null || details === '') {
+  const { title, details } = describePluginCall(info);
+  if (info == null || title === '') {
     return null;
   }
   return (
     <div
-      dir="auto"
       data-testid="PluginCallInfo"
-      className={tw('truncate type-body-medium text-primary-oncolor')}
+      className={tw('max-w-full text-primary-oncolor')}
     >
-      {i18n('icu:PluginCall__from', { plugin: info.pluginName, details })}
+      <div dir="auto" className={tw('truncate type-title-medium')}>
+        {title}
+      </div>
+      <div dir="auto" className={tw('truncate type-body-medium')}>
+        {i18n('icu:PluginCall__from', {
+          plugin: info.pluginName,
+          details: details || title,
+        })}
+      </div>
     </div>
   );
 });

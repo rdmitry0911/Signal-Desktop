@@ -74,6 +74,34 @@ describe('PluginCalls', () => {
     ]);
   });
 
+  it('asks only the plugin of the contact about a call of the user', async () => {
+    const answers = { a: 'abort', b: 'pass', c: 'broken' };
+    const sent: Array<string> = [];
+    const calls = new PluginCalls({
+      getHost: () => ({
+        getProviders: () =>
+          Object.keys(answers).map(id => ({ pluginId: id, name: id })),
+        callPlugin: async (id, method, params) => {
+          sent.push(`${id} ${method} ${JSON.stringify(params)}`);
+          if (id === 'c') {
+            throw new Error('timed out');
+          }
+          return { action: id === 'a' ? 'abort' : 'pass' };
+        },
+      }),
+      askWindow: async () => ({ ok: true, value: {} }),
+    });
+    const ask = async (pluginId: string) =>
+      calls.takesOver({ pluginId, recipient: ACI });
+    assert.isTrue(await ask('a'));
+    assert.deepEqual(sent, [
+      `a plugin/onCallOutgoing {"call_id":"","recipient":"${ACI}","has_video":false}`,
+    ]);
+    assert.isFalse(await ask('b'));
+    assert.isFalse(await ask('c'), 'the call goes on without the plugin');
+    assert.isFalse(await ask('gone'));
+  });
+
   it('starts only audio calls to an account id', async () => {
     const { calls, asked } = setup({ a: async () => null });
     const start = calls.signalHandlers['signal/initiateCall'];

@@ -20,6 +20,7 @@ import type {
 import { drop } from '../util/drop.std.ts';
 import { isAciString } from '../util/isAciString.std.ts';
 import { SECOND } from '../util/durations/index.std.ts';
+import { itemStorage } from '../textsecure/Storage.dom.ts';
 import { showConfirmationDialog } from '../util/showConfirmationDialog.dom.tsx';
 
 const log = createLogger('pluginCalls');
@@ -29,6 +30,7 @@ type PluginCallRequest = Extract<PluginWindowRequest, { type: 'call' }>;
 const MESSAGE_LIFETIME = 60 * SECOND;
 const MAX_MESSAGE_SIZE = 4096;
 const MAX_WAITING_MESSAGES = 50;
+const MAX_CONTACTS = 20;
 const OPENING_BRACE = 0x7b;
 
 type Dialer = Readonly<{
@@ -161,6 +163,7 @@ class PluginCallTracker {
         return;
       }
       this.#set(conversationId, { ...info, callId });
+      drop(this.#rememberContact(call.remoteUserId, info.pluginId));
       // It may have ended while the plugin was asked.
       this.onStateChanged(call, conversationId);
     } catch (error) {
@@ -190,6 +193,37 @@ class PluginCallTracker {
       report('connected');
     } else if (call.state === CallState.Ringing) {
       report('ringing');
+    }
+  }
+
+  // ---- calls that the user starts
+
+  /**
+   * True when a plugin makes this call instead. Plugins do not learn whom the user
+   * calls: only the one that has had a call with this contact is asked.
+   */
+  async takesOver(recipient: string | undefined): Promise<boolean> {
+    const pluginId = itemStorage
+      .get('pluginCallContacts')
+      ?.find(it => it.aci === recipient)?.pluginId;
+    if (recipient == null || pluginId == null) {
+      return false;
+    }
+    try {
+      return await window.IPC.plugins.takeOverCall({ pluginId, recipient });
+    } catch (error) {
+      log.error('takesOver', Errors.toLogFormat(error));
+      return false;
+    }
+  }
+
+  async #rememberContact(aci: string, pluginId: string): Promise<void> {
+    const old = itemStorage.get('pluginCallContacts') ?? [];
+    if (!old.some(it => it.aci === aci && it.pluginId === pluginId)) {
+      await itemStorage.put('pluginCallContacts', [
+        { aci, pluginId },
+        ...old.filter(it => it.aci !== aci).slice(0, MAX_CONTACTS - 1),
+      ]);
     }
   }
 
@@ -232,6 +266,7 @@ class PluginCallTracker {
       return { ok: false, error: 'the call request could not be sent' };
     }
     this.#set(conversation.id, { ...info, callId: null });
+    drop(this.#rememberContact(recipient, info.pluginId));
     try {
       await dialer.startCall(conversation.id);
     } finally {

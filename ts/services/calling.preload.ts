@@ -4771,7 +4771,8 @@ class CallingClass {
   async notifyForCall(
     conversationId: string,
     title: string,
-    isVideoCall: boolean
+    isVideoCall: boolean,
+    way?: string
   ): Promise<void> {
     if (window.SignalContext.activeWindowService.isActive()) {
       return;
@@ -4812,14 +4813,21 @@ class CallingClass {
       }
     }
 
+    let body = isVideoCall
+      ? i18n('icu:incomingVideoCall')
+      : i18n('icu:incomingAudioCall');
+    if (
+      way != null &&
+      notificationSetting !== NotificationSetting.NoNameOrMessage
+    ) {
+      body = way;
+    }
     notificationService.rawNotify({
       conversationId,
       title: notificationTitle,
       iconTempPath: tempPath ?? null,
       iconUrl: url ?? null,
-      body: isVideoCall
-        ? i18n('icu:incomingVideoCall')
-        : i18n('icu:incomingAudioCall'),
+      body,
       // The ringtone plays so we don't need sound for the notification
       silent: true,
       type: NotificationType.IncomingCall,

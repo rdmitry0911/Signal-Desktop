@@ -72,6 +72,8 @@ export type BlockedNumber = {
 
 export type StorageAccessType = {
   'always-relay-calls': boolean;
+  /** Accounts that a plugin has had calls with, the latest first. */
+  pluginCallContacts: ReadonlyArray<{ aci: string; pluginId: string }>;
   'audio-notification': boolean;
   'auto-download-update': boolean;
   'auto-download-attachment': AutoDownloadAttachmentType;
@@ -375,6 +377,7 @@ export type StorageAccessType = {
 export const STORAGE_KEYS_TO_PRESERVE_AFTER_UNLINK = [
   // UI & user-setting-related keys
   'always-relay-calls',
+  'pluginCallContacts',
   'audio-notification',
   'audioMessage',
   'auto-download-update',

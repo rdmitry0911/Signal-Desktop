@@ -22,6 +22,7 @@ import {
   type DesktopCapturerBaton,
 } from '../../util/desktopCapturer.preload.ts';
 import { calling } from '../../services/calling.preload.ts';
+import { pluginCalls } from '../../services/pluginCalls.preload.ts';
 import { truncateAudioLevel } from '../../calling/truncateAudioLevel.std.ts';
 import type { StateType as RootStateType } from '../reducer.preload.ts';
 import type {
@@ -2267,6 +2268,10 @@ function onOutgoingAudioCallInConversation(
     log.info('onOutgoingAudioCallInConversation: about to start an audio call');
 
     if (await isCallSafe(conversation.attributes, source)) {
+      if (await pluginCalls.takesOver(conversation.getAci())) {
+        log.info('onOutgoingAudioCallInConversation: a plugin makes this call');
+        return;
+      }
       log.info(
         'onOutgoingAudioCallInConversation: call is deemed "safe". Starting lobby'
       );

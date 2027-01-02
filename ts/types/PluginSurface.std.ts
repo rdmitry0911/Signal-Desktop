@@ -276,6 +276,12 @@ export const pluginIncomingCallSchema = z.object({
   opaqueData: base64Schema,
 });
 
+/** The user calls a contact that the plugin has had a call with. */
+export const pluginOutgoingCallSchema = z.object({
+  pluginId: z.string().max(256),
+  recipient: z.string().max(64),
+});
+
 /** What happens to a call that a plugin takes part in. */
 export const pluginCallEventSchema = z.discriminatedUnion('type', [
   z.object({
@@ -302,7 +308,21 @@ export type PluginCallInfo = Readonly<{
   subtitle: string | null;
 }>;
 
+/** Who is on the other side, and how the call comes: a number, a network. */
+export function describePluginCall(info: PluginCallInfo | undefined): {
+  title: string;
+  details: string;
+} {
+  const [title = '', ...details] = [
+    info?.name,
+    info?.number,
+    info?.subtitle,
+  ].filter(it => it != null && it !== '');
+  return { title: title ?? '', details: details.join(' · ') };
+}
+
 export type PluginIncomingCall = z.infer<typeof pluginIncomingCallSchema>;
+export type PluginOutgoingCall = z.infer<typeof pluginOutgoingCallSchema>;
 export type PluginCallEvent = z.infer<typeof pluginCallEventSchema>;
 
 /** What a plugin asked the window to do. */

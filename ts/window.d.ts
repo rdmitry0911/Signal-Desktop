@@ -39,6 +39,7 @@ import type {
   PluginCallEvent,
   PluginCallInfo,
   PluginIncomingCall,
+  PluginOutgoingCall,
   PluginWindowRequest,
   PluginWindowResult,
   PluginAccountStatus,
@@ -123,6 +124,8 @@ export type IPCType = {
     onStartLinking: (callback: () => void) => () => void;
     /** Ask the plugins about a call; null when none takes part in it. */
     announceCall: (call: PluginIncomingCall) => Promise<PluginCallInfo | null>;
+    /** True when the plugin makes this call itself. */
+    takeOverCall: (call: PluginOutgoingCall) => Promise<boolean>;
     reportCall: (event: PluginCallEvent) => Promise<void>;
     onRequest: (
       callback: (

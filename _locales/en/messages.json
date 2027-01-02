@@ -811,6 +811,10 @@
     "messageformat": "Call",
     "description": "Button that starts the call a plugin asked for"
   },
+  "icu:PluginCall__through": {
+    "messageformat": "Incoming call through {contact} ({plugin})",
+    "description": "Line of an incoming call and of its notification when an installed plugin has told who calls. The contact is the account that passes the call on, for example a phone system"
+  },
   "icu:PluginCall__from": {
     "messageformat": "{plugin}: {details}",
     "description": "Line in the call screen with what an installed plugin says about the other side, for example a name and a phone number"

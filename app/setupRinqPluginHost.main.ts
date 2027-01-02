@@ -31,6 +31,7 @@ import {
   LinkState,
   pluginCallEventSchema,
   pluginIncomingCallSchema,
+  pluginOutgoingCallSchema,
   pluginAccountStatusSchema,
   pluginActionRequestSchema,
   pluginConsentSchema,
@@ -271,6 +272,9 @@ function drawAttention(window: BrowserWindow | undefined): void {
 const calls = new PluginCalls({ getHost: () => lifecycle, askWindow });
 ipcMain.handle('plugins:call-incoming', (_event, call: unknown) => {
   return calls.announce(pluginIncomingCallSchema.parse(call));
+});
+ipcMain.handle('plugins:call-outgoing', (_event, call: unknown) => {
+  return calls.takesOver(pluginOutgoingCallSchema.parse(call));
 });
 ipcMain.handle('plugins:call-event', (_event, event: unknown) => {
   calls.report(pluginCallEventSchema.parse(event));

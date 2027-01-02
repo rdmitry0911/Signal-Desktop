@@ -46,7 +46,7 @@ import {
 } from '../selectors/conversations.dom.ts';
 import { getIntl, getUserACI } from '../selectors/user.std.ts';
 import { SmartCallingDeviceSelection } from './CallingDeviceSelection.preload.tsx';
-import { SmartPluginCallInfo } from './PluginCall.preload.tsx';
+import { usePluginCall } from './PluginCall.preload.tsx';
 import { renderReactionPicker } from './renderReactionPicker.dom.tsx';
 import { isSharingPhoneNumberWithEverybody as getIsSharingPhoneNumberWithEverybody } from '../../util/phoneNumberSharingMode.dom.ts';
 import { useGlobalModalActions } from '../ducks/globalModals.preload.ts';
@@ -66,10 +66,6 @@ import {
 const { memoize } = lodash;
 
 const log = createLogger('CallManager');
-
-function renderPluginCallInfo(conversationId: string): JSX.Element {
-  return <SmartPluginCallInfo conversationId={conversationId} />;
-}
 
 function renderDeviceSelection(): JSX.Element {
   return <SmartCallingDeviceSelection />;
@@ -424,6 +420,7 @@ export const SmartCallManager = memo(function SmartCallManager() {
   const activeCall = useSelector(mapStateToActiveCallProp);
   const callLink = useSelector(mapStateToCallLinkProp);
   const ringingCall = useSelector(mapStateToRingingCallProp);
+  const ringingPluginCall = usePluginCall(ringingCall?.conversation.id);
   const availableCameras = useSelector(getAvailableCameras);
   const hasInitialLoadCompleted = useSelector(getHasInitialLoadCompleted);
   const me = useSelector(getMe);
@@ -518,7 +515,7 @@ export const SmartCallManager = memo(function SmartCallManager() {
       pauseVoiceNotePlayer={pauseVoiceNotePlayer}
       playRingtone={playRingtone}
       renderDeviceSelection={renderDeviceSelection}
-      renderPluginCallInfo={renderPluginCallInfo}
+      ringingPluginCall={ringingPluginCall}
       renderReactionPicker={renderReactionPicker}
       renderCallingParticipantMenu={renderCallingParticipantMenu}
       ringingCall={ringingCall}

@@ -48,6 +48,7 @@ import type {
 import { CallLinkRestrictions } from '../types/CallLink.std.ts';
 import type { CallLinkType } from '../types/CallLink.std.ts';
 import type { LocalizerType } from '../types/Util.std.ts';
+import type { PluginCallInfo } from '../types/PluginSurface.std.ts';
 import { missingCaseError } from '../util/missingCaseError.std.ts';
 import { CallingToastProvider } from './CallingToast.dom.tsx';
 import type { SmartReactionPicker } from '../state/smart/ReactionPicker.dom.tsx';
@@ -111,7 +112,8 @@ export type PropsType = {
   isOnline: boolean;
   ringingCall: DirectIncomingCall | GroupIncomingCall | null;
   renderDeviceSelection: () => JSX.Element;
-  renderPluginCallInfo?: (conversationId: string) => JSX.Element;
+  /** What an installed plugin says about the ringing call. */
+  ringingPluginCall?: PluginCallInfo;
   renderReactionPicker: (
     props: ComponentProps<typeof SmartReactionPicker>
   ) => JSX.Element;
@@ -135,7 +137,8 @@ export type PropsType = {
   notifyForCall: (
     conversationId: string,
     title: string,
-    isVideoCall: boolean
+    isVideoCall: boolean,
+    way?: string
   ) => unknown;
   openSystemPreferencesAction: () => unknown;
   playRingtone: () => unknown;
@@ -574,7 +577,7 @@ export function CallManager({
   playRingtone,
   renderCallingParticipantMenu,
   renderDeviceSelection,
-  renderPluginCallInfo,
+  ringingPluginCall,
   renderReactionPicker,
   ringingCall,
   selectPresentingSource,
@@ -749,7 +752,7 @@ export function CallManager({
         declineCall={declineCall}
         i18n={i18n}
         notifyForCall={notifyForCall}
-        pluginInfo={renderPluginCallInfo?.(ringingCall.conversation.id)}
+        pluginInfo={ringingPluginCall}
         {...ringingCall}
       />
     );
